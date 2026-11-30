@@ -1708,7 +1708,8 @@ private fun computePortalTimers(
     roster: Map<String, ShiftCode>,
     today: LocalDate,
     currentTimeSec: Long,
-    isManagement: Boolean = false
+    isManagement: Boolean = false,
+    nextMonthRoster: Map<String, ShiftCode> = emptyMap()
 ): PortalTimersData {
     if (isManagement) {
         return PortalTimersData(
@@ -1776,6 +1777,20 @@ private fun computePortalTimers(
             }
         }
 
+        // Cross-month search if not found in current month (e.g. Month boundary transition)
+        if (nextDutyCode == null && nextMonthRoster.isNotEmpty()) {
+            val daysRemainingCurrentMonth = today.lengthOfMonth() - today.dayOfMonth
+            val nextMonthDate = today.plusMonths(1)
+            for (d in 1..nextMonthDate.lengthOfMonth()) {
+                val candidate = nextMonthRoster[d.toString()]?.code?.uppercase() ?: ""
+                if (windows.containsKey(candidate)) {
+                    nextDutyCode = candidate
+                    daysAhead = daysRemainingCurrentMonth + d
+                    break
+                }
+            }
+        }
+
         if (nextDutyCode != null && windows.containsKey(nextDutyCode)) {
             val nextWin = windows[nextDutyCode]!!
             val secondsUntilMidnight = (86400L - currentTimeSec).coerceAtLeast(0)
@@ -1806,6 +1821,21 @@ private fun computePortalTimers(
                 val dFmt = dObj.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
                 restDateFormatted = dFmt
                 break
+            }
+        }
+
+        // Cross-month rest day search if not found in remaining days of current month
+        if (restDaysAway == null && nextMonthRoster.isNotEmpty()) {
+            val daysRemainingCurrentMonth = today.lengthOfMonth() - today.dayOfMonth
+            val nextMonthDate = today.plusMonths(1)
+            for (d in 1..nextMonthDate.lengthOfMonth()) {
+                val s = nextMonthRoster[d.toString()]?.code?.uppercase() ?: ""
+                if (s == "OFF" || s.startsWith("SW") || s == "L") {
+                    restDaysAway = daysRemainingCurrentMonth + d
+                    val dObj = nextMonthDate.withDayOfMonth(d)
+                    restDateFormatted = dObj.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
+                    break
+                }
             }
         }
 
@@ -2784,12 +2814,20 @@ fun DashboardView(
         state.loggedInEngineer?.role == EngineerRole.ADMIN ||
         state.loggedInEngineer?.role == EngineerRole.MANAGER
 
-    val timers = remember(roster, today, currentTimeSec, isManagement) {
-        computePortalTimers(roster, today, currentTimeSec, isManagement)
+    val nextMonthRoster = remember(state.nextMonthRoster, engineer) {
+        getRosterForEngineer(state.nextMonthRoster, engineer)
+    }
+
+    val timers = remember(roster, nextMonthRoster, today, currentTimeSec, isManagement) {
+        computePortalTimers(roster, today, currentTimeSec, isManagement, nextMonthRoster)
     }
 
     val todayShift = roster[today.dayOfMonth.toString()]
-    val tomorrowShift = roster[tomorrow.dayOfMonth.toString()]
+    val tomorrowShift = if (tomorrow.monthValue != today.monthValue) {
+        nextMonthRoster[tomorrow.dayOfMonth.toString()]
+    } else {
+        roster[tomorrow.dayOfMonth.toString()]
+    }
 
     var dayShiftsCount = 0
     var nightShiftsCount = 0

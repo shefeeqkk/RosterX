@@ -52,8 +52,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.5.32"
-SERVER_BUILD_CODE = 207
+SERVER_VERSION = "2.5.33"
+SERVER_BUILD_CODE = 208
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -990,7 +990,28 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
         eng_by_uname[uname] = eng
         grid[uname] = [""] * total_days
 
-        rule = engineer_rules.get(uname) or engineer_rules.get(eng.get("username")) or {}
+        # Multi-key lookup for engineer rule (supports uname, username, name, id, or _id)
+        rule = (
+            engineer_rules.get(uname) or
+            engineer_rules.get(str(eng.get("username") or "").strip().lower()) or
+            engineer_rules.get(str(eng.get("name") or "").strip().lower()) or
+            engineer_rules.get(str(eng.get("id") or "").strip().lower()) or
+            engineer_rules.get(str(eng.get("_id") or "").strip().lower()) or
+            {}
+        )
+        if not rule:
+            cand_keys = {
+                uname,
+                str(eng.get("username") or "").strip().lower(),
+                str(eng.get("name") or "").strip().lower(),
+                str(eng.get("id") or "").strip().lower(),
+                str(eng.get("_id") or "").strip().lower()
+            }
+            cand_keys.discard("")
+            for rk, rv in engineer_rules.items():
+                if str(rk).strip().lower() in cand_keys:
+                    rule = rv
+                    break
         rules_by_uname[uname] = rule
 
         # Default weekly offs (supports full names like "SATURDAY" or 3-letter abbreviations like "SAT")
@@ -1196,6 +1217,7 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
                 "username": uname,
                 "name": eng_meta.get("name") or eng_meta.get("full_name") or uname,
                 "role": eng_meta.get("role") or "engineer",
+                "apprentice_off_pattern": eng_meta.get("apprentice_off_pattern") or ("alternating" if str(eng_meta.get("role") or "").lower() == "apprentice" else None),
                 "default_weekly_offs": eng_meta.get("default_weekly_offs") or [],
                 "shifts": shifts
             })
@@ -1388,7 +1410,9 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
         if uname in excluded_unames:
             cand_caps[uname] = 0
         elif uname in fixed_unames:
-            c = fixed_unames[uname]["target"] + (assigned_ns.count(uname) if assigned_ns else 0)
+            rule = rules_by_uname.get(uname, {})
+            u_cap = int(rule.get("max_monthly_nights") or rule.get("monthly_cap") or fixed_unames[uname]["target"])
+            c = max(assigned_ns.count(uname) if assigned_ns else 0, min(fixed_unames[uname]["target"], u_cap))
             cand_caps[uname] = c
             total_capacity += c
         else:
@@ -1587,6 +1611,7 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
             "username": uname,
             "name": eng_meta.get("name") or eng_meta.get("full_name") or uname,
             "role": eng_meta.get("role") or "engineer",
+            "apprentice_off_pattern": eng_meta.get("apprentice_off_pattern") or ("alternating" if str(eng_meta.get("role") or "").lower() == "apprentice" else None),
             "default_weekly_offs": eng_meta.get("default_weekly_offs") or [],
             "shifts": shifts
         })
@@ -5135,16 +5160,35 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     except Exception:
                         pass
 
+                    def _enrich_roster_row(row):
+                        if not isinstance(row, dict):
+                            return
+                        if row.get("name"):
+                            row["name"] = to_proper_name(row["name"])
+                        # Cross-reference with live engineer metadata
+                        for k in (str(row.get("username") or "").strip().lower(), str(row.get("name") or "").strip().lower(), str(row.get("id") or "").strip().lower()):
+                            if k and k in eng_meta_by_key:
+                                m = eng_meta_by_key[k]
+                                if not row.get("username") and m.get("username"):
+                                    row["username"] = m.get("username")
+                                if m.get("role"):
+                                    row["role"] = m.get("role")
+                                if m.get("apprentice_off_pattern"):
+                                    row["apprentice_off_pattern"] = m.get("apprentice_off_pattern")
+                                elif str(row.get("role") or "").lower() == "apprentice" and not row.get("apprentice_off_pattern"):
+                                    row["apprentice_off_pattern"] = "alternating"
+                                if m.get("default_weekly_offs") and not row.get("default_weekly_offs"):
+                                    row["default_weekly_offs"] = m.get("default_weekly_offs")
+                                break
+
                     if "engineers" in doc and isinstance(doc["engineers"], list):
                         doc["engineers"] = [e for e in doc["engineers"] if is_eligible_roster_row(e, month_id, eng_meta_by_key)]
                         for e in doc["engineers"]:
-                            if isinstance(e, dict) and e.get("name"):
-                                e["name"] = to_proper_name(e["name"])
+                            _enrich_roster_row(e)
                     if "roster" in doc and isinstance(doc["roster"], list):
                         doc["roster"] = [e for e in doc["roster"] if is_eligible_roster_row(e, month_id, eng_meta_by_key)]
                         for e in doc["roster"]:
-                            if isinstance(e, dict) and e.get("name"):
-                                e["name"] = to_proper_name(e["name"])
+                            _enrich_roster_row(e)
                     self.send_json_response({
                         "success": True,
                         "document": doc,

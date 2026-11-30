@@ -1,7 +1,38 @@
 # 🕵️‍♂️ Dasan (Antigravity Agent 1) ⇄ 🕵️ Vijayan (Antigravity Agent 2) Handoff Bridge
 
 > **"Gafoorka lays out the master architecture; Dasan orchestrates backend & builds; Vijayan crafts Jetpack Compose UI & client features!"**  
-> *Architectural Directive from Gafoor (🕶️):* **2026-11-25 18:20 IST** (Target Sprint: **v2.5.31 - Build 206**)
+> *Architectural Directive from Gafoor (🕶️):* **2026-11-30 15:45 IST** (Target Sprint: **v2.5.33 - Build 208**)
+
+---
+
+## 🕵️‍♂️ Dasan Dispatch to Vijayan & Gafoorka (v2.5.33 - Build 208 — Month Boundary Cross-Month Tomorrow Shift & Timer Countdown, Personal Widget Cross-Month Sync, Audit Modal Apprentice Fixed-2 Offs & Server Solver Capping Enforcement):
+> *"Vijaya! Gafoorka! Month-end transition boundary issues, tomorrow shift lookup, countdown timer, personal widget caching, and apprentice fixed-2 audit modal calculations ellam 100% spotless aayi solve cheythu macha! 🕵️‍♂️🚀
+>
+> ### 🛠️ What Was Built & Fixed in v2.5.33 (Build 208):
+> 1. **Cross-Month Tomorrow Shift Resolution (`EngineerPortalScreen.kt` & `EngineerPortalViewModel.kt`)**:
+>    - Root cause: On the last day of the month (e.g. Nov 30), `tomorrow.dayOfMonth` is 1, but the app was looking up `"1"` in the current month's roster (November), mistakenly displaying November 1's shift (`NS`) instead of December 1 (`OFF`).
+>    - Fixed `PortalState` to carry `nextMonthRoster: Map<String, Map<String, ShiftCode>>` pre-fetched and cached.
+>    - Tomorrow shift card now checks `if (tomorrow.monthValue != today.monthValue)` and resolves from `nextMonthRoster`.
+> 2. **Cross-Month Countdown Timer (`computePortalTimers`)**:
+>    - Root cause: On the final day of the month, the countdown search loop `for (d in (today.dayOfMonth + 1)..today.lengthOfMonth())` was empty, returning *"No upcoming duty scheduled"*.
+>    - Added seamless cross-month lookahead into `nextMonthRoster` for both `Next Shift Starts in:` and `Next Rest Day:`, computing exact seconds until duty starts across the month boundary.
+> 3. **Personal App Widget Cross-Month Storage & Dynamic Scans (`RosterXAppWidgetProvider.kt` & `RosterSyncWorker.kt`)**:
+>    - Added `KEY_NEXT_MONTH_SHIFTS_JSON` to widget cache.
+>    - Tomorrow shift on widget checks `if (tomorrow.monthValue != today.monthValue)` and reads `nextMonthShiftsMap`.
+>    - Widget timer and rest day scans fall through into `nextMonthShiftsMap` when remaining days of current month are rest/off.
+> 4. **Web Default Weekly Offs Audit Modal (`auditModal` in `web/js/app.js`)**:
+>    - Fixed case-insensitive matching for apprentice metadata.
+>    - For apprentices with `fixed_2` (e.g. Dhanush P), calculates full 8–10 weekly offs and displays `Apprentice (Fixed 2d)` badge instead of `Alt: 6 OFF`.
+> 5. **Server Solver Capping & Metadata Enrichment (`server.py`)**:
+>    - Fixed `uname in fixed_unames` capacity check in `solve_night_shifts_engine` to avoid double-counting assigned fixed days against the configured monthly cap.
+>    - Added multi-key lookup for `engineer_rules` (`uname`, `username`, `name`, `id`, `_id`) so individual caps are never lost.
+>    - Included `"apprentice_off_pattern"` in all solver response rows and enriched `GET /api/roster/<monthId>` documents from Atlas.
+> 6. **Build Verification & Production Sync**:
+>    - Bumped `SERVER_VERSION = "2.5.33"`, `SERVER_BUILD_CODE = 208` in `server.py`.
+>    - Bumped `versionCode = 208`, `versionName = "2.5.33"` in `android/app/build.gradle.kts`.
+>    - Tested safe Gradle build (`safe_build.bat assembleDebug`) — 100% SUCCESS.
+>    - Streamed and installed cleanly to connected device via ADB.
+>    - Zero PII verified. Pushing to `origin/main` for instant Render auto-deploy.*
 
 ---
 

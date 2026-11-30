@@ -3808,7 +3808,7 @@ class RosterXApp {
             </div>
           </div>
           <div class="text-[11px] font-mono text-slate-500 bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 shrink-0 font-bold">
-            Expected: 8–10 Days (Apprentice: 6 Days)
+            Expected: 8–10 Days (Apprentice: 6 Days [Alt] / 8–10 Days [Fixed 2d])
           </div>
         </div>
       `;
@@ -3821,16 +3821,28 @@ class RosterXApp {
       const sortedRows = this.sortGridRosterByWeekOffs(activeRows);
 
       tbody.innerHTML = sortedRows.map(eng => {
-        const meta = (this.state.engineersList || []).find(x => x.name === eng.name || x.id === eng.id) || eng;
+        const engUname = String(eng.username || eng.id || '').trim().toLowerCase();
+        const engName = String(eng.name || '').trim().toLowerCase();
+        const meta = (this.state.engineersList || []).find(x => {
+          const xu = String(x.username || x.id || '').trim().toLowerCase();
+          const xn = String(x.name || x.full_name || '').trim().toLowerCase();
+          return (engUname && xu === engUname) || (engName && xn === engName) || (x.id && (x.id === eng.id || x.id === eng.username));
+        }) || eng;
+
         const offs = (Array.isArray(meta.default_weekly_offs) && meta.default_weekly_offs.length > 0)
           ? meta.default_weekly_offs
           : this.getEngineerWeekOffs(meta);
 
-        const isAppr = String(meta.role || '').toLowerCase() === 'apprentice' && (meta.apprentice_off_pattern || 'alternating') === 'alternating';
+        const role = String(meta.role || eng.role || '').toLowerCase();
+        const pattern = String(meta.apprentice_off_pattern || eng.apprentice_off_pattern || 'alternating').toLowerCase();
+        const isAppr = (role === 'apprentice');
+        const isApprAlt = isAppr && (pattern === 'alternating');
+        const isApprFixed = isAppr && (pattern === 'fixed_2');
+
         let expectedOffs = 0;
         const details = [];
 
-        if (isAppr) {
+        if (isApprAlt) {
           // Apprentice alternating schedule: Week 1: 2d, Week 2: 1d, Week 3: 2d, Week 4: 1d (6 days total)
           const primaryDow = offs[0] ? dayNames.findIndex(n => n.toUpperCase().startsWith(String(offs[0]).toUpperCase().trim().slice(0, 3))) : -1;
           const secondaryDow = offs[1] ? dayNames.findIndex(n => n.toUpperCase().startsWith(String(offs[1]).toUpperCase().trim().slice(0, 3))) : -1;
@@ -3872,12 +3884,18 @@ class RosterXApp {
         });
         const totalNonWork = actualOff + actualL + actualSw;
 
+        const roleBadge = isApprAlt
+          ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-extrabold uppercase">Apprentice (Alt)</span>'
+          : isApprFixed
+          ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 font-extrabold uppercase">Apprentice (Fixed 2d)</span>'
+          : '';
+
         return `
           <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
             <td class="py-2.5 px-3">
               <div class="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                 ${eng.name}
-                ${isAppr ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-extrabold uppercase">Apprentice</span>' : ''}
+                ${roleBadge}
               </div>
             </td>
             <td class="py-2.5 px-3 font-semibold text-slate-700 dark:text-slate-300">

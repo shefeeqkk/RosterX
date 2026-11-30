@@ -56,6 +56,16 @@ class RosterSyncWorker(
                     } catch (_: Exception) {}
                 }
 
+                val nextMonthDate = today.plusMonths(1)
+                val nextMonthKey = String.format(Locale.US, "%d-%02d", nextMonthDate.year, nextMonthDate.monthValue)
+                var nextMonthRoster = emptyMap<String, Map<String, String>>()
+                try {
+                    val nResp = apiService.getRoster(nextMonthKey)
+                    if (nResp.success) {
+                        nextMonthRoster = parseRosterMap(nResp.document ?: nResp.data)
+                    }
+                } catch (_: Exception) {}
+
                 val sessionPrefs = context.getSharedPreferences("rosterx_user_session", Context.MODE_PRIVATE)
                 val userJson = sessionPrefs.getString("saved_user", null)
                 val gson = Gson()
@@ -82,13 +92,15 @@ class RosterSyncWorker(
                     } else {
                         // 2. Engineer: Save Personal Shifts (keepManagerMode = false)
                         val engShifts = RosterXAppWidgetProvider.findEngineerShifts(user, rawRoster) ?: emptyMap()
+                        val nextEngShifts = RosterXAppWidgetProvider.findEngineerShifts(user, nextMonthRoster) ?: emptyMap()
                         if (engShifts.isNotEmpty()) {
                             RosterXAppWidgetProvider.saveWidgetData(
                                 context = context,
                                 engineerName = user.fullName.takeIf { it.isNotBlank() } ?: user.name,
                                 shiftsMap = engShifts,
                                 monthKey = currentMonthKey,
-                                keepManagerMode = false
+                                keepManagerMode = false,
+                                nextMonthShiftsMap = nextEngShifts
                             )
                         }
                     }

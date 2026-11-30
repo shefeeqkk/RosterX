@@ -52,6 +52,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
         private const val PREFS_NAME = "rosterx_widget_cache"
         private const val KEY_ENGINEER_NAME = "key_engineer_name"
         private const val KEY_SHIFTS_JSON = "key_shifts_json"
+        private const val KEY_NEXT_MONTH_SHIFTS_JSON = "key_next_month_shifts_json"
         private const val KEY_MONTH_KEY = "key_month_key"
         private const val KEY_IS_MANAGER = "key_is_manager"
         private const val KEY_IS_LOGGED_OUT = "key_is_logged_out"
@@ -99,7 +100,8 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
             engineerName: String,
             shiftsMap: Map<String, String>,
             monthKey: String,
-            keepManagerMode: Boolean = false
+            keepManagerMode: Boolean = false,
+            nextMonthShiftsMap: Map<String, String>? = null
         ) {
             try {
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -108,6 +110,10 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                     .putString(KEY_SHIFTS_JSON, gson.toJson(shiftsMap))
                     .putString(KEY_MONTH_KEY, monthKey)
                     .putBoolean(KEY_IS_LOGGED_OUT, false)
+
+                if (nextMonthShiftsMap != null) {
+                    editor.putString(KEY_NEXT_MONTH_SHIFTS_JSON, gson.toJson(nextMonthShiftsMap))
+                }
 
                 if (!keepManagerMode) {
                     editor.putBoolean(KEY_IS_MANAGER, false)
@@ -129,6 +135,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                     .putBoolean(KEY_IS_MANAGER, false)
                     .putString(KEY_ENGINEER_NAME, "Signed Out")
                     .remove(KEY_SHIFTS_JSON)
+                    .remove(KEY_NEXT_MONTH_SHIFTS_JSON)
                     .remove(KEY_MONTH_KEY)
                     .remove(KEY_MANAGER_DUTY_LIST_JSON)
                     .remove(KEY_MANAGER_DATE_STR)
@@ -703,13 +710,24 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                 emptyMap()
             }
 
+            val nextMonthShiftsJson = prefs.getString(KEY_NEXT_MONTH_SHIFTS_JSON, null)
+            val nextMonthShiftsMap: Map<String, String> = try {
+                if (nextMonthShiftsJson != null) gson.fromJson(nextMonthShiftsJson, type) ?: emptyMap() else emptyMap()
+            } catch (e: Exception) {
+                emptyMap()
+            }
+
             val today = LocalDate.now()
             val tomorrow = today.plusDays(1)
             val todayNum = today.dayOfMonth
             val tomorrowNum = tomorrow.dayOfMonth
 
             val todayCode = (shiftsMap[todayNum.toString()] ?: "OFF").trim().uppercase()
-            val tomorrowCode = (shiftsMap[tomorrowNum.toString()] ?: "OFF").trim().uppercase()
+            val tomorrowCode = (if (tomorrow.monthValue != today.monthValue) {
+                (nextMonthShiftsMap[tomorrowNum.toString()] ?: "OFF")
+            } else {
+                (shiftsMap[tomorrowNum.toString()] ?: "OFF")
+            }).trim().uppercase()
 
             // 3. Shift metadata resolution
             val todayMeta = resolveMeta(todayCode)
@@ -783,6 +801,20 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                     }
                 }
 
+                // Cross-month search into next month if remaining days of current month are rest/off
+                if (nextCode == null && nextMonthShiftsMap.isNotEmpty()) {
+                    val daysRemainingInCurrentMonth = today.lengthOfMonth() - todayNum
+                    val nextMonthLength = today.plusMonths(1).lengthOfMonth()
+                    for (d in 1..nextMonthLength) {
+                        val candidate = (nextMonthShiftsMap[d.toString()] ?: "").trim().uppercase()
+                        if (shiftRegistry.containsKey(candidate) && candidate != "OFF" && candidate != "L") {
+                            nextCode = candidate
+                            daysAhead = daysRemainingInCurrentMonth + d
+                            break
+                        }
+                    }
+                }
+
                 if (nextCode != null && shiftRegistry.containsKey(nextCode)) {
                     val nextMeta = shiftRegistry[nextCode]!!
                     val (nextStart, _) = extractTimingBounds(nextMeta.timing)
@@ -819,6 +851,21 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                         val dObj = today.withDayOfMonth(d)
                         restDateFmt = dObj.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
                         break
+                    }
+                }
+
+                // Cross-month rest day search if not found in remaining days of current month
+                if (restDaysAway == null && nextMonthShiftsMap.isNotEmpty()) {
+                    val daysRemainingInCurrentMonth = today.lengthOfMonth() - todayNum
+                    val nextMonthDate = today.plusMonths(1)
+                    for (d in 1..nextMonthDate.lengthOfMonth()) {
+                        val s = (nextMonthShiftsMap[d.toString()] ?: "").trim().uppercase()
+                        if (s == "OFF" || s.startsWith("SW") || s == "L") {
+                            restDaysAway = daysRemainingInCurrentMonth + d
+                            val dObj = nextMonthDate.withDayOfMonth(d)
+                            restDateFmt = dObj.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
+                            break
+                        }
                     }
                 }
 

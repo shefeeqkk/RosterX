@@ -55,6 +55,8 @@ data class PortalState(
 
     val yesterdayRoster: Map<String, Map<String, ShiftCode>> = emptyMap(),
 
+    val nextMonthRoster: Map<String, Map<String, ShiftCode>> = emptyMap(),
+
     
 
     // Grid Roster (Independently navigated in Month Roster tab)
@@ -255,13 +257,17 @@ class EngineerPortalViewModel @Inject constructor(
                 val selected = _state.value.selectedDate
                 val liveMonthKey = String.format(Locale.US, "%d-%02d", selected.year, selected.monthValue)
                 val gridMonthKey = String.format(Locale.US, "%d-%02d", _state.value.gridYear, _state.value.gridMonth)
+                val nextDate = selected.plusMonths(1)
+                val nextMonthKey = String.format(Locale.US, "%d-%02d", nextDate.year, nextDate.monthValue)
 
                 val cachedLive = if (forceRefresh) null else rosterCache[liveMonthKey]
                 val cachedGrid = if (forceRefresh) null else rosterCache[gridMonthKey]
+                val cachedNext = if (forceRefresh) null else rosterCache[nextMonthKey]
 
                 if (cachedLive != null && _state.value.engineers.isNotEmpty()) {
                     _state.value = _state.value.copy(
                         liveRoster = cachedLive,
+                        nextMonthRoster = cachedNext ?: emptyMap(),
                         gridRoster = cachedGrid ?: (if (gridMonthKey == liveMonthKey) cachedLive else emptyMap()),
                         isLoading = false
                     )
@@ -361,6 +367,7 @@ class EngineerPortalViewModel @Inject constructor(
                 engineers = engineers,
                 liveRoster = effectiveLive,
                 yesterdayRoster = yesterdayRosterMap,
+                nextMonthRoster = cachedNext ?: emptyMap(),
                 gridRoster = if (gridMonthKey == liveMonthKey) effectiveLive else (rosterCache[gridMonthKey] ?: emptyMap()),
                 isConnected = true,
                 errorMessage = null
@@ -373,6 +380,7 @@ class EngineerPortalViewModel @Inject constructor(
                 liveMonthKey = liveMonthKey,
                 gridMonthKey = gridMonthKey,
                 yesterdayMonthKey = yesterdayMonthKey,
+                nextMonthKey = nextMonthKey,
                 effectiveLive = effectiveLive,
                 engineers = engineers
             )
@@ -390,6 +398,7 @@ class EngineerPortalViewModel @Inject constructor(
         liveMonthKey: String,
         gridMonthKey: String,
         yesterdayMonthKey: String,
+        nextMonthKey: String = "",
         effectiveLive: Map<String, Map<String, ShiftCode>>,
         engineers: List<Engineer>
     ) {
@@ -433,6 +442,29 @@ class EngineerPortalViewModel @Inject constructor(
                     }
                 }
 
+                // 2b. Next Month Roster (for cross-month tomorrow shift, widget & next duty countdown)
+                var resolvedNext = _state.value.nextMonthRoster
+                val resolvedNextKey = nextMonthKey.ifBlank {
+                    val nextDate = LocalDate.now().plusMonths(1)
+                    String.format(Locale.US, "%d-%02d", nextDate.year, nextDate.monthValue)
+                }
+                if (resolvedNext.isEmpty() || !rosterCache.containsKey(resolvedNextKey)) {
+                    val nextRes = repository.getRoster(resolvedNextKey)
+                    if (nextRes.isSuccess) {
+                        val raw = nextRes.getOrNull() ?: emptyMap()
+                        val nextMap = mutableMapOf<String, Map<String, ShiftCode>>()
+                        raw.forEach { (engId, daysMap) ->
+                            val shiftMap = mutableMapOf<String, ShiftCode>()
+                            daysMap.forEach { (day, shiftStr) ->
+                                shiftMap[day] = ShiftCode.fromString(shiftStr)
+                            }
+                            nextMap[engId] = shiftMap
+                        }
+                        rosterCache[resolvedNextKey] = nextMap
+                        resolvedNext = nextMap
+                    }
+                }
+
                 // 3. Notifications & Constraints
                 val notifs = repository.getNotifications().getOrElse { emptyList() }
                 val savedDismissed = sessionManager.getDismissedNotifications()
@@ -465,6 +497,7 @@ class EngineerPortalViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     gridRoster = gridRosterMap,
                     yesterdayRoster = resolvedYesterday,
+                    nextMonthRoster = resolvedNext,
                     constraints = loadedConstraints,
                     notifications = displayNotifs,
                     broadcastHistory = notifs,
@@ -488,7 +521,7 @@ class EngineerPortalViewModel @Inject constructor(
                 // 5. Auto-sync Home Screen App Widget with latest duty assignments
                 val currentEng = _state.value.loggedInEngineer
                 if (currentEng != null) {
-                    syncWidgetAssignments(currentEng, engineers, effectiveLive, resolvedYesterday, liveMonthKey)
+                    syncWidgetAssignments(currentEng, engineers, effectiveLive, resolvedYesterday, resolvedNext, liveMonthKey)
                 }
 
                 // 6. Telemetry & server version
@@ -504,6 +537,7 @@ class EngineerPortalViewModel @Inject constructor(
         engineers: List<Engineer>,
         effectiveLive: Map<String, Map<String, ShiftCode>>,
         yesterdayRosterMap: Map<String, Map<String, ShiftCode>>,
+        nextMonthRosterMap: Map<String, Map<String, ShiftCode>> = emptyMap(),
         liveMonthKey: String
     ) {
         try {
@@ -679,14 +713,17 @@ class EngineerPortalViewModel @Inject constructor(
             } else {
                 // 2. Engineer: Save logged-in user's individual shift schedule for Personal widget (Strict Role-Based)
                 val engShifts = findShiftMap(currentEng, effectiveLive) ?: emptyMap()
+                val nextEngShifts = findShiftMap(currentEng, nextMonthRosterMap) ?: emptyMap()
                 if (engShifts.isNotEmpty()) {
                     val stringMap = engShifts.mapValues { it.value.code }
+                    val nextStringMap = nextEngShifts.mapValues { it.value.code }
                     com.rosterx.widget.RosterXAppWidgetProvider.saveWidgetData(
                         context = context,
                         engineerName = currentEng.fullName.takeIf { it.isNotBlank() } ?: currentEng.name,
                         shiftsMap = stringMap,
                         monthKey = liveMonthKey,
-                        keepManagerMode = false
+                        keepManagerMode = false,
+                        nextMonthShiftsMap = nextStringMap
                     )
                 }
             }
