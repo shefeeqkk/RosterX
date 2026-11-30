@@ -1994,6 +1994,8 @@ class RosterXApp {
 
     this.dom.formEngOff2 = document.getElementById('formEngOff2');
     this.dom.formEngOffsContainer = document.getElementById('formEngOffsContainer');
+    this.dom.formApprenticeOffPatternContainer = document.getElementById('formApprenticeOffPatternContainer');
+    this.dom.formEngApprenticeOffPattern = document.getElementById('formEngApprenticeOffPattern');
 
     if (this.dom.formEngRole) {
       this.dom.formEngRole.addEventListener('change', () => {
@@ -2003,6 +2005,13 @@ class RosterXApp {
             this.dom.formEngOffsContainer.classList.add('hidden');
           } else {
             this.dom.formEngOffsContainer.classList.remove('hidden');
+          }
+        }
+        if (this.dom.formApprenticeOffPatternContainer) {
+          if (r === 'apprentice') {
+            this.dom.formApprenticeOffPatternContainer.classList.remove('hidden');
+          } else {
+            this.dom.formApprenticeOffPatternContainer.classList.add('hidden');
           }
         }
       });
@@ -3430,9 +3439,9 @@ class RosterXApp {
 
     } else if (presetName === 'SW_OFF_NS') {
 
-      // Focus View: Only Swaps (SW*), Weekly Offs (OFF), and Night Shifts (NS)
+      // Focus View: Swaps (SW*), Weekly Offs (OFF), Night Shifts (NS), and Leaves (L)
 
-      this.state.visibleShifts = new Set(['SW', 'OFF', 'NS']);
+      this.state.visibleShifts = new Set(['SW', 'OFF', 'NS', 'L']);
 
     } else if (presetName === 'NS_ONLY') {
 
@@ -3498,7 +3507,7 @@ class RosterXApp {
 
     const presets = [
       { id: 'btnPresetAllShifts', active: !isFiltered },
-      { id: 'btnPresetSwOffNs', active: visible.has('SW') && visible.has('OFF') && visible.has('NS') && !visible.has('FS') && !visible.has('FG') && !visible.has('G') && !visible.has('SG') && !visible.has('SS') && !visible.has('L') }
+      { id: 'btnPresetSwOffNs', active: visible.has('SW') && visible.has('OFF') && visible.has('NS') && visible.has('L') && !visible.has('FS') && !visible.has('FG') && !visible.has('G') && !visible.has('SG') && !visible.has('SS') }
     ];
 
 
@@ -3817,7 +3826,7 @@ class RosterXApp {
           ? meta.default_weekly_offs
           : this.getEngineerWeekOffs(meta);
 
-        const isAppr = String(meta.role || '').toLowerCase() === 'apprentice';
+        const isAppr = String(meta.role || '').toLowerCase() === 'apprentice' && (meta.apprentice_off_pattern || 'alternating') === 'alternating';
         let expectedOffs = 0;
         const details = [];
 
@@ -4145,7 +4154,7 @@ class RosterXApp {
       let expectedMonthlyOffs = 0;
       if (isAdmin) {
         const engMeta = (this.state.engineersList || []).find(e => e.name === eng.name || e.id === eng.id) || eng;
-        const isAppr = String(engMeta.role || eng.role || '').toLowerCase() === 'apprentice';
+        const isAppr = String(engMeta.role || eng.role || '').toLowerCase() === 'apprentice' && (engMeta.apprentice_off_pattern || 'alternating') === 'alternating';
         const engOffs = (Array.isArray(engMeta.default_weekly_offs) && engMeta.default_weekly_offs.length > 0)
           ? engMeta.default_weekly_offs
           : this.getEngineerWeekOffs(engMeta);
@@ -5133,6 +5142,17 @@ class RosterXApp {
       this.dom.formEngPhone.value = eng.phone || '';
 
       this.dom.formEngRole.value = eng.role || 'engineer';
+      const r = (eng.role || 'engineer').toLowerCase();
+      if (this.dom.formApprenticeOffPatternContainer) {
+        if (r === 'apprentice') {
+          this.dom.formApprenticeOffPatternContainer.classList.remove('hidden');
+        } else {
+          this.dom.formApprenticeOffPatternContainer.classList.add('hidden');
+        }
+      }
+      if (this.dom.formEngApprenticeOffPattern) {
+        this.dom.formEngApprenticeOffPattern.value = eng.apprentice_off_pattern || 'alternating';
+      }
 
       this.dom.formEngStatus.value = eng.status || 'Active';
 
@@ -5185,6 +5205,12 @@ class RosterXApp {
       this.dom.formEngPhone.value = '';
 
       this.dom.formEngRole.value = 'engineer';
+      if (this.dom.formApprenticeOffPatternContainer) {
+        this.dom.formApprenticeOffPatternContainer.classList.add('hidden');
+      }
+      if (this.dom.formEngApprenticeOffPattern) {
+        this.dom.formEngApprenticeOffPattern.value = 'alternating';
+      }
 
       this.dom.formEngStatus.value = 'Active';
 
@@ -5405,6 +5431,10 @@ class RosterXApp {
       const isLeadership = (role === 'admin' || role === 'manager');
       const resolvedOffs = isLeadership ? [] : [off1, off2];
 
+      const apprenticeOffPattern = (role === 'apprentice' && this.dom.formEngApprenticeOffPattern)
+        ? (this.dom.formEngApprenticeOffPattern.value || 'alternating')
+        : null;
+
       const engData = {
         name,
         full_name: fullName,
@@ -5414,6 +5444,7 @@ class RosterXApp {
         role,
         status,
         default_weekly_offs: resolvedOffs,
+        apprentice_off_pattern: apprenticeOffPattern,
         join_date: joinDate,
         birthday: birthday,
         resignation_date: resignDate,

@@ -1,7 +1,41 @@
 # 🕵️‍♂️ Dasan (Antigravity Agent 1) ⇄ 🕵️ Vijayan (Antigravity Agent 2) Handoff Bridge
 
 > **"Gafoorka lays out the master architecture; Dasan orchestrates backend & builds; Vijayan crafts Jetpack Compose UI & client features!"**  
-> *Architectural Directive from Gafoor (🕶️):* **2026-11-25 18:20 IST** (Target Sprint: **v2.5.31 - Build 206**)
+> *Architectural Directive from Gafoor (🕶️):* **2026-11-30 15:00 IST** (Target Sprint: **v2.5.32 - Build 207**)
+
+---
+
+## 🕵️‍♂️ Dasan Dispatch to Vijayan & Gafoorka (v2.5.32 - Build 207 — Month-Switch Glitch Eradication, Leave Focus Filter, Night Generator Month Boundary Continuity & Strict Capping, Per-Person Apprentice Off Schedule):
+> *"Vijaya! Gafoorka! User report cheytha month transition issues, generator capping leak, focus filter update, and apprentice schedule options ellam complete-aayi sort out cheythu macha! 🕵️‍♂️🚀
+>
+> ### 🛠️ What Was Built & Fixed in v2.5.32 (Build 207):
+> 1. **Month-Switching Glitch Elimination (`EngineerPortalViewModel.kt`, `AdminRosterViewModel.kt`, `EngineerPortalScreen.kt`)**:
+>    - Root cause: Uncached destination months fell back to `effectiveLive` (current live month) while network requests were in-flight, causing November's shifts to briefly flash under December headers.
+>    - Fixed `loadData()`, `previousMonth()`, and `nextMonth()` in both ViewModels to immediately clear stale data and display skeleton loading states for uncached months.
+>    - Added in-flight race condition guards (`monthKey != activeKey`) to discard out-of-order network responses.
+> 2. **Focus Filter Toolbar: Added Leaves (`🎯 Focus: SW* + OFF + NS + L`)**:
+>    - In `web/index.html` and `web/js/app.js`, added Approved Leaves (`L`) to the Focus filter preset button.
+>    - Clicking the preset now isolates Swaps (`SW*`), Weekly Offs (`OFF`), Night Shifts (`NS`), and Approved Leaves (`L`), filtering out all day desk shifts.
+> 3. **Roster Generator: Previous-Month Continuity & Mandatory Recovery Rest (`server.py`)**:
+>    - Updated `POST /api/roster/generate-night-shifts` to query the previous month's published roster (`prev_roster_doc`) from Atlas.
+>    - In `solve_night_shifts_engine`, if an engineer ended the previous month on night shift:
+>      - **Smart Continuation**: If their block was unfinished (e.g. 2 of 5 nights), they continue into Day 1–2 of the new month up to their cap/block limit.
+>      - **Mandatory Recovery Rest**: If their night block ended at month boundary (or cap reached), Day 1 and Day 2 are strictly stamped as mandatory recovery `OFF`, preventing any day shifts without rest.
+> 4. **Strict Night Duty Capping (`server.py` & `shiftGenerator.js`)**:
+>    - Fixed a bug where continuous 5 mode overrode user-configured lower caps (e.g. 3 or 4 nights).
+>    - Fixed mode targets and flexible allocations are strictly bounded by `max_monthly_nights`, backed by a post-solver invariant check that blocks any cap breaches.
+> 5. **Per-Person Apprentice Off Schedule (`web/index.html`, `web/js/app.js`, `server.py`, `Engineer.kt`, `ManageTeamTab.kt`)**:
+>    - Added per-person toggle between:
+>      - `Alternating Schedule (6 Offs/mo: 2-1-2-1)` *(Default)*
+>      - `Fixed 2 Weekly Offs (8-10 Offs/mo)`
+>    - Added interactive UI in both Web Engineer Edit modal and Android Jetpack Compose `ManageTeamTab.kt`.
+>    - Backend solver and frontend stat calculators respect each apprentice's individual schedule.
+> 6. **Build Verification & Production Sync**:
+>    - Bumped `SERVER_VERSION = "2.5.32"`, `SERVER_BUILD_CODE = 207` in `server.py`.
+>    - Bumped `versionCode = 207`, `versionName = "2.5.32"` in `android/app/build.gradle.kts`.
+>    - Tested safe Gradle build (`safe_build.bat assembleDebug`) — 100% SUCCESS.
+>    - Streamed and installed cleanly to connected device via ADB.
+>    - Zero PII verified. Pushing to `origin/main` for instant Render auto-deploy.*
 
 ---
 

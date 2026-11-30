@@ -268,6 +268,12 @@ class AdminRosterViewModel @Inject constructor(
                     rosterCache.remove(monthKey)
                 }
 
+                // Race condition guard: ignore if user navigated away while network request was in-flight
+                val activeKey = String.format(Locale.US, "%d-%02d", _state.value.currentYear, _state.value.currentMonth)
+                if (monthKey != activeKey) {
+                    return@launch
+                }
+
                 // --- PHASE 1 COMPLETE: DISMISS LOADING SPINNER IMMEDIATELY ---
                 _state.value = _state.value.copy(
                     isLoading = false,
@@ -381,65 +387,39 @@ class AdminRosterViewModel @Inject constructor(
 
 
     fun previousMonth() {
-
         var newMonth = _state.value.currentMonth - 1
-
         var newYear = _state.value.currentYear
-
         if (newMonth < 1) {
-
             newMonth = 12
-
             newYear--
-
         }
-
         val monthKey = String.format(Locale.US, "%d-%02d", newYear, newMonth)
-
+        val cached = rosterCache[monthKey]
         _state.value = _state.value.copy(
-
             currentYear = newYear, 
-
             currentMonth = newMonth, 
-
-            roster = rosterCache[monthKey] ?: emptyMap()
-
+            roster = cached ?: emptyMap(),
+            isLoading = cached == null
         )
-
         loadData()
-
     }
 
-
-
     fun nextMonth() {
-
         var newMonth = _state.value.currentMonth + 1
-
         var newYear = _state.value.currentYear
-
         if (newMonth > 12) {
-
             newMonth = 1
-
             newYear++
-
         }
-
         val monthKey = String.format(Locale.US, "%d-%02d", newYear, newMonth)
-
+        val cached = rosterCache[monthKey]
         _state.value = _state.value.copy(
-
             currentYear = newYear, 
-
             currentMonth = newMonth, 
-
-            roster = rosterCache[monthKey] ?: emptyMap()
-
+            roster = cached ?: emptyMap(),
+            isLoading = cached == null
         )
-
         loadData()
-
     }
 
 

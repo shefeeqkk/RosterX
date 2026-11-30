@@ -52,8 +52,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.5.31"
-SERVER_BUILD_CODE = 206
+SERVER_VERSION = "2.5.32"
+SERVER_BUILD_CODE = 207
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -932,7 +932,7 @@ def is_eligible_roster_row(e: dict, month_id: str, eng_meta_by_key: dict = None)
 
     return True
 
-def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leaves_data: list = None, engineer_rules: dict = None, baseline_only: bool = False, post_night_rest_days: int = 2) -> dict:
+def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leaves_data: list = None, engineer_rules: dict = None, baseline_only: bool = False, post_night_rest_days: int = 2, prev_roster_doc: dict = None) -> dict:
     """
     Deterministic constraint solver for night shift (NS) allocation.
     Focuses EXCLUSIVELY on:
@@ -996,6 +996,7 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
         # Default weekly offs (supports full names like "SATURDAY" or 3-letter abbreviations like "SAT")
         raw_offs = eng.get("default_weekly_offs") or []
         is_apprentice = str(eng.get("role") or "").lower() == "apprentice"
+        appr_pattern = str(eng.get("apprentice_off_pattern") or "alternating").lower()
         def_offs = set()
         primary_off = set()
         for idx, x in enumerate(raw_offs):
@@ -1016,7 +1017,7 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
             week_idx = ((day - 1) // 7) + 1
             is_two_day_week = (week_idx % 2 != 0)  # Week 1, 3, 5 get 2 days; Week 2, 4 get 1 day
 
-            if is_apprentice:
+            if is_apprentice and appr_pattern == "alternating":
                 # Apprentice alternating schedule per operational directive:
                 # Week 1: 2 days (both weekly offs)
                 # Week 2: 1 day (primary off only)
@@ -1085,6 +1086,91 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
             except Exception:
                 continue
 
+    # 3b. Boundary Transition & Mandatory Post-Night Rest from Previous Month
+    prev_night_engineer = None
+    prev_night_streak = 0
+    mandatory_rest_days = {}  # uname -> set of 0-based day indices in current month that MUST be OFF
+
+    if prev_roster_doc:
+        prev_year = year if month > 1 else year - 1
+        prev_month = month - 1 if month > 1 else 12
+        prev_total_days = calendar.monthrange(prev_year, prev_month)[1]
+
+        prev_rows = prev_roster_doc.get("roster") or prev_roster_doc.get("engineers") or []
+        prev_shifts_by_uname = {}
+        for r in prev_rows:
+            if not isinstance(r, dict):
+                continue
+            r_uname = str(r.get("username") or r.get("id") or "").strip().lower()
+            r_name = str(r.get("name") or "").strip().lower()
+            s_raw = r.get("shifts")
+            shifts_map = {}
+            if isinstance(s_raw, dict):
+                for k, v in s_raw.items():
+                    try:
+                        shifts_map[int(k)] = str(v).strip().upper()
+                    except Exception:
+                        pass
+            elif isinstance(s_raw, list):
+                for idx, v in enumerate(s_raw):
+                    shifts_map[idx + 1] = str(v).strip().upper()
+
+            if r_uname:
+                prev_shifts_by_uname[r_uname] = shifts_map
+            if r_name:
+                prev_shifts_by_uname[r_name] = shifts_map
+
+        for uname in grid.keys():
+            u_shifts = prev_shifts_by_uname.get(uname) or {}
+            last_day_shift = u_shifts.get(prev_total_days, "")
+            second_last_shift = u_shifts.get(prev_total_days - 1, "")
+
+            if last_day_shift == "NS":
+                prev_night_engineer = uname
+                streak = 1
+                for d_back in range(prev_total_days - 1, 0, -1):
+                    if u_shifts.get(d_back) == "NS":
+                        streak += 1
+                    else:
+                        break
+                prev_night_streak = streak
+            elif second_last_shift == "NS" and last_day_shift != "NS":
+                if post_night_rest_days >= 2:
+                    mandatory_rest_days.setdefault(uname, set()).add(0)
+
+        # Check if prev_night_engineer must receive mandatory rest on Day 1-2
+        if prev_night_engineer:
+            p_rule = engineer_rules.get(prev_night_engineer) or rules_by_uname.get(prev_night_engineer) or {}
+            p_max_b = p_rule.get("max_consecutive_nights") or p_rule.get("max_block") or 5
+            try:
+                p_max_b = int(p_max_b)
+            except Exception:
+                p_max_b = 5
+            p_cap = int(p_rule.get("max_monthly_nights") or p_rule.get("monthly_cap") or 5)
+            p_mode = str(p_rule.get("mode") or "").lower()
+            p_is_excluded = p_mode == "excluded" or p_rule.get("is_excluded") is True or (str(eng_by_uname[prev_night_engineer].get("role") or "").lower() == "apprentice")
+
+            can_continue = (
+                not baseline_only and
+                not p_is_excluded and
+                prev_night_streak < p_max_b and
+                p_cap > 0 and
+                grid[prev_night_engineer][0] == ""
+            )
+
+            if not can_continue:
+                # Night block ended at month boundary. Stamp mandatory recovery rest
+                for r_day in range(min(post_night_rest_days, total_days)):
+                    mandatory_rest_days.setdefault(prev_night_engineer, set()).add(r_day)
+                    if grid[prev_night_engineer][r_day] == "":
+                        grid[prev_night_engineer][r_day] = "OFF"
+
+        # Apply any other mandatory rest days onto baseline grid
+        for r_uname, r_day_indices in mandatory_rest_days.items():
+            for r_day in r_day_indices:
+                if r_day < total_days and grid[r_uname][r_day] == "":
+                    grid[r_uname][r_day] = "OFF"
+
     if baseline_only:
         # Pre-fill baseline only (OFF, L, Swaps) without night shift allocation
         roster_rows = []
@@ -1141,18 +1227,32 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
             mb = 5
         max_block_by_uname[uname] = mb
 
+        # Strict Monthly Cap Check
+        user_cap = rule.get("max_monthly_nights") or rule.get("monthly_cap") or 5
+        try:
+            user_cap = int(user_cap)
+            if user_cap < 0:
+                user_cap = 0
+        except Exception:
+            user_cap = 5
+
         mode = str(rule.get("mode") or "").lower()
         is_appr = str(eng_by_uname[uname].get("role") or "").lower() == "apprentice"
-        if mode == "excluded" or rule.get("is_excluded") is True or is_appr:
+        if mode == "excluded" or rule.get("is_excluded") is True or is_appr or user_cap == 0:
             excluded_unames.add(uname)
         elif mode in ("fixed_5", "fixed", "continuous_5", "continuous") or rule.get("fixed_nights") is not None:
-            target = int(rule.get("fixed_nights") or 5)
+            raw_target = int(rule.get("fixed_nights") or 5)
+            # CRITICAL FIX: Strictly cap fixed target by configured user_cap!
+            target = min(raw_target, user_cap)
             pref_start = rule.get("preferred_start_day")
             try:
                 pref_start = int(pref_start) if pref_start is not None else None
             except Exception:
                 pref_start = None
-            fixed_unames[uname] = {"target": target, "pref_start": pref_start}
+            if target > 0:
+                fixed_unames[uname] = {"target": target, "pref_start": pref_start}
+            else:
+                excluded_unames.add(uname)
         else:
             flexible_unames.append(uname)
 
@@ -1164,6 +1264,8 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
             return False
         if grid[uname][d] != "":
             return False
+        if uname in mandatory_rest_days and d in mandatory_rest_days[uname]:
+            return False
         return True
 
     def get_max_free_streak(uname, start_d, max_len=5):
@@ -1174,6 +1276,36 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
                 break
             streak += 1
         return streak
+
+    # 5b. Continuation of in-progress night shift block from previous month
+    if prev_night_engineer and prev_night_engineer not in excluded_unames:
+        p_rule = rules_by_uname.get(prev_night_engineer, {})
+        p_max_b = max_block_by_uname.get(prev_night_engineer, 5)
+        p_user_cap = int(p_rule.get("max_monthly_nights") or p_rule.get("monthly_cap") or 5)
+        if prev_night_engineer in fixed_unames:
+            p_user_cap = min(fixed_unames[prev_night_engineer]["target"], p_user_cap)
+
+        rem_block = p_max_b - prev_night_streak
+        allowed_cont = min(rem_block, p_user_cap)
+        if allowed_cont > 0 and can_work_ns(prev_night_engineer, 0):
+            cont_days = 0
+            while cont_days < allowed_cont and cont_days < total_days and can_work_ns(prev_night_engineer, cont_days):
+                cont_days += 1
+
+            if cont_days > 0:
+                for d in range(cont_days):
+                    assigned_ns[d] = prev_night_engineer
+                # Stamp post-night rest immediately after continued block
+                for r in range(1, post_night_rest_days + 1):
+                    post_d = cont_days - 1 + r
+                    if post_d < total_days and grid[prev_night_engineer][post_d] == "":
+                        grid[prev_night_engineer][post_d] = "OFF"
+                        mandatory_rest_days.setdefault(prev_night_engineer, set()).add(post_d)
+
+                if prev_night_engineer in fixed_unames:
+                    fixed_unames[prev_night_engineer]["target"] -= cont_days
+                    if fixed_unames[prev_night_engineer]["target"] <= 0:
+                        del fixed_unames[prev_night_engineer]
 
     # 6. Priority allocation: Fixed quota engineers (e.g. 5 days)
     for f_uname, f_info in fixed_unames.items():
@@ -1256,7 +1388,7 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
         if uname in excluded_unames:
             cand_caps[uname] = 0
         elif uname in fixed_unames:
-            c = fixed_unames[uname]["target"]
+            c = fixed_unames[uname]["target"] + (assigned_ns.count(uname) if assigned_ns else 0)
             cand_caps[uname] = c
             total_capacity += c
         else:
@@ -1387,6 +1519,15 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
             "unassigned_days": unassigned_days,
             "message": f"Could not satisfy 24/7 night coverage with strict caps and rest constraints. Days unassigned: {unassigned_days}. Please adjust constraints or allow an extra night."
         }
+
+    # Strict post-solver capping verification: never permit exceeding configured cap under any circumstance
+    for u, count in ns_counts.items():
+        cap_val = cand_caps.get(u, 5)
+        if count > cap_val:
+            return {
+                "success": False,
+                "message": f"Constraint violation: {eng_by_uname[u].get('name', u)} was assigned {count} night shifts, strictly exceeding their configured monthly cap of {cap_val}."
+            }
 
     # 8. Commit assigned_ns to the grid
     for d in range(total_days):
@@ -6318,7 +6459,22 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             baseline_only = bool(body.get("baseline_only", False))
             post_night_rest_days = int(body.get("post_night_rest_days") or 2)
 
-            result = solve_night_shifts_engine(year_val, month_val, engineers_list, leaves_list, engineer_rules, baseline_only=baseline_only, post_night_rest_days=post_night_rest_days)
+            # Fetch previous month's roster to handle boundary night-shift rollovers and post-night rest
+            prev_year_val = year_val if month_val > 1 else year_val - 1
+            prev_month_val = month_val - 1 if month_val > 1 else 12
+            prev_month_str = f"{prev_year_val}-{str(prev_month_val).zfill(2)}"
+            prev_roster_doc = None
+            if ATLAS_DB is not None:
+                try:
+                    prev_roster_doc = ATLAS_DB.rosters.find_one({"_id": prev_month_str})
+                except Exception as e:
+                    print(f"  [SOLVER WARNING] Failed to query previous month roster '{prev_month_str}': {e}")
+
+            result = solve_night_shifts_engine(
+                year_val, month_val, engineers_list, leaves_list, engineer_rules,
+                baseline_only=baseline_only, post_night_rest_days=post_night_rest_days,
+                prev_roster_doc=prev_roster_doc
+            )
             if not result.get("success"):
                 self.send_json_response(result, 422)
                 return

@@ -274,7 +274,11 @@ export class ShiftGeneratorController {
         if (!this.engineerRules[uname]) {
           this.engineerRules[uname] = { mode: 'flexible' };
         }
-        this.engineerRules[uname].max_monthly_nights = (!isNaN(val) && val >= 1 && val <= 10) ? val : 5;
+        const capVal = (!isNaN(val) && val >= 1 && val <= 10) ? val : 5;
+        this.engineerRules[uname].max_monthly_nights = capVal;
+        if (this.engineerRules[uname].fixed_nights) {
+          this.engineerRules[uname].fixed_nights = Math.min(this.engineerRules[uname].fixed_nights, capVal);
+        }
         this.updateCapacityIndicator();
       });
     });
@@ -400,7 +404,8 @@ export class ShiftGeneratorController {
     }
     this.engineerRules[uname].mode = mode;
     if (mode === 'continuous_5' || mode === 'fixed_5') {
-      this.engineerRules[uname].fixed_nights = 5;
+      const userCap = parseInt(this.engineerRules[uname]?.max_monthly_nights || this.engineerRules[uname]?.monthly_cap || 5, 10);
+      this.engineerRules[uname].fixed_nights = Math.min(5, userCap);
     }
 
     const row = this.dom.engineersListContainer.querySelector(`[data-uname="${uname}"]`);

@@ -262,7 +262,7 @@ class EngineerPortalViewModel @Inject constructor(
                 if (cachedLive != null && _state.value.engineers.isNotEmpty()) {
                     _state.value = _state.value.copy(
                         liveRoster = cachedLive,
-                        gridRoster = cachedGrid ?: cachedLive,
+                        gridRoster = cachedGrid ?: (if (gridMonthKey == liveMonthKey) cachedLive else emptyMap()),
                         isLoading = false
                     )
                 } else if (!silent) {
@@ -361,7 +361,7 @@ class EngineerPortalViewModel @Inject constructor(
                 engineers = engineers,
                 liveRoster = effectiveLive,
                 yesterdayRoster = yesterdayRosterMap,
-                gridRoster = if (gridMonthKey == liveMonthKey) effectiveLive else (_state.value.gridRoster.ifEmpty { effectiveLive }),
+                gridRoster = if (gridMonthKey == liveMonthKey) effectiveLive else (rosterCache[gridMonthKey] ?: emptyMap()),
                 isConnected = true,
                 errorMessage = null
             )
@@ -759,10 +759,12 @@ class EngineerPortalViewModel @Inject constructor(
             newYear--
         }
         val gridMonthKey = String.format(Locale.US, "%d-%02d", newYear, newMonth)
+        val cached = rosterCache[gridMonthKey]
         _state.value = _state.value.copy(
             gridYear = newYear, 
             gridMonth = newMonth,
-            gridRoster = rosterCache[gridMonthKey] ?: emptyMap()
+            gridRoster = cached ?: emptyMap(),
+            isGridLoading = cached == null
         )
         analyticsManager.logEvent("month_roster_changed", mapOf("month_key" to gridMonthKey, "direction" to "prev"))
         loadGridRosterOnly()
@@ -776,10 +778,12 @@ class EngineerPortalViewModel @Inject constructor(
             newYear++
         }
         val gridMonthKey = String.format(Locale.US, "%d-%02d", newYear, newMonth)
+        val cached = rosterCache[gridMonthKey]
         _state.value = _state.value.copy(
             gridYear = newYear, 
             gridMonth = newMonth,
-            gridRoster = rosterCache[gridMonthKey] ?: emptyMap()
+            gridRoster = cached ?: emptyMap(),
+            isGridLoading = cached == null
         )
         analyticsManager.logEvent("month_roster_changed", mapOf("month_key" to gridMonthKey, "direction" to "next"))
         loadGridRosterOnly()
@@ -796,6 +800,13 @@ class EngineerPortalViewModel @Inject constructor(
             }
 
             val gridRosterResult = repository.getRoster(gridMonthKey)
+
+            // Race condition guard: ignore if user navigated away while network request was in-flight
+            val activeKey = String.format(Locale.US, "%d-%02d", _state.value.gridYear, _state.value.gridMonth)
+            if (gridMonthKey != activeKey) {
+                return@launch
+            }
+
             val gridRosterMap = mutableMapOf<String, Map<String, ShiftCode>>()
             if (gridRosterResult.isSuccess) {
                 val rawRoster = gridRosterResult.getOrNull() ?: emptyMap()

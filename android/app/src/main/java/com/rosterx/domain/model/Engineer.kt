@@ -1,5 +1,7 @@
 package com.rosterx.domain.model
 
+import com.google.gson.annotations.SerializedName
+
 enum class EngineerRole {
     ADMIN, MANAGER, ENGINEER, APPRENTICE
 }
@@ -26,7 +28,8 @@ data class Engineer(
     val birthday: String? = null,
     val includeInRoster: Boolean? = null,
     val displayOrder: Int? = null,
-    val swapCode: String? = null
+    val swapCode: String? = null,
+    @SerializedName("apprentice_off_pattern") val apprenticeOffPattern: String? = null
 )
 
 /**

@@ -840,8 +840,8 @@
             <button type="button" id="btnPresetAllShifts" class="px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer bg-indigo-600 text-white shadow-2xs" title="Show all shifts without filtering">
               All
             </button>
-            <button type="button" id="btnPresetSwOffNs" class="px-2.5 py-1 rounded-md text-xs font-extrabold transition cursor-pointer text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-slate-700" title="Focus view: Only Swaps (SW*), Weekly Offs (OFF), and Night Shifts (NS)">
-              🎯 Focus: SW* + OFF + NS
+            <button type="button" id="btnPresetSwOffNs" class="px-2.5 py-1 rounded-md text-xs font-extrabold transition cursor-pointer text-slate-700 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-300 hover:bg-slate-100 dark:hover:bg-slate-700" title="Focus view: Only Swaps (SW*), Weekly Offs (OFF), Night Shifts (NS), and Approved Leaves (L)">
+              🎯 Focus: SW* + OFF + NS + L
             </button>
           </div>
 
@@ -1943,8 +1943,6 @@
 
           <input type="hidden" id="formEngId" value="">
 
-
-
           <div class="grid grid-cols-4 gap-3">
 
             <div>
@@ -2047,6 +2045,21 @@
           </div>
 
 
+
+          <div id="formApprenticeOffPatternContainer" class="hidden mb-3 p-2.5 rounded-lg border border-amber-200 bg-amber-50/80 dark:bg-amber-950/30 dark:border-amber-700/50">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <label class="block font-bold text-amber-900 dark:text-amber-300 text-xs mb-0.5">Apprentice Off Schedule Pattern:</label>
+                <p class="text-[11px] text-amber-700 dark:text-amber-400">Choose between the standard 6-off alternating schedule or standard weekly 2-offs for this apprentice.</p>
+              </div>
+              <div class="shrink-0 w-64">
+                <select id="formEngApprenticeOffPattern" class="w-full border border-amber-300 dark:border-amber-600 rounded-lg p-1.5 text-xs font-bold bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500">
+                  <option value="alternating">Alternating (6 Offs/mo: 2-1-2-1)</option>
+                  <option value="fixed_2">Fixed 2 Weekly Offs (8-10 Offs/mo)</option>
+                </select>
+              </div>
+            </div>
+          </div>
 
           <div class="grid grid-cols-4 gap-3">
 

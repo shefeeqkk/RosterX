@@ -109,6 +109,7 @@ fun ManageTeamTab(
         var joinDateInput by remember(editingEngineer) { mutableStateOf(editingEngineer?.joinDate ?: "2026-01-01") }
         var birthdayInput by remember(editingEngineer) { mutableStateOf(editingEngineer?.birthday ?: "") }
         var roleInput by remember(editingEngineer) { mutableStateOf(editingEngineer?.role ?: EngineerRole.ENGINEER) }
+        var apprenticeOffPatternInput by remember(editingEngineer) { mutableStateOf(editingEngineer?.apprenticeOffPattern ?: "alternating") }
         var statusInput by remember(editingEngineer) { mutableStateOf(editingEngineer?.status ?: EngineerStatus.ACTIVE) }
         var resignationDateInput by remember(editingEngineer) { mutableStateOf(editingEngineer?.resignationDate ?: "") }
         var profilePictureInput by remember(editingEngineer) { mutableStateOf(editingEngineer?.profilePicture) }
@@ -480,6 +481,74 @@ fun ManageTeamTab(
                         }
                     }
 
+                    // Apprentice Off Schedule Pattern
+                    if (roleInput == EngineerRole.APPRENTICE) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Apprentice off schedule pattern",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NeumorphicTokens.TextMain
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .neumorphicInset(
+                                        shape = RoundedCornerShape(12.dp),
+                                        elevation = NeumorphicTokens.ElevationInsetSubtle
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isDark) Color(0x1AFFFFFF) else Color(0x1F94A3B8),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf(
+                                    "alternating" to "Alternating (6 Offs)",
+                                    "fixed_2" to "Fixed 2 Days/Wk"
+                                ).forEach { (opt, optLabel) ->
+                                    val isSel = apprenticeOffPatternInput == opt
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(
+                                                if (isSel) {
+                                                    Modifier
+                                                        .shadow(
+                                                            elevation = 2.dp,
+                                                            shape = RoundedCornerShape(9.dp),
+                                                            ambientColor = Color.Black.copy(alpha = 0.22f),
+                                                            spotColor = Color.Black.copy(alpha = 0.28f)
+                                                        )
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .background(NeumorphicTokens.AccentSalmon)
+                                                } else {
+                                                    Modifier
+                                                        .neumorphicInset(
+                                                            shape = RoundedCornerShape(9.dp),
+                                                            elevation = NeumorphicTokens.ElevationInsetSubtle
+                                                        )
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .clickable { if (!isReadOnly && !isSaving) apprenticeOffPatternInput = opt }
+                                                }
+                                            )
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = optLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSel) Color.White else NeumorphicTokens.TextMuted
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Weekly Offs (if role is Engineer or Apprentice)
                     if (roleInput == EngineerRole.ENGINEER || roleInput == EngineerRole.APPRENTICE) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -789,7 +858,8 @@ fun ManageTeamTab(
                                             profilePicture = profilePictureInput,
                                             includeInRoster = target?.includeInRoster,
                                             displayOrder = target?.displayOrder,
-                                            swapCode = target?.swapCode
+                                            swapCode = target?.swapCode,
+                                            apprenticeOffPattern = if (roleInput == EngineerRole.APPRENTICE) apprenticeOffPatternInput else null
                                         )
 
                                         val newList = if (target == null) {

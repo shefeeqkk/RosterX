@@ -4249,10 +4249,11 @@ fun MyCalendarView(
                                     if (day in 1..currentDaysCount) {
                                         val date = LocalDate.of(currentYM.year, currentYM.monthValue, day)
                                         val isToday = (currentYM.year == today.year && currentYM.monthValue == today.monthValue && day == today.dayOfMonth)
-                                        val shift = roster[day.toString()]
+                                        val shift = if (state.isGridLoading) null else roster[day.toString()]
                                         val isSelected = state.selectedDate == date
                                         val isWeekend = date.dayOfWeek.value >= 6
                                         val cellBgColor = when {
+                                            state.isGridLoading -> NeumorphicTokens.SurfaceContrast.copy(alpha = 0.55f)
                                             shift != null -> Color(parseColor(shift.bgColorHex))
                                             isWeekend -> WeekendLightOrange
                                             isSelected -> NeumorphicTokens.AccentSalmon.copy(alpha = 0.25f)
@@ -4580,11 +4581,12 @@ fun MyCalendarView(
                     items((1..currentDaysCount).toList()) { day ->
                         val date = LocalDate.of(currentYM.year, currentYM.monthValue, day)
                         val isToday = (currentYM.year == today.year && currentYM.monthValue == today.monthValue && day == today.dayOfMonth)
-                        val shift = roster[day.toString()]
+                        val shift = if (state.isGridLoading) null else roster[day.toString()]
                         val isSelected = state.selectedDate == date
                         val isWeekend = date.dayOfWeek.value >= 6
 
                         val cellBgColor = when {
+                            state.isGridLoading -> NeumorphicTokens.SurfaceContrast.copy(alpha = 0.55f)
                             shift != null -> Color(parseColor(shift.bgColorHex))
                             isWeekend -> WeekendLightOrange
                             isSelected -> NeumorphicTokens.AccentSalmon.copy(alpha = 0.25f)
