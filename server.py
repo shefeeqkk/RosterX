@@ -52,8 +52,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.5.33"
-SERVER_BUILD_CODE = 208
+SERVER_VERSION = "2.5.34"
+SERVER_BUILD_CODE = 209
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -1136,13 +1136,38 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
                 for idx, v in enumerate(s_raw):
                     shifts_map[idx + 1] = str(v).strip().upper()
 
+            keys_to_index = set()
             if r_uname:
-                prev_shifts_by_uname[r_uname] = shifts_map
+                keys_to_index.add(r_uname)
+                keys_to_index.add(r_uname.replace(" ", ""))
             if r_name:
-                prev_shifts_by_uname[r_name] = shifts_map
+                keys_to_index.add(r_name)
+                keys_to_index.add(r_name.replace(" ", ""))
+
+            # Map to canonical username via eng_by_uname
+            for cand_u, eng_m in eng_by_uname.items():
+                m_name = str(eng_m.get("name") or eng_m.get("full_name") or "").strip().lower()
+                m_u = str(eng_m.get("username") or "").strip().lower()
+                m_id = str(eng_m.get("id") or eng_m.get("_id") or "").strip().lower()
+                if (r_name and (r_name == m_name or r_name.replace(" ", "") == m_name.replace(" ", ""))) or \
+                   (r_uname and (r_uname == m_u or r_uname == m_id or r_uname == cand_u)):
+                    keys_to_index.add(cand_u)
+                    keys_to_index.add(m_u)
+
+            for k in keys_to_index:
+                if k:
+                    prev_shifts_by_uname[k] = shifts_map
 
         for uname in grid.keys():
-            u_shifts = prev_shifts_by_uname.get(uname) or {}
+            eng_meta = eng_by_uname.get(uname) or {}
+            eng_name = str(eng_meta.get("name") or eng_meta.get("full_name") or "").strip().lower()
+            u_shifts = (
+                prev_shifts_by_uname.get(uname) or
+                prev_shifts_by_uname.get(eng_name) or
+                prev_shifts_by_uname.get(eng_name.replace(" ", "")) or
+                prev_shifts_by_uname.get(uname.replace(" ", "")) or
+                {}
+            )
             last_day_shift = u_shifts.get(prev_total_days, "")
             second_last_shift = u_shifts.get(prev_total_days - 1, "")
 
@@ -1172,7 +1197,6 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
             p_is_excluded = p_mode == "excluded" or p_rule.get("is_excluded") is True or (str(eng_by_uname[prev_night_engineer].get("role") or "").lower() == "apprentice")
 
             can_continue = (
-                not baseline_only and
                 not p_is_excluded and
                 prev_night_streak < p_max_b and
                 p_cap > 0 and

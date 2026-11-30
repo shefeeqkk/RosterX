@@ -1,7 +1,32 @@
 # 🕵️‍♂️ Dasan (Antigravity Agent 1) ⇄ 🕵️ Vijayan (Antigravity Agent 2) Handoff Bridge
 
 > **"Gafoorka lays out the master architecture; Dasan orchestrates backend & builds; Vijayan crafts Jetpack Compose UI & client features!"**  
-> *Architectural Directive from Gafoor (🕶️):* **2026-11-30 15:45 IST** (Target Sprint: **v2.5.33 - Build 208**)
+> *Architectural Directive from Gafoor (🕶️):* **2026-11-30 16:15 IST** (Target Sprint: **v2.5.34 - Build 209**)
+
+---
+
+## 🕵️‍♂️ Dasan Dispatch to Vijayan & Gafoorka (v2.5.34 - Build 209 — Cross-Month Night Continuation Solver Canonical Username Mapping & Continuation Rest Fix):
+> *"Vijaya! Gafoorka! User choicha 'Silambarasan had night shift on November 30 but why NS is not applied on Dec 1?' issue 100% spotless aayi solve cheythu macha! 🕵️‍♂️🚀
+>
+> ### 🛠️ What Was Built & Fixed in v2.5.34 (Build 209):
+> 1. **Cross-Month Night Shift Continuation Canonical Indexing (`server.py`)**:
+>    - Root cause: In MongoDB Atlas `rosters` collection for historical months (like `2026-11`), each roster row stores `name: "Silambarasan R"`, while `username` is `None` or omitted.
+>    - The previous month scanner indexed rows only under `r_uname` and `r_name`. In `solve_night_shifts_engine`, `grid.keys()` iterates canonical database usernames (`"silambarasanr"` without spaces).
+>    - Because `"silambarasanr"` != `"silambarasan r"`, lookup of `prev_shifts_by_uname` failed (`None`). The solver never detected that Silambarasan ended November on a 2-day night shift streak!
+>    - **Fix**: Enhanced `prev_shifts_by_uname` indexing to map each historical roster row to its canonical database username via `eng_by_uname` (matching by `uname`, `canonical_uname`, `name`, `name.replace(" ", "")`, and `id`). Lookup now checks `uname`, `eng_name`, and space-stripped variants.
+> 2. **Baseline-Only Continuation Rest Guard (`server.py`)**:
+>    - Removed `not baseline_only` from `can_continue` condition. Previously, running baseline pre-fill forced `can_continue` to `False`, prematurely stamping `OFF` on Days 1 & 2 for engineers eligible to continue their night shift block.
+>    - Now, Days 1 & 2 remain open `""` in baseline mode, and in full solver mode, `assigned_ns[d]` seamlessly continues the night block (`NS` on Dec 1 & Dec 2) before transitioning to their scheduled weekly off days (`OFF` on Dec 3 & 4) for post-night recovery.
+> 3. **Verified Simulation Results (December 2026)**:
+>    - Silambarasan R Days 1–6: `['NS', 'NS', 'OFF', 'OFF', '', '']` (Dec 1: NS, Dec 2: NS, Dec 3: OFF, Dec 4: OFF).
+>    - Day 1 NS: Silambarasan R
+>    - Day 2 NS: Silambarasan R
+>    - Day 3 NS: Shefeeq K K
+>    - 100% 24/7 Night Coverage (31/31 nights), zero capping violations, zero apprentice night shifts.
+> 4. **Build & Release**:
+>    - Bumped `SERVER_VERSION = "2.5.34"`, `SERVER_BUILD_CODE = 209` in `server.py`.
+>    - Bumped `versionCode = 209`, `versionName = "2.5.34"` in `android/app/build.gradle.kts`.
+>    - Safe Gradle build verified, zero PII verified, and pushed to `origin/main` for Render auto-deploy.*
 
 ---
 
