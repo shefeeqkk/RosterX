@@ -28,7 +28,7 @@ flowchart TD
         Tunnel["Encrypted P2P Tunnel (NAT Traversal)"]
     end
 
-    subgraph AndroidDevice["📱 Physical Android Phone (Shefeeq)"]
+    subgraph AndroidDevice["📱 Physical Android Phone (Developer Phone)"]
         TSApp["🌐 Tailscale Android App<br/><b><YOUR_TAILSCALE_PHONE_IP></b>"]
         ADBDaemon["🔌 ADB Daemon (:5555)<br/>Listening on 0.0.0.0"]
         App["📱 RosterX App (v1.15.0)"]
@@ -164,5 +164,5 @@ From anywhere in the Antigravity Remote Agent terminal:
 | **Open Remote Shell** | `adb -s <YOUR_TAILSCALE_PHONE_IP>:5555 shell` |
 
 ---
-*Maintained with 👵⚡ care by Aunty for Shefeeq's high-velocity RosterX development.*
+*Maintained for RosterX wireless Android build and deployment workflows.*
 

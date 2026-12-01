@@ -2552,7 +2552,7 @@ class RosterXUserPortal {
         if (eng.username) candidates.add(eng.username.trim());
       });
 
-      // Dynamic extraction for colon/delimiter-separated shift update lines (e.g. @Shefeeq K K : or @Silambarasan R :)
+      // Dynamic extraction for colon/delimiter-separated shift update lines (e.g. @Engineer One : or @Engineer Two :)
       const knownFirstWords = new Set();
       candidates.forEach((c) => {
         const first = c.split(/\s+/)[0]?.trim();

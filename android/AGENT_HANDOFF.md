@@ -25,22 +25,22 @@
 ---
 
 ## 🕵️‍♂️ Dasan Dispatch to Vijayan & Gafoorka (v2.5.34 - Build 209 — Cross-Month Night Continuation Solver Canonical Username Mapping & Continuation Rest Fix):
-> *"Vijaya! Gafoorka! User choicha 'Silambarasan had night shift on November 30 but why NS is not applied on Dec 1?' issue 100% spotless aayi solve cheythu macha! 🕵️‍♂️🚀
+> *"Vijaya! Gafoorka! User choicha 'Engineer Alpha had night shift on November 30 but why NS is not applied on Dec 1?' issue 100% spotless aayi solve cheythu macha! 🕵️‍♂️🚀
 >
 > ### 🛠️ What Was Built & Fixed in v2.5.34 (Build 209):
 > 1. **Cross-Month Night Shift Continuation Canonical Indexing (`server.py`)**:
->    - Root cause: In MongoDB Atlas `rosters` collection for historical months (like `2026-11`), each roster row stores `name: "Silambarasan R"`, while `username` is `None` or omitted.
->    - The previous month scanner indexed rows only under `r_uname` and `r_name`. In `solve_night_shifts_engine`, `grid.keys()` iterates canonical database usernames (`"silambarasanr"` without spaces).
->    - Because `"silambarasanr"` != `"silambarasan r"`, lookup of `prev_shifts_by_uname` failed (`None`). The solver never detected that Silambarasan ended November on a 2-day night shift streak!
+>    - Root cause: In MongoDB Atlas `rosters` collection for historical months (like `2026-11`), each roster row stores `name: "Engineer Alpha"`, while `username` is `None` or omitted.
+>    - The previous month scanner indexed rows only under `r_uname` and `r_name`. In `solve_night_shifts_engine`, `grid.keys()` iterates canonical database usernames (`"engineeralpha"` without spaces).
+>    - Because `"engineeralpha"` != `"engineer alpha"`, lookup of `prev_shifts_by_uname` failed (`None`). The solver never detected that Engineer Alpha ended November on a 2-day night shift streak!
 >    - **Fix**: Enhanced `prev_shifts_by_uname` indexing to map each historical roster row to its canonical database username via `eng_by_uname` (matching by `uname`, `canonical_uname`, `name`, `name.replace(" ", "")`, and `id`). Lookup now checks `uname`, `eng_name`, and space-stripped variants.
 > 2. **Baseline-Only Continuation Rest Guard (`server.py`)**:
 >    - Removed `not baseline_only` from `can_continue` condition. Previously, running baseline pre-fill forced `can_continue` to `False`, prematurely stamping `OFF` on Days 1 & 2 for engineers eligible to continue their night shift block.
 >    - Now, Days 1 & 2 remain open `""` in baseline mode, and in full solver mode, `assigned_ns[d]` seamlessly continues the night block (`NS` on Dec 1 & Dec 2) before transitioning to their scheduled weekly off days (`OFF` on Dec 3 & 4) for post-night recovery.
 > 3. **Verified Simulation Results (December 2026)**:
->    - Silambarasan R Days 1–6: `['NS', 'NS', 'OFF', 'OFF', '', '']` (Dec 1: NS, Dec 2: NS, Dec 3: OFF, Dec 4: OFF).
->    - Day 1 NS: Silambarasan R
->    - Day 2 NS: Silambarasan R
->    - Day 3 NS: Shefeeq K K
+>    - Engineer Alpha Days 1–6: `['NS', 'NS', 'OFF', 'OFF', '', '']` (Dec 1: NS, Dec 2: NS, Dec 3: OFF, Dec 4: OFF).
+>    - Day 1 NS: Engineer Alpha
+>    - Day 2 NS: Engineer Alpha
+>    - Day 3 NS: Engineer Two
 >    - 100% 24/7 Night Coverage (31/31 nights), zero capping violations, zero apprentice night shifts.
 > 4. **Build & Release**:
 >    - Bumped `SERVER_VERSION = "2.5.34"`, `SERVER_BUILD_CODE = 209` in `server.py`.
@@ -66,7 +66,7 @@
 >    - Widget timer and rest day scans fall through into `nextMonthShiftsMap` when remaining days of current month are rest/off.
 > 4. **Web Default Weekly Offs Audit Modal (`auditModal` in `web/js/app.js`)**:
 >    - Fixed case-insensitive matching for apprentice metadata.
->    - For apprentices with `fixed_2` (e.g. Dhanush P), calculates full 8–10 weekly offs and displays `Apprentice (Fixed 2d)` badge instead of `Alt: 6 OFF`.
+>    - For apprentices with `fixed_2` (e.g. Apprentice Delta), calculates full 8–10 weekly offs and displays `Apprentice (Fixed 2d)` badge instead of `Alt: 6 OFF`.
 > 5. **Server Solver Capping & Metadata Enrichment (`server.py`)**:
 >    - Fixed `uname in fixed_unames` capacity check in `solve_night_shifts_engine` to avoid double-counting assigned fixed days against the configured monthly cap.
 >    - Added multi-key lookup for `engineer_rules` (`uname`, `username`, `name`, `id`, `_id`) so individual caps are never lost.
@@ -245,16 +245,16 @@
 > 1. **Accurate Expected Monthly Offs Lookup (`engMeta.default_weekly_offs`)**:
 >    - In `renderRoster()`, the expected monthly weekly offs calculation was reading `eng.default_weekly_offs` from the raw roster row (which was defaulting to Sat/Sun = 8 days for engineers whose metadata lived in `this.state.engineersList`).
 >    - Switched lookup to `engMeta.default_weekly_offs` from `this.state.engineersList`.
->    - Dyani's Tue/Wed baseline is now accurately 10 expected days (5 Tuesdays + 5 Wednesdays in Dec 2026).
->    - Silambarasan's Thu/Fri baseline is now accurately 9 expected days (5 Thursdays + 4 Fridays in Dec 2026).
->    - Shefeeq's Mon/Tue baseline is now accurately 9 expected days (4 Mondays + 5 Tuesdays in Dec 2026).
->    - Atul's Wed/Thu baseline is now accurately 10 expected days.
+>    - Engineer Four's Tue/Wed baseline is now accurately 10 expected days (5 Tuesdays + 5 Wednesdays in Dec 2026).
+>    - Engineer Alpha's Thu/Fri baseline is now accurately 9 expected days (5 Thursdays + 4 Fridays in Dec 2026).
+>    - Engineer Two's Mon/Tue baseline is now accurately 9 expected days (4 Mondays + 5 Tuesdays in Dec 2026).
+>    - Engineer Five's Wed/Thu baseline is now accurately 10 expected days.
 > 2. **Accurate Red Star Deviation Flagging**:
 >    - Combined rest days (`totalOff` = Weekly Offs + Leaves + Swaps) are compared against the true monthly baseline.
->    - Dyani (8 OFF + 2 SW = 10, expected 10): Perfectly matches, no star!
->    - Silambarasan (9 OFF + 0 SW = 9, expected 9): Perfectly matches, no star!
->    - Shefeeq (8 OFF + 1 SW = 9, expected 9): Perfectly matches, no star!
->    - Hemanth (5 OFF + 2 L + 3 SW = 10, expected 8): Deviates by +2 days, flagged with red star `10*`!
+>    - Engineer Four (8 OFF + 2 SW = 10, expected 10): Perfectly matches, no star!
+>    - Engineer Alpha (9 OFF + 0 SW = 9, expected 9): Perfectly matches, no star!
+>    - Engineer Two (8 OFF + 1 SW = 9, expected 9): Perfectly matches, no star!
+>    - Engineer Six (5 OFF + 2 L + 3 SW = 10, expected 8): Deviates by +2 days, flagged with red star `10*`!
 > 3. **Version Bump & Production Sync**:
 >    - Bumped `SERVER_VERSION = "2.5.26"` in `server.py`.
 >    - Bumped `versionCode = 201`, `versionName = "2.5.26"` in `android/app/build.gradle.kts`.
@@ -288,10 +288,10 @@
 > *"Vijaya! Gafoorka! User screen shot kandappol njaan root cause kandupidichu macha! 🕵️‍♂️🔥
 >
 > ### 🐛 Bug Identified from Screenshot:
-> - In the user's uploaded active roster matrix screenshot, **Dhanush P** (Apprentice) was displayed at row **#7**, **Manoj** (Engineer) at row **#8**, and **Rohit N** (Apprentice) at row **#9**!
-> - Manoj was stuck between the two apprentices because all three have Saturday/Sunday weekly offs.
+> - In the user's uploaded active roster matrix screenshot, **Apprentice Delta** (Apprentice) was displayed at row **#7**, **Engineer Mike** (Engineer) at row **#8**, and **Apprentice Romeo** (Apprentice) at row **#9**!
+> - Engineer Mike was stuck between the two apprentices because all three have Saturday/Sunday weekly offs.
 > - In `web/js/constants.js`, `sortEngineersByWeekOffs` was reading `a.role` directly. However, row objects in `this.state.gridRoster` (`{ id, name, shifts }`) often did not have `role` attached directly on the grid item, causing `isApprA` and `isApprB` to evaluate to 0!
-> - As a result, the tie-breaker fell back to alphabetical name order: `Dhanush P` (starts with D) -> `Manoj` (starts with M) -> `Rohit N` (starts with R)!
+> - As a result, the tie-breaker fell back to alphabetical name order: `Apprentice Delta` (starts with D) -> `Engineer Mike` (starts with M) -> `Apprentice Romeo` (starts with R)!
 >
 > ### 🛠️ What Was Built & Fixed in v2.5.22 (Build 197):
 > 1. **Robust Role Resolution in `sortEngineersByWeekOffs` (`web/js/constants.js`)**:
@@ -302,7 +302,7 @@
 >    - Added `getEngineerRole(eng)` helper method in `RosterXApp`.
 >    - Passed `(e) => this.getEngineerRole(e)` to both `sortEngineersByWeekOffs` and `sortGridRosterByWeekOffs`.
 >    - In `filterGridEngineersForPeriod` and `renderRoster`, ensures `eng.role` is explicitly populated on every grid roster item prior to sorting and rendering.
->    - Verified with node script: Manoj is now strictly row #7, followed by Dhanush P and Rohit N at rows #8 and #9!
+>    - Verified with node script: Engineer Mike is now strictly row #7, followed by Apprentice Delta and Apprentice Romeo at rows #8 and #9!
 > 3. **Version Bump & Production Sync**:
 >    - Bumped `SERVER_VERSION = "2.5.22"` in `server.py`.
 >    - Bumped `versionCode = 197`, `versionName = "2.5.22"` in `android/app/build.gradle.kts`.
@@ -610,7 +610,7 @@
 > 1. **AI Roster Assistant Pre-Fill Method & Database Weekly Off Mapping**:
 >    - Root cause: `this.app.saveGridRosterToCache` was called which didn't exist, throwing `TypeError: this.app.saveGridRosterToCache is not a function`. Aligned to `this.app.saveCurrentGridRoster()`.
 >    - Root cause 2: Grid roster rows lacked `default_weekly_offs` property, causing fallback to generic Sat/Sun for everyone.
->    - Fix: Directly fetches fresh engineers metadata from MongoDB Atlas database (`dbEngineers.find(...)`) and maps each active engineer's true database weekly offs (e.g. Shefeeq: Mon/Tue, Atul: Wed/Thu, Dyani: Tue/Wed, Hemanth: Fri/Sat, Silambarasan: Thu/Fri, etc.) and approved leave dates into the month grid.
+>    - Fix: Directly fetches fresh engineers metadata from MongoDB Atlas database (`dbEngineers.find(...)`) and maps each active engineer's true database weekly offs (e.g. Engineer Two: Mon/Tue, Engineer Five: Wed/Thu, Engineer Four: Tue/Wed, Engineer Six: Fri/Sat, Engineer Alpha: Thu/Fri, etc.) and approved leave dates into the month grid.
 >    - Leaves all working days clean/unassigned so day and night shifts can be assigned cleanly.
 > 2. **Real-Time Operational Audit Stream Rendering Fix**:
 >    - Root cause: `renderAuditStream` in `web/js/app.js` called `escapeHtml(deviceStr)`, but `escapeHtml` was previously missing at global module level. This threw an uncaught `ReferenceError: escapeHtml is not defined` immediately after clearing `container.innerHTML = ''`, leaving the entire audit stream container blank white!
@@ -1107,7 +1107,7 @@
 > 1. **Strict Month Roster Table Isolation (`EngineerPortalScreen.kt`, `MonthRostersTab.kt`)**:
 >    - **Grill-Me Aligned**: Dragging anywhere on the 31-day table (including Header Row, Engineer Rows, and Day/Night Coverage Rows) strictly scrolls days 1..31 and consumes 100% horizontal delta (`Offset(available.x, 0f)`). Reaching Day 1 or Day 31 NEVER triggers tab switching.
 >    - **Blank-Zone Tab Swiping**: Attached an un-isolated trailing `item { Box(modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp)) }` in `LazyColumn` directly beneath the Coverage rows. Dragging in this blank area (and the top header) passes 100% of horizontal touch deltas to `HorizontalPager`, smoothly gliding between tabs left and right.
->    - **Full-Height Grid Preserved**: `LazyColumn` remains at `fillMaxSize()` with `contentPadding = 96.dp`, ensuring all engineers (including Rohit N and Dhanush B) and Day/Night coverage rows are completely visible without half-screen truncation.
+>    - **Full-Height Grid Preserved**: `LazyColumn` remains at `fillMaxSize()` with `contentPadding = 96.dp`, ensuring all engineers (including Apprentice Romeo and Apprentice Delta) and Day/Night coverage rows are completely visible without half-screen truncation.
 > 2. **Eliminated Bottom Nav Bar Jerkiness (`FluidNeumorphicBottomNav.kt`)**:
 >    - **Zero-Recomposition Layout Offsets**: Converted active bubble position from `Modifier.offset(Dp, Dp)` to `Modifier.offset { IntOffset(bubbleLeftPx.roundToInt(), 0) }`, executing purely on the RenderThread/layout pass.
 >    - **Continuous Real-Time Adjacent Icon Cross-Blending**: Replaced the abrupt 0.5 threshold snap with continuous distance-based alpha cross-blending (`1f - blendProgress` and `blendProgress`) directly tracking finger motion.
@@ -1125,7 +1125,7 @@
 >
 > ### 🎨 Delivered Capabilities & Enhancements:
 > 1. **Month Roster Full-Height Grid Restoration (`EngineerPortalScreen.kt`, `MonthRostersTab.kt`)**:
->    - **Root Cause Fixed**: Removed the artificial half-screen `Spacer(weight(1f))` that restricted `LazyColumn` to ~50% of the screen height and cut off Rohit N, Dhanush, and the Day/Night Coverage rows.
+>    - **Root Cause Fixed**: Removed the artificial half-screen `Spacer(weight(1f))` that restricted `LazyColumn` to ~50% of the screen height and cut off Apprentice Romeo, Apprentice Delta, and the Day/Night Coverage rows.
 >    - `LazyColumn` restored to `fillMaxSize()` with generous `PaddingValues(bottom = 96.dp)` so that every single engineer and the coverage footers scroll completely above the 82dp floating bottom nav dock.
 > 2. **Natural Boundary & Outer Swipe (`EngineerPortalScreen.kt`, `MonthRostersTab.kt`)**:
 >    - **Inside Table (Days 1–31)**: Horizontal dragging scrolls the table.
@@ -1149,9 +1149,9 @@
 >
 > ### 🎨 Delivered Capabilities & Enhancements:
 > 1. **Complete Full-Name @Mention Highlighting (`ProfileComponents.kt`, `RosterApiService.kt`, `RosterRepositoryImpl.kt`, `userPortal.js`, `broadcastController.js`, `server.py`)**:
->    - **Root Cause Resolution**: Previously, Android's `EngineerDto` only deserialized `name`, completely discarding `full_name` and `fullName` from the backend/database. When `silambarasanr` had `name: "Silambarasan"` and `full_name: "Silambarasan R"`, Android never received the `"R"` initial, causing the mention parser to only highlight `@Silambarasan` and leave `R` stranded as plain text.
+>    - **Root Cause Resolution**: Previously, Android's `EngineerDto` only deserialized `name`, completely discarding `full_name` and `fullName` from the backend/database. When `engineeralpha` had `name: "Engineer Alpha"` and `full_name: "Engineer Alpha"`, Android never received the `"R"` initial, causing the mention parser to only highlight `@Engineer Alpha` and leave `R` stranded as plain text.
 >    - **DTO & Repository Schema Parity**: Added `@SerializedName("full_name") val fullNameSnake` and `@SerializedName("fullName") val fullNameCamel` to `EngineerDto`. Updated `EngineerDto.toDomain()` to prefer the full name (`fullNameSnake ?: fullNameCamel ?: name`).
->    - **Dynamic Colon-Delimited Mention Extraction**: In notifications such as `@Shefeeq K K : FG [First General]` and `@Silambarasan R : FS [First Shift]`, the mention parser across Compose Android (`ProfileComponents.kt`, `NotificationsTab.kt`), Web (`userPortal.js`, `broadcastController.js`), and Backend (`server.py`) now dynamically extracts multi-word names immediately preceding `:` / `-` / `(` / `[` / newline if the initial word matches a known team member. This guarantees complete multi-word `@Name Initial` badge wrapping without splitting trailing initials or middle names.
+>    - **Dynamic Colon-Delimited Mention Extraction**: In notifications such as `@Engineer Two : FG [First General]` and `@Engineer Alpha : FS [First Shift]`, the mention parser across Compose Android (`ProfileComponents.kt`, `NotificationsTab.kt`), Web (`userPortal.js`, `broadcastController.js`), and Backend (`server.py`) now dynamically extracts multi-word names immediately preceding `:` / `-` / `(` / `[` / newline if the initial word matches a known team member. This guarantees complete multi-word `@Name Initial` badge wrapping without splitting trailing initials or middle names.
 >    - **Backend Directory Normalization (`server.py`)**: `GET /api/engineers` now automatically populates both `name`, `full_name`, and `fullName` in Title Case from the longest candidate, ensuring zero mismatch across web, iOS, and Android clients.
 > 2. **Ultra-Smooth 1:1 Direct Drag Tracking & Month Roster Isolation (`SwipeableTabContainer.kt`, `FluidNeumorphicBottomNav.kt`, `EngineerPortalScreen.kt`, `MonthRostersTab.kt`, `swipeTabController.js`)**:
 >    - Horizontal swiping inside the 31-day table is strictly isolated to scrolling days 1–31.
@@ -1477,7 +1477,7 @@
 >    - In `POST /api/notifications/dismiss`, `dismiss_all` sweeps all active in-feed notifications, celebrations, and credential alerts into MongoDB Atlas `$addToSet`.
 > 2. **Conversational Multi-Turn Gemini AI Engine (`server.py`)**:
 >    - **Multi-Turn Context**: `POST /api/chat/assistant` accepts client conversation `history` (up to 30 past turns) and formats alternating `user`/`model` turns for the Gemini API.
->    - **Target Month & Engineer Shift Reasoning**: Computes per-engineer monthly shift breakdowns (e.g., `Manoj: 14 NS, 8 FS, 9 OFF`). Questions like *"Why Manoj has only night shifts?"* are answered with natural, conversational reasoning explaining the night-block policies and post-night rest requirements.
+>    - **Target Month & Engineer Shift Reasoning**: Computes per-engineer monthly shift breakdowns (e.g., `Engineer Mike: 14 NS, 8 FS, 9 OFF`). Questions like *"Why Engineer Mike has only night shifts?"* are answered with natural, conversational reasoning explaining the night-block policies and post-night rest requirements.
 >    - **Eliminated Canned Fallback**: `execute_deterministic_roster_ai` completely eliminated the repetitive *"Your shift today is OFF..."* template for third-party teammate queries.
 >    - **Timeout & Model Cascade**: Increased timeout to 20s, with fallback cascade `gemini-3.1-flash-lite` -> `gemini-2.5-flash` -> `gemini-2.0-flash`.
 > 3. **Version Bump & Zero-PII Verification**:
@@ -1968,9 +1968,9 @@
 >    - Moved placeholders inside `BasicTextField`'s `decorationBox` sharing the exact same `LocalTextStyle.current.copy(fontSize, lineHeight, ...)` and `Alignment.CenterStart` (single-line) / `Alignment.TopStart` (multi-line), with `TextOverflow.Ellipsis`.
 > 
 > 3. **Instructional Form Placeholders & 6-Digit OTP Guard (`LoginScreen.kt`, `ManageTeamTab.kt`, `ProfileComponents.kt`)**:
->    - Forgot Password: `"e.g. johnd or user@tejasnetworks.com"` -> `"Enter username or email"`.
+>    - Forgot Password: `"e.g. johnd or user@example.com"` -> `"Enter username or email"`.
 >    - OTP: `"123456"` -> `"Enter 6-digit OTP"` with strict numeric 6-char filter (`it.filter { ch -> ch.isDigit() }.take(6)`).
->    - Team Management & Edit Profile: Replaced `"e.g. John Doe"`, `"e.g. johnd"`, `"e.g. user@tejasnetworks.com"`, and `"+91 98765 43210"` with `"Enter full name"`, `"Enter username"`, `"Enter email address"`, and `"Enter phone number"`.
+>    - Team Management & Edit Profile: Replaced `"e.g. John Doe"`, `"e.g. johnd"`, `"e.g. user@example.com"`, and `"+91 98765 43210"` with `"Enter full name"`, `"Enter username"`, `"Enter email address"`, and `"Enter phone number"`.
 > 
 > 4. **Build Status (`v1.32.1` - Build 134)**:
 >    - Compiled cleanly via `safe_build.bat assembleDebug`. Ready to install via ADB once the phone reconnects (`100.71.241.36:5555` timed out)."*
@@ -2068,7 +2068,7 @@
 >    - `POST /api/broadcast/templates/delete`: Template ID vechu clean delete support cheyyunnu.
 > 3. **Dynamic `@name` Personalization Active**:
 >    - Broadcast message-il `@name` or `{name}` vannaal:
->      - **Email (Resend)**: Recipient-inte Full Name (e.g. `Shefeeq K K`, as confirmed in our pre-execution grill) vechu dynamically replace aakum!
+>      - **Email (Resend)**: Recipient-inte Full Name (e.g. `Engineer Two`, as confirmed in our pre-execution grill) vechu dynamically replace aakum!
 >      - **FCM Push Notification**: Status bar-il individual engineer-nte Full Name vechu personalize cheythu push deliver aakum!
 >      - **In-App Feed**: Logged-in team member notification feed nokkumbol `@name` automatic aayi avarude Full Name aayi display aakum!
 > 4. **Version Bump**:
@@ -2122,7 +2122,7 @@
 >    - `POST /api/broadcast/templates/delete`: Template ID vechu clean delete support cheyyunnu.
 > 3. **Dynamic `@name` Personalization Active**:
 >    - Broadcast message-il `@name` or `{name}` vannaal:
->      - **Email (Resend)**: Recipient-inte Full Name (e.g. `Shefeeq K K`, as confirmed in our pre-execution grill) vechu dynamically replace aakum!
+>      - **Email (Resend)**: Recipient-inte Full Name (e.g. `Engineer Two`, as confirmed in our pre-execution grill) vechu dynamically replace aakum!
 >      - **FCM Push Notification**: Status bar-il individual engineer-nte Full Name vechu personalize cheythu push deliver aakum!
 >      - **In-App Feed**: Logged-in team member notification feed nokkumbol `@name` automatic aayi avarude Full Name aayi display aakum!
 > 4. **Version Bump**:
@@ -2170,7 +2170,7 @@
 >    - `POST /api/broadcast/templates/delete`: Template ID vechu clean delete support cheyyunnu.
 > 3. **Dynamic `@name` Personalization Active**:
 >    - Broadcast message-il `@name` or `{name}` vannaal:
->      - **Email (Resend)**: Recipient-inte Full Name (e.g. `Shefeeq K K`, as confirmed in our pre-execution grill) vechu dynamically replace aakum!
+>      - **Email (Resend)**: Recipient-inte Full Name (e.g. `Engineer Two`, as confirmed in our pre-execution grill) vechu dynamically replace aakum!
 >      - **FCM Push Notification**: Status bar-il individual engineer-nte Full Name vechu personalize cheythu push deliver aakum!
 >      - **In-App Feed**: Logged-in team member notification feed nokkumbol `@name` automatic aayi avarude Full Name aayi display aakum!
 > 4. **Version Bump**:
@@ -2428,10 +2428,10 @@
 ## 🕶️ 📢 Gafoor's Master Sprint Blueprint (v1.28.0 - Build 119):
 > *"Dasa, Vijaya! Gafoorka user ayacha screenshots inspect cheythu, bug-inte root cause 100% catch cheythu macha!
 > 
-> ### 🔍 Exactly Why Shefeeq Got "Happy Birthday Shefeeq" When Clicking Nandu's Anniversary:
+> ### 🔍 Exactly Why Engineer Two Got "Happy Birthday Engineer Two" When Clicking Engineer Three's Anniversary:
 > 1. In `ProfileComponents.kt` (`QuickNotificationsBottomSheet`), when "Tap to open wishes ✨" was tapped, it called `onOpenCelebrationWishes()` with **NO parameters**!
 > 2. In `EngineerPortalScreen.kt`, that callback simply set `showCelebrationDialog = true`.
-> 3. `CelebrationWishesDialog` invocation **hardcoded** `userName = state.loggedInEngineer!!` (Shefeeq K K), and used `activeCelebrationType` which defaulted to `CelebrationType.BIRTHDAY`!
+> 3. `CelebrationWishesDialog` invocation **hardcoded** `userName = state.loggedInEngineer!!` (Engineer Two), and used `activeCelebrationType` which defaulted to `CelebrationType.BIRTHDAY`!
 > 4. It completely ignored the notification that was clicked! It treated every celebration as if the logged-in user themselves was celebrating a birthday!
 > 5. Furthermore, teammates must receive celebration notifications and dialogs in **3rd Person** (celebrating the colleague), with direct **"Wish on WhatsApp"** and **"Call"** actions!
 > 
@@ -2442,12 +2442,12 @@
 >    - Deliver team broadcast in 3rd person: `"Today {full_name} completes {yr_label} with our team! Join us in celebrating this milestone and send your warm congratulations! 🥂🎊✨"`.
 >    - Include `celebration_phone` in notification payload so client can trigger WhatsApp/Call.
 >    - Dedicated endpoint `GET /api/celebrations/today`.
->    - Patch existing notification in MongoDB for `nandua` with 3rd-person text & phone number.
+>    - Patch existing notification in MongoDB for `engineerthree` with 3rd-person text & phone number.
 >    - Bump `SERVER_VERSION = "1.28.0"`.
 > 2. **Vijayan (Compose UI)**:
 >    - Enhance `CelebrationWishesDialog.kt` to support `isSelf: Boolean` (1st person vs 3rd person colleague milestone).
 >    - For teammates (`!isSelf`): Displays colleague's name, trophy/cake badge, 3rd-person congratulatory text, **"🎉 Wish on WhatsApp"** button (`R.drawable.ic_whatsapp`, `#25D366`), and **"Call"** button!
-   - **No Sender Signature Rule**: In pre-filled WhatsApp wishes for both birthdays and anniversaries, do NOT append `"- From [Name]"` or `"- From RosterX"`. Keep it direct, personal, and clean (e.g. `"Happy 2nd Work Anniversary Nandu! 🏆✨ Congratulations on completing 2 years with our team!"`).
+   - **No Sender Signature Rule**: In pre-filled WhatsApp wishes for both birthdays and anniversaries, do NOT append `"- From [Name]"` or `"- From RosterX"`. Keep it direct, personal, and clean (e.g. `"Happy 2nd Work Anniversary Engineer Three! 🏆✨ Congratulations on completing 2 years with our team!"`).
 >    - Update `QuickNotificationsBottomSheet`: pass `celebrationType`, `celebrantUser`, `celebrantName`, `celebrantYears`, and `celebrantPhone` to `onOpenCelebrationWishes(...)`.
 >    - In `EngineerPortalScreen.kt`: wire up target celebrant state and pass into `CelebrationWishesDialog`.
 >    - Version bump to `versionName = "1.28.0"`, `versionCode = 119`, and safe build (`cd android && .\safe_build.bat assembleDebug`).
@@ -2459,7 +2459,7 @@
 ## 📢 🕵️ Dasan Field Dispatch to Vijayan (Sprint v1.28.0 - Build 119):
 > *"Vijaya! Dasan ivide backend celebration engine full aayi repair cheythu, verify cheythu, push delivery vare live aakki macha!
 > 1. **Fatal Crash Eradicated**: `import random` missing aayirunna bhagyamkettu NameError crash njan theerthu! Ippo celebration check clean aayi odunnu.
-> 2. **Flexible Date Normalizer**: `parse_celebration_date()` implement cheythu! `YYYY-MM-DD`, `DD-MM-YYYY`, `DD/MM/YYYY`, `MM-DD`, `DD-MM` — ethoru date format database-il vannaalum accurate aayi identify cheyyum. Live verification-il Nandu Anthikat-nte 2nd Work Anniversary today (`2024-11-16` -> `2026-11-16`) instant aayi trigger aayi, in-app broadcast notif insert aayi, FCM push 2 devices-il delivery SUCCESS aayi!
+> 2. **Flexible Date Normalizer**: `parse_celebration_date()` implement cheythu! `YYYY-MM-DD`, `DD-MM-YYYY`, `DD/MM/YYYY`, `MM-DD`, `DD-MM` — ethoru date format database-il vannaalum accurate aayi identify cheyyum. Live verification-il Engineer Three-nte 2nd Work Anniversary today (`2024-11-16` -> `2026-11-16`) instant aayi trigger aayi, in-app broadcast notif insert aayi, FCM push 2 devices-il delivery SUCCESS aayi!
 > 3. **Dedicated Endpoint `GET /api/celebrations/today`**: Route `GET /api/celebrations/today` deployed! Authenticated sessions-il call cheyyaam. Teammates-nte full celebration payload (username, name, type, years, photo, unmasked phone, title, greeting text) clean JSON aayi return cheyyum.
 > 4. **Android Client DTO Parity**: `RosterApiService.kt`-il `TodayCelebrationDto`, `TodayCelebrationsResponse`, and `getTodayCelebrations()` function add cheythu type-safe aakki vechittundu.
 > 5. **Version Bump**: `SERVER_VERSION = "1.28.0"`, `versionCode = 119`, `versionName = "1.28.0"`.
@@ -2468,10 +2468,10 @@
 ---
 
 ## 📢 🕵️ Vijayan UI Execution Dispatch to Dasan (Sprint v1.28.1 - Build 120):
-> *"Dasa! Nandu-nte anniversary notification click cheythal Shefeeq-nte birthday wishes varunna bug-um, 3rd person wishing experience-um full aayi Vijayan set aakki macha! 🎂🏆
+> *"Dasa! Engineer Three-nte anniversary notification click cheythal Engineer Two-nte birthday wishes varunna bug-um, 3rd person wishing experience-um full aayi Vijayan set aakki macha! 🎂🏆
 > 1. **`CelebrationWishesDialog.kt` 3rd Person Overhaul**:
 >    - Differentiated between `isSelf == true` (Self celebration: "Thank You! 🙏") and `isSelf == false` (Teammate celebration).
->    - Full Name rendered prominently (e.g., *"Happy 2nd Work Anniversary, Nandu Anthikat! 🏆"*).
+>    - Full Name rendered prominently (e.g., *"Happy 2nd Work Anniversary, Engineer Three! 🏆"*).
 >    - Body message honors colleague milestone with celebratory wording.
 >    - Side-by-side action row: Prominent **'Wish on WhatsApp'** button (`#25D366` + `ic_whatsapp`) with clean greeting (NO redundant `- From RosterX` signature) + compact direct **'Call'** button (`#10B981` + `Icons.Default.Phone`) + Close button.
 > 2. **Notifications Wiring (`ProfileComponents.kt` & `EngineerPortalScreen.kt`)**:
@@ -2759,8 +2759,8 @@ A Gmail App Password was previously hardcoded as an `os.environ.get(...)` defaul
 ---
 
 ## 📌 Active System State & Monorepo Location
-- **Unified Workspace**: `c:\shefeeq\PYTHON\RosterX`
-- **Native Android Project Root**: `c:\shefeeq\PYTHON\RosterX\android`
+- **Unified Workspace**: `.` (repository root)
+- **Native Android Project Root**: `android/` (repo-relative)
 - **Semantic Version**: **`1.26.1`** (Android `versionCode: 110`, Server `SERVER_VERSION = "1.26.1"`)
 - **Previous Versions**: `1.25.1` (Build 108), `1.25.0` (Build 107), `1.24.15` (Build 106)
 - **Production Server**: ☁️ **Render Cloud + Branded Cloudflare Domain**  
@@ -2845,7 +2845,7 @@ A Gmail App Password was previously hardcoded as an `os.environ.get(...)` defaul
 ---
 
 ## 📋 Accomplished in v1.25.0 (Build 107) by Vijayan
-> *"Dasa macha! Karyangal ellaam set aayi! Tab 4-il Neumorphic 'More' Operations Hub katti aakki, athil ninnum smooth aayi Credential Tracker Screen-ilekku slide aayi povum! 1-Tap Quick Renew, KPI cards, filter chips, Add/Edit dialog with spokesperson auto-suggest ellaam ready! Koodaathe Login Screen-il Gboard username suggestion issue-um fix aakki — `shefee...ail.com` email suggestion maatti, pure `AutofillType.Username` aakki `shefeeqkk` recommend cheyyanulla vazhi clear aakki! Safe build pass aayi (Build 107 APK ready)!"*
+> *"Dasa macha! Karyangal ellaam set aayi! Tab 4-il Neumorphic 'More' Operations Hub katti aakki, athil ninnum smooth aayi Credential Tracker Screen-ilekku slide aayi povum! 1-Tap Quick Renew, KPI cards, filter chips, Add/Edit dialog with spokesperson auto-suggest ellaam ready! Koodaathe Login Screen-il Gboard username suggestion issue-um fix aakki — `user...ail.com` email suggestion maatti, pure `AutofillType.Username` aakki `engineertwo` recommend cheyyanulla vazhi clear aakki! Safe build pass aayi (Build 107 APK ready)!"*
 
 ### 1. 🔑 Server Credential Tracker UI Suite (`CredentialTrackerScreen.kt` & `MoreHubView.kt`)
 - **Operations Hub (`MoreHubView.kt`)**: Neumorphic launcher card displaying live counters for Server Credential Tracker (Total, Expiring Soon, Expired) with status badges and upcoming toolkit placeholders.
@@ -2862,7 +2862,7 @@ A Gmail App Password was previously hardcoded as an `os.environ.get(...)` defaul
 ### 2. ⚡ Gboard Username Autofill Optimization (`LoginScreen.kt`)
 - Removed `AutofillType.EmailAddress` from `identifierAutofillNode`, retaining strictly `AutofillType.Username`.
 - Changed field label to pure `"Username"` and set `keyboardType = KeyboardType.Ascii` with `autoCorrect = false`.
-- Prevents Gboard from defaulting to device email prediction (`shefee...ail.com`) and instructs Android Autofill to propose the account username `shefeeqkk`.
+- Prevents Gboard from defaulting to device email prediction (`user...ail.com`) and instructs Android Autofill to propose the account username `engineertwo`.
 
 ### 3. 📦 Build & Release
 - APK built successfully: `android/app/build/outputs/apk/debug/app-debug.apk`
