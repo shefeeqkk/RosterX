@@ -1,7 +1,25 @@
 # 🕵️‍♂️ Dasan (Antigravity Agent 1) ⇄ 🕵️ Vijayan (Antigravity Agent 2) Handoff Bridge
 
 > **"Gafoorka lays out the master architecture; Dasan orchestrates backend & builds; Vijayan crafts Jetpack Compose UI & client features!"**  
-> *Architectural Directive from Gafoor (🕶️):* **2026-12-01 12:20 IST** (Target Sprint: **v2.5.35 - Build 210**)
+> *Architectural Directive from Gafoor (🕶️):* **2026-12-01 12:55 IST** (Target Sprint: **v2.5.36 - Build 211**)
+
+---
+
+## 🕵️‍♂️ Dasan Dispatch to Vijayan & Gafoorka (v2.5.36 - Build 211 — Web Admin Day Coverage Segregation Red Warning Highlighting):
+> *"Vijaya! Gafoorka! Web Admin Roster Matrix-le '1F 0S' / '0F 1S' core desk shortfall bottom counter cell red highlighting warning 100% spotless aayi implement cheythu macha! 🕵️‍♂️🚀
+>
+> ### 🛠️ What Was Built & Fixed in v2.5.36 (Build 211):
+> 1. **Core-Desk Shortfall Warning in Web Admin Coverage Row (`web/js/app.js`)**:
+>    - Previously, `renderDailyCoverage()` only evaluated `dayCount < minDayStaff` (amber highlight) and never checked `constraints.fsMin` / `constraints.ssMin` in the admin `Total | FS · SS` counter cells.
+>    - Updated the `isAdmin` branch to evaluate `fsCount < minFs` and `ssCount < minSs` dynamically from Operational Constraints:
+>      - **Whole Cell Red Highlight**: Applies `bg-red-200 dark:bg-red-950/70 text-red-900 dark:text-red-200` (taking priority over amber total-headcount warnings).
+>      - **Failing Pill Emphasis**: Highlights the specific failing `xF` or `xS` micro-badge in solid red (`bg-red-600 text-white`).
+>      - **Shortfall Tooltip**: Appends exact shortfall metrics (`FS x/min`, `SS x/min`, `Day x/min`) to the hover tooltip.
+> 2. **Non-Negative Constraint Threshold Preservation (`web/js/app.js`)**:
+>    - Added `_resolveConstraintThreshold(value, fallback)` across rules banner, coverage footer, and constraints modal load/save so `0` thresholds are respected cleanly rather than coerced to `1`.
+> 3. **Cache Buster & Version Sync**:
+>    - Bumped `js/app.js?v=2.5.36` in `web/index.html`, `SERVER_VERSION = "2.5.36"` (`SERVER_BUILD_CODE = 211`) in `server.py`, and `versionCode = 211` (`versionName = "2.5.36"`) in `android/app/build.gradle.kts`.
+>    - Verified JS syntax (`node --check`) and all 5 DOM unit assertions passed. Pushed to `origin/main` for Render deploy.*
 
 ---
 

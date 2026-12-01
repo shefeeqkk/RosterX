@@ -3127,15 +3127,20 @@ class RosterXApp {
 
 
 
+  _resolveConstraintThreshold(value, fallback) {
+    const parsed = Number.parseInt(value, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+  }
+
   updateActiveRulesBanner() {
 
     const c = this.state.constraints;
 
     if (this.dom.ruleNightText) this.dom.ruleNightText.textContent = `${c.nightHeadcount}/night`;
 
-    if (this.dom.ruleFsText) this.dom.ruleFsText.textContent = `≥${c.fsMin}`;
+    if (this.dom.ruleFsText) this.dom.ruleFsText.textContent = `≥${this._resolveConstraintThreshold(c.fsMin, 1)}`;
 
-    if (this.dom.ruleSsText) this.dom.ruleSsText.textContent = `≥${c.ssMin}`;
+    if (this.dom.ruleSsText) this.dom.ruleSsText.textContent = `≥${this._resolveConstraintThreshold(c.ssMin, 1)}`;
 
     if (this.dom.ruleRestText) this.dom.ruleRestText.textContent = c.postNightRestDays === 2 ? '48h (2d)' : '24h (1d)';
 
@@ -3159,7 +3164,7 @@ class RosterXApp {
 
 
 
-    const minDay = c.daytimeOverlapMin || 3;
+    const minDay = this._resolveConstraintThreshold(c.daytimeOverlapMin, 3);
 
     if (this.dom.footerTargetDay) this.dom.footerTargetDay.textContent = `Day Target: ≥${minDay}`;
 
@@ -4305,8 +4310,10 @@ class RosterXApp {
 
 
 
-    const c = this.state.constraints;
-    const minDayStaff = c.daytimeOverlapMin || 3;
+    const c = this.state.constraints || {};
+    const minDayStaff = this._resolveConstraintThreshold(c.daytimeOverlapMin, 3);
+    const minFs = this._resolveConstraintThreshold(c.fsMin, 1);
+    const minSs = this._resolveConstraintThreshold(c.ssMin, 1);
     const hasAnyShifts = this.state.gridRoster.some(e => e.shifts && e.shifts.some(s => s && s.trim() !== ''));
 
     const activeAuthUser = (window.authService && window.authService.getCurrentUser()) || (this.state && this.state.currentUser) || null;
@@ -4360,15 +4367,38 @@ class RosterXApp {
           dayCell.textContent = '—';
         } else if (isAdmin) {
           const isUnderstaffed = dayCount < minDayStaff;
-          dayCell.className = `coverage-cell-box flex flex-col items-center justify-center border-r border-slate-300 leading-none py-0.5 select-none ${
-            isUnderstaffed ? 'bg-amber-100 text-amber-900' : 'bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300'
-          }`;
-          dayCell.title = `Day Coverage: ${dayCount} (First Shift [FS]: ${fsCount}, Second Shift [SS]: ${ssCount}, General/Other: ${otherDayCount}) - Target ≥${minDayStaff}`;
+          const isFsMissing = fsCount < minFs;
+          const isSsMissing = ssCount < minSs;
+          const hasDeskWarning = isFsMissing || isSsMissing;
+
+          // Red core-desk warning (FS < fsMin or SS < ssMin) takes precedence over amber total understaffing
+          const cellBgClass = hasDeskWarning
+            ? 'bg-red-200 dark:bg-red-950/70 text-red-900 dark:text-red-200'
+            : isUnderstaffed
+              ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+              : 'bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300';
+
+          const fsPillClass = isFsMissing
+            ? 'px-0.5 rounded bg-red-600 text-white font-black'
+            : 'px-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-black';
+
+          const ssPillClass = isSsMissing
+            ? 'px-0.5 rounded bg-red-600 text-white font-black'
+            : 'px-0.5 rounded bg-orange-100 dark:bg-orange-900/60 text-orange-800 dark:text-orange-300 font-black';
+
+          const warnings = [];
+          if (isFsMissing) warnings.push(`FS ${fsCount}/${minFs}`);
+          if (isSsMissing) warnings.push(`SS ${ssCount}/${minSs}`);
+          if (isUnderstaffed) warnings.push(`Day ${dayCount}/${minDayStaff}`);
+          const warningSuffix = warnings.length > 0 ? ` | ⚠️ Shortfall: ${warnings.join(', ')}` : '';
+
+          dayCell.className = `coverage-cell-box flex flex-col items-center justify-center border-r border-slate-300 leading-none py-0.5 select-none ${cellBgClass}`;
+          dayCell.title = `Day Coverage: ${dayCount} (FS: ${fsCount}, SS: ${ssCount}, Other: ${otherDayCount}) - Rules: Day ≥${minDayStaff}, FS ≥${minFs}, SS ≥${minSs}${warningSuffix}`;
           dayCell.innerHTML = `
             <span class="text-xs font-black">${dayCount}</span>
             <div class="flex items-center gap-0.5 text-[8px] font-extrabold tracking-tight mt-0.5">
-              <span class="px-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-black" title="First Shift (FS): ${fsCount}">${fsCount}F</span>
-              <span class="px-0.5 rounded bg-orange-100 dark:bg-orange-900/60 text-orange-800 dark:text-orange-300 font-black" title="Second Shift (SS): ${ssCount}">${ssCount}S</span>
+              <span class="${fsPillClass}" title="First Shift (FS): ${fsCount} (min ${minFs})">${fsCount}F</span>
+              <span class="${ssPillClass}" title="Second Shift (SS): ${ssCount} (min ${minSs})">${ssCount}S</span>
             </div>
           `;
         } else {
@@ -5737,19 +5767,19 @@ class RosterXApp {
 
   openConstraintsModal() {
 
-    const c = this.state.constraints;
+    const c = this.state.constraints || {};
 
-    this.dom.cfgNightHeadcount.value = c.nightHeadcount || 1;
+    this.dom.cfgNightHeadcount.value = this._resolveConstraintThreshold(c.nightHeadcount, 1);
 
-    this.dom.cfgFsMin.value = c.fsMin || 1;
+    this.dom.cfgFsMin.value = this._resolveConstraintThreshold(c.fsMin, 1);
 
-    this.dom.cfgSsMin.value = c.ssMin || 1;
+    this.dom.cfgSsMin.value = this._resolveConstraintThreshold(c.ssMin, 1);
 
-    this.dom.cfgDaytimeOverlap.value = c.daytimeOverlapMin || 3;
+    this.dom.cfgDaytimeOverlap.value = this._resolveConstraintThreshold(c.daytimeOverlapMin, 3);
 
-    this.dom.cfgPostNightRest.value = String(c.postNightRestDays || 2);
+    this.dom.cfgPostNightRest.value = String(this._resolveConstraintThreshold(c.postNightRestDays, 2));
 
-    this.dom.cfgMaxConsecutive.value = c.maxConsecutiveDays || 6;
+    this.dom.cfgMaxConsecutive.value = this._resolveConstraintThreshold(c.maxConsecutiveDays, 6);
 
     this.dom.cfgCustomDirectives.value = c.customDirectives || '';
 
@@ -5760,12 +5790,12 @@ class RosterXApp {
 
 
   async saveOperationalConstraints() {
-    this.state.constraints.nightHeadcount = parseInt(this.dom.cfgNightHeadcount.value, 10) || 1;
-    this.state.constraints.fsMin = parseInt(this.dom.cfgFsMin.value, 10) || 1;
-    this.state.constraints.ssMin = parseInt(this.dom.cfgSsMin.value, 10) || 1;
-    this.state.constraints.daytimeOverlapMin = parseInt(this.dom.cfgDaytimeOverlap.value, 10) || 3;
-    this.state.constraints.postNightRestDays = parseInt(this.dom.cfgPostNightRest.value, 10) || 2;
-    this.state.constraints.maxConsecutiveDays = parseInt(this.dom.cfgMaxConsecutive.value, 10) || 6;
+    this.state.constraints.nightHeadcount = this._resolveConstraintThreshold(this.dom.cfgNightHeadcount.value, 1);
+    this.state.constraints.fsMin = this._resolveConstraintThreshold(this.dom.cfgFsMin.value, 1);
+    this.state.constraints.ssMin = this._resolveConstraintThreshold(this.dom.cfgSsMin.value, 1);
+    this.state.constraints.daytimeOverlapMin = this._resolveConstraintThreshold(this.dom.cfgDaytimeOverlap.value, 3);
+    this.state.constraints.postNightRestDays = this._resolveConstraintThreshold(this.dom.cfgPostNightRest.value, 2);
+    this.state.constraints.maxConsecutiveDays = this._resolveConstraintThreshold(this.dom.cfgMaxConsecutive.value, 6);
     this.state.constraints.customDirectives = this.dom.cfgCustomDirectives.value.trim();
 
     this.saveConstraints();
