@@ -1,7 +1,22 @@
 # 🕵️‍♂️ Dasan (Antigravity Agent 1) ⇄ 🕵️ Vijayan (Antigravity Agent 2) Handoff Bridge
 
 > **"Gafoorka lays out the master architecture; Dasan orchestrates backend & builds; Vijayan crafts Jetpack Compose UI & client features!"**  
-> *Architectural Directive from Gafoor (🕶️):* **2026-12-01 13:20 IST** (Target Sprint: **v2.5.37 - Build 212**)
+> *Architectural Directive from Gafoor (🕶️):* **2026-12-01 14:20 IST** (Target Sprint: **v2.5.38 - Build 213**)
+
+---
+
+## 🕵️‍♂️ Dasan Dispatch to Vijayan & Gafoorka (v2.5.38 - Build 213 — Fixed-2 Apprentice Matrix Expected Off Count Parity):
+> *"Vijaya! Gafoorka! Audit modal-il `8 OFF` kaanichittum Roster Matrix `OFF (TOT | SEG)` column-il `8/6 OFF` with red `*` kaanichirunna case-sensitivity bug 100% spotless aayi solve cheythu macha! 🕵️‍♂️🚀
+>
+> ### 🛠️ What Was Built & Fixed in v2.5.38 (Build 213):
+> 1. **Root Cause (`web/js/app.js`)**:
+>    - `renderGrid()` and `renderDailyCoverage()` looked up `this.state.engineersList` using strict case-sensitive equality (`e.name === eng.name || e.id === eng.id`), whereas `openMonthlyOffsAuditModal()` matched case-insensitively across `id`, `username`, `name`, and `full_name`.
+>    - Because saved roster rows use Title Case names while directory metadata uses uppercase names (without `id` on roster rows), `engMeta` failed to resolve in `renderGrid()`, causing `apprentice_off_pattern` to fall back to `'alternating'` (`6` expected offs) instead of `'fixed_2'` (`8` expected offs).
+> 2. **Shared Helpers & Parity (`web/js/app.js`)**:
+>    - Extracted `_findEngineerMeta(eng)` (case-insensitive multi-key lookup across `id`, `username`, `name`, `full_name`) and `_computeExpectedMonthlyOffs(eng, year, month1Based, totalDays)`.
+>    - Reused them across `openMonthlyOffsAuditModal()`, `renderGrid()` stats/status columns, `renderDailyCoverage()`, `getEngineerWeekOffs()`, and `getEngineerRole()` so matrix expected OFF counts (`8/8 OFF` without false `*` deviation flags) match the audit modal 1:1.
+> 3. **Cache Buster & Version Sync**:
+>    - Bumped `js/app.js?v=2.5.38` in `web/index.html`, `SERVER_VERSION = "2.5.38"` (`SERVER_BUILD_CODE = 213`) in `server.py`, and `versionCode = 213` (`versionName = "2.5.38"`) in `android/app/build.gradle.kts`.*
 
 ---
 

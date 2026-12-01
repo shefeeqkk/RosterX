@@ -232,41 +232,91 @@ class RosterXApp {
 
   // --- Dynamic Storage Loaders & Week-off Sorting Helpers ---
 
-  getEngineerWeekOffs(eng) {
-
-    if (eng && eng.default_weekly_offs && Array.isArray(eng.default_weekly_offs) && eng.default_weekly_offs.length > 0) {
-
-      return eng.default_weekly_offs;
-
+  _findEngineerMeta(eng) {
+    if (!eng || !this.state || !Array.isArray(this.state.engineersList)) return null;
+    if (typeof eng === 'string') {
+      const target = eng.trim().toLowerCase();
+      if (!target) return null;
+      return this.state.engineersList.find(x =>
+        String(x.name || '').trim().toLowerCase() === target ||
+        String(x.full_name || '').trim().toLowerCase() === target ||
+        String(x.username || '').trim().toLowerCase() === target ||
+        String(x.id || '').trim().toLowerCase() === target
+      ) || null;
     }
-
-    const engName = String(typeof eng === 'string' ? eng : (eng?.name || eng?.id || '')).trim().toUpperCase();
-
-    const engId = typeof eng === 'object' && eng ? eng.id : '';
-
-    const meta = (this.state && Array.isArray(this.state.engineersList))
-
-      ? this.state.engineersList.find(e => (e.name && e.name.trim().toUpperCase() === engName) || (engId && e.id === engId))
-
-      : null;
-
-    return meta?.default_weekly_offs || [];
-
+    const engId = String(eng.id || '').trim().toLowerCase();
+    const engUname = String(eng.username || eng.id || '').trim().toLowerCase();
+    const engName = String(eng.name || eng.full_name || '').trim().toLowerCase();
+    return this.state.engineersList.find(x => {
+      const xId = String(x.id || '').trim().toLowerCase();
+      const xUname = String(x.username || x.id || '').trim().toLowerCase();
+      const xName = String(x.name || '').trim().toLowerCase();
+      const xFull = String(x.full_name || '').trim().toLowerCase();
+      return (engId && xId && xId === engId) ||
+        (engUname && xUname && xUname === engUname) ||
+        (engName && ((xName && xName === engName) || (xFull && xFull === engName)));
+    }) || null;
   }
 
+  _computeExpectedMonthlyOffs(eng, year, month1Based, totalDays) {
+    const meta = this._findEngineerMeta(eng) || eng || {};
+    const offs = (Array.isArray(meta.default_weekly_offs) && meta.default_weekly_offs.length > 0)
+      ? meta.default_weekly_offs
+      : this.getEngineerWeekOffs(meta);
+    const role = String(meta.role || eng?.role || '').trim().toLowerCase();
+    const pattern = String(meta.apprentice_off_pattern || eng?.apprentice_off_pattern || 'alternating').trim().toLowerCase();
+    const isAppr = (role === 'apprentice');
+    const isApprAlt = isAppr && (pattern === 'alternating');
+    const isApprFixed = isAppr && (pattern === 'fixed_2');
 
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const weekdayCounts = [0, 0, 0, 0, 0, 0, 0];
+    for (let d = 1; d <= totalDays; d++) {
+      weekdayCounts[new Date(year, month1Based - 1, d).getDay()]++;
+    }
+
+    let expectedOffs = 0;
+    const details = [];
+    if (isApprAlt) {
+      // Apprentice alternating schedule: Week 1: 2d, Week 2: 1d, Week 3: 2d, Week 4: 1d (6 days total)
+      const primaryDow = offs[0] ? dayNames.findIndex(n => n.toUpperCase().startsWith(String(offs[0]).toUpperCase().trim().slice(0, 3))) : -1;
+      const secondaryDow = offs[1] ? dayNames.findIndex(n => n.toUpperCase().startsWith(String(offs[1]).toUpperCase().trim().slice(0, 3))) : -1;
+      for (let dayNum = 1; dayNum <= Math.min(28, totalDays); dayNum++) {
+        const dow = new Date(year, month1Based - 1, dayNum).getDay();
+        const weekIdx = Math.floor((dayNum - 1) / 7) + 1;
+        const isTwoDayWeek = (weekIdx % 2 !== 0);
+        if (dow === primaryDow || (isTwoDayWeek && dow === secondaryDow)) {
+          expectedOffs++;
+        }
+      }
+      details.push('Alt: W1(2d)+W2(1d)+W3(2d)+W4(1d) = 6 OFF');
+    } else {
+      offs.forEach(dayStr => {
+        const dClean = String(dayStr).toUpperCase().trim();
+        const dIdx = dayNames.findIndex(n => n.toUpperCase().startsWith(dClean.slice(0, 3)));
+        if (dIdx !== -1) {
+          const cnt = weekdayCounts[dIdx];
+          expectedOffs += cnt;
+          details.push(`${cnt} ${dayNames[dIdx].slice(0, 3)}s`);
+        }
+      });
+    }
+
+    return { meta, offs, expectedOffs, details, isAppr, isApprAlt, isApprFixed, dayNames, weekdayCounts };
+  }
+
+  getEngineerWeekOffs(eng) {
+    if (eng && eng.default_weekly_offs && Array.isArray(eng.default_weekly_offs) && eng.default_weekly_offs.length > 0) {
+      return eng.default_weekly_offs;
+    }
+    const meta = this._findEngineerMeta(eng);
+    return meta?.default_weekly_offs || [];
+  }
 
   getEngineerRole(eng) {
     if (!eng) return 'engineer';
     if (eng.role) return String(eng.role).toLowerCase().trim();
-    const meta = (this.state && Array.isArray(this.state.engineersList)
-      ? this.state.engineersList.find(x =>
-          (x.id && eng.id && x.id === eng.id) ||
-          (x.username && eng.username && x.username === eng.username) ||
-          (x.name && eng.name && x.name.toLowerCase().trim() === eng.name.toLowerCase().trim()) ||
-          (x.full_name && eng.name && x.full_name.toLowerCase().trim() === eng.name.toLowerCase().trim())
-        )
-      : null);
+    const meta = this._findEngineerMeta(eng);
     return meta?.role ? String(meta.role).toLowerCase().trim() : 'engineer';
   }
 
@@ -3826,55 +3876,13 @@ class RosterXApp {
       const sortedRows = this.sortGridRosterByWeekOffs(activeRows);
 
       tbody.innerHTML = sortedRows.map(eng => {
-        const engUname = String(eng.username || eng.id || '').trim().toLowerCase();
-        const engName = String(eng.name || '').trim().toLowerCase();
-        const meta = (this.state.engineersList || []).find(x => {
-          const xu = String(x.username || x.id || '').trim().toLowerCase();
-          const xn = String(x.name || x.full_name || '').trim().toLowerCase();
-          return (engUname && xu === engUname) || (engName && xn === engName) || (x.id && (x.id === eng.id || x.id === eng.username));
-        }) || eng;
-
-        const offs = (Array.isArray(meta.default_weekly_offs) && meta.default_weekly_offs.length > 0)
-          ? meta.default_weekly_offs
-          : this.getEngineerWeekOffs(meta);
-
-        const role = String(meta.role || eng.role || '').toLowerCase();
-        const pattern = String(meta.apprentice_off_pattern || eng.apprentice_off_pattern || 'alternating').toLowerCase();
-        const isAppr = (role === 'apprentice');
-        const isApprAlt = isAppr && (pattern === 'alternating');
-        const isApprFixed = isAppr && (pattern === 'fixed_2');
-
-        let expectedOffs = 0;
-        const details = [];
-
-        if (isApprAlt) {
-          // Apprentice alternating schedule: Week 1: 2d, Week 2: 1d, Week 3: 2d, Week 4: 1d (6 days total)
-          const primaryDow = offs[0] ? dayNames.findIndex(n => n.toUpperCase().startsWith(String(offs[0]).toUpperCase().trim().slice(0, 3))) : -1;
-          const secondaryDow = offs[1] ? dayNames.findIndex(n => n.toUpperCase().startsWith(String(offs[1]).toUpperCase().trim().slice(0, 3))) : -1;
-
-          for (let dayNum = 1; dayNum <= Math.min(28, totalDays); dayNum++) {
-            const dow = new Date(year, month - 1, dayNum).getDay();
-            const weekIdx = Math.floor((dayNum - 1) / 7) + 1;
-            const isTwoDayWeek = (weekIdx % 2 !== 0);
-
-            if (dow === primaryDow) {
-              expectedOffs++;
-            } else if (isTwoDayWeek && dow === secondaryDow) {
-              expectedOffs++;
-            }
-          }
-          details.push("Alt: W1(2d)+W2(1d)+W3(2d)+W4(1d) = 6 OFF");
-        } else {
-          offs.forEach(dayStr => {
-            const dClean = String(dayStr).toUpperCase().trim();
-            const dIdx = dayNames.findIndex(n => n.toUpperCase().startsWith(dClean.slice(0, 3)));
-            if (dIdx !== -1) {
-              const cnt = counts[dIdx];
-              expectedOffs += cnt;
-              details.push(`${cnt} ${dayNames[dIdx].slice(0, 3)}s`);
-            }
-          });
-        }
+        const {
+          offs,
+          expectedOffs,
+          details,
+          isApprAlt,
+          isApprFixed
+        } = this._computeExpectedMonthlyOffs(eng, year, month, totalDays);
 
         // Actual counts from shifts
         const shifts = eng.shifts || [];
@@ -4176,42 +4184,12 @@ class RosterXApp {
 
       let expectedMonthlyOffs = 0;
       if (isAdmin) {
-        const engMeta = (this.state.engineersList || []).find(e => e.name === eng.name || e.id === eng.id) || eng;
-        const isAppr = String(engMeta.role || eng.role || '').toLowerCase() === 'apprentice' && (engMeta.apprentice_off_pattern || 'alternating') === 'alternating';
-        const engOffs = (Array.isArray(engMeta.default_weekly_offs) && engMeta.default_weekly_offs.length > 0)
-          ? engMeta.default_weekly_offs
-          : this.getEngineerWeekOffs(engMeta);
-        const dayNamesMap = { 'SUN': 0, 'MON': 1, 'TUE': 2, 'WED': 3, 'THU': 4, 'FRI': 5, 'SAT': 6 };
-
-        if (isAppr) {
-          // Apprentice alternating schedule: Week 1: 2d, Week 2: 1d, Week 3: 2d, Week 4: 1d = 6 days total
-          const primaryDow = engOffs[0] ? dayNamesMap[String(engOffs[0]).toUpperCase().trim().slice(0, 3)] : undefined;
-          const secondaryDow = engOffs[1] ? dayNamesMap[String(engOffs[1]).toUpperCase().trim().slice(0, 3)] : undefined;
-
-          for (let dayNum = 1; dayNum <= Math.min(28, this.state.totalDays); dayNum++) {
-            const dow = new Date(this.state.currentYear, this.state.currentMonth - 1, dayNum).getDay();
-            const weekIdx = Math.floor((dayNum - 1) / 7) + 1;
-            const isTwoDayWeek = (weekIdx % 2 !== 0);
-
-            if (dow === primaryDow) {
-              expectedMonthlyOffs++;
-            } else if (isTwoDayWeek && dow === secondaryDow) {
-              expectedMonthlyOffs++;
-            }
-          }
-        } else {
-          engOffs.forEach(oName => {
-            const oClean = String(oName).toUpperCase().trim().slice(0, 3);
-            const targetDow = dayNamesMap[oClean];
-            if (targetDow !== undefined) {
-              for (let dayNum = 1; dayNum <= this.state.totalDays; dayNum++) {
-                if (new Date(this.state.currentYear, this.state.currentMonth - 1, dayNum).getDay() === targetDow) {
-                  expectedMonthlyOffs++;
-                }
-              }
-            }
-          });
-        }
+        expectedMonthlyOffs = this._computeExpectedMonthlyOffs(
+          eng,
+          this.state.currentYear,
+          this.state.currentMonth,
+          this.state.totalDays
+        ).expectedOffs;
       }
 
       const offTd = document.createElement('td');
@@ -4248,7 +4226,7 @@ class RosterXApp {
 
       
 
-      const engMeta = this.state.engineersList.find(e => e.name === eng.name) || { status: eng.status || 'Active' };
+      const engMeta = this._findEngineerMeta(eng) || { status: eng.status || 'Active' };
 
       statusTd.innerHTML = this.getStatusPillHtml(engMeta.status || 'Active');
 
@@ -4333,9 +4311,9 @@ class RosterXApp {
 
       if (hasAnyShifts) {
         this.state.gridRoster.forEach(eng => {
-          // Look up engineer metadata for role
-          const meta = (this.state.engineersList || []).find(e => e.name === eng.name || e.id === eng.id);
-          const role = (meta && meta.role) || eng.role || 'engineer';
+          // Look up engineer metadata for role (case-insensitive across id/username/name)
+          const meta = this._findEngineerMeta(eng);
+          const role = String((meta && meta.role) || eng.role || 'engineer').trim().toLowerCase();
 
           // NOTE: Apprentice Engineers shifts are strictly NOT considered in coverage
           if (role === 'apprentice') {
