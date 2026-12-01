@@ -39,6 +39,7 @@ import random
 import copy
 import traceback
 import calendar
+import html
 
 try:
     from google import genai
@@ -52,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.5.34"
-SERVER_BUILD_CODE = 209
+SERVER_VERSION = "2.5.35"
+SERVER_BUILD_CODE = 210
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -507,7 +508,7 @@ def get_app_update_metadata() -> dict:
 
 
 def _render_open_in_app_cta(deep_path: str, label: str = "Open in RosterX App &rarr;") -> str:
-    """Render a branded deep-link CTA pill button for automated RosterX HTML emails."""
+    """Render a branded deep-link CTA pill button for administrator gateway emails."""
     clean_seg = str(deep_path or "").strip().lstrip("/")
     base = (os.environ.get("APP_PUBLIC_BASE_URL") or APP_PUBLIC_BASE_URL or "https://api.rosterx.online").strip().rstrip("/")
     target_url = f"{base}/open/{clean_seg}" if clean_seg else f"{base}/open"
@@ -515,11 +516,78 @@ def _render_open_in_app_cta(deep_path: str, label: str = "Open in RosterX App &r
         f'<div style="text-align:center;margin:22px 0 8px;">'
         f'<a href="{target_url}" target="_blank" '
         f'style="display:inline-block;padding:11px 24px;border-radius:999px;'
-        f'background:linear-gradient(135deg,#2563eb 0%,#4f46e5 100%);color:#ffffff;'
-        f'font-size:14px;font-weight:700;text-decoration:none;letter-spacing:0.2px;'
-        f'box-shadow:0 4px 12px rgba(37,99,235,0.35);">{label}</a>'
+        f'background:#2563eb;color:#ffffff;'
+        f'font-size:14px;font-weight:700;text-decoration:none;letter-spacing:0.2px;">{label}</a>'
         f'</div>'
     )
+
+
+def _render_app_navigation_hint(hint_text: str) -> str:
+    """Render a plain non-linked in-app navigation note for corporate-safe emails."""
+    safe_hint = html.escape(str(hint_text or "").strip())
+    return (
+        '<table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" '
+        'style="margin:18px 0 6px;background-color:#F1F5F9;border:1px solid #CBD5E1;border-radius:6px;">'
+        '<tr><td style="padding:12px 14px;font-size:13px;line-height:1.5;color:#334155;">'
+        f'<strong style="color:#0F172A;">Next step in app:</strong> {safe_hint}'
+        '</td></tr></table>'
+    )
+
+
+def _wrap_clean_email_html(title_text: str, subtitle_text: str, body_html: str, footer_text: str) -> str:
+    """Wrap email content in a light, Outlook-compatible table layout without external links or heavy CSS."""
+    safe_title = html.escape(str(title_text or "RosterX Operations"))
+    safe_sub = html.escape(str(subtitle_text or ""))
+    safe_footer = html.escape(str(footer_text or f"Sent by RosterX Operations v{SERVER_VERSION}."))
+    sub_html = f'<p style="margin:4px 0 0;font-size:13px;color:#DBEAFE;">{safe_sub}</p>' if safe_sub else ""
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{safe_title}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F8FAFC;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1E293B;">
+  <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#F8FAFC;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;">
+          <tr>
+            <td style="background-color:#1E3A8A;padding:20px 24px;color:#FFFFFF;border-radius:8px 8px 0 0;">
+              <h1 style="margin:0;font-size:18px;font-weight:700;color:#FFFFFF;">{safe_title}</h1>
+              {sub_html}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px;font-size:14px;line-height:1.6;color:#1E293B;">
+              {body_html}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 24px;background-color:#F8FAFC;border-top:1px solid #E2E8F0;font-size:12px;color:#64748B;border-radius:0 0 8px 8px;">
+              {safe_footer}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
+def _html_to_plain_text(html_str: str) -> str:
+    """Convert an HTML email body into a readable plain-text alternative part."""
+    txt = str(html_str or "")
+    txt = re.sub(r"<style[^>]*>.*?</style>", " ", txt, flags=re.IGNORECASE | re.DOTALL)
+    txt = re.sub(r"<br\s*/?>", "\n", txt, flags=re.IGNORECASE)
+    txt = re.sub(r"</(p|div|tr|h[1-6]|li|table)>", "\n", txt, flags=re.IGNORECASE)
+    txt = re.sub(r"<td[^>]*>", " | ", txt, flags=re.IGNORECASE)
+    txt = re.sub(r"<[^>]+>", "", txt)
+    txt = html.unescape(txt)
+    lines = [re.sub(r"[ \t]+", " ", ln).strip(" |") for ln in txt.splitlines()]
+    cleaned = "\n".join([ln for ln in lines if ln])
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
 
 IST_TIMEZONE = timezone(timedelta(hours=5, minutes=30))
 
@@ -1834,10 +1902,11 @@ def init_atlas_connection(env):
         ATLAS_STATUS = "DISCONNECTED"
         ATLAS_ERROR = str(e)
 
-def send_resend_email(to_email, subject, html_content, allow_sandbox_redirect=True):
+def send_resend_email(to_email, subject, html_content, allow_sandbox_redirect=True, text_content=None, reply_to=None):
     """
     Dispatch real transactional email via Resend API.
-    Includes comprehensive [RESEND AUDIT] logging and sandbox constraint handling.
+    Includes plain-text multipart fallback, Reply-To header support,
+    [RESEND AUDIT] logging, and sandbox constraint handling.
     """
     global RESEND_API_KEY, RESEND_FROM, DEFAULT_RESEND_API_KEY
     env = load_env_variables()
@@ -1852,12 +1921,29 @@ def send_resend_email(to_email, subject, html_content, allow_sandbox_redirect=Tr
 
     primary_sandbox_email = (env.get("ALERT_EMAIL", "") or os.environ.get("ALERT_EMAIL", "") or DEFAULT_ALERT_EMAIL or "").strip().strip("'\"")
 
+    raw_reply_to = (
+        (reply_to or "").strip()
+        or env.get("RESEND_REPLY_TO", "").strip()
+        or os.environ.get("RESEND_REPLY_TO", "").strip()
+    ).strip("'\"")
+    if not raw_reply_to:
+        addr_match = re.search(r"<([^>]+@[^>]+)>", from_sender)
+        if addr_match:
+            raw_reply_to = addr_match.group(1).strip()
+        elif "@" in from_sender:
+            raw_reply_to = from_sender
+
+    plain_text = text_content.strip() if isinstance(text_content, str) and text_content.strip() else _html_to_plain_text(html_content)
+
     payload = {
         "from": from_sender,
         "to": [to_email],
         "subject": subject,
-        "html": html_content
+        "html": html_content,
+        "text": plain_text
     }
+    if raw_reply_to and "@" in raw_reply_to:
+        payload["reply_to"] = raw_reply_to
 
     log_server(f"[RESEND AUDIT] Outgoing Request: POST https://api.resend.com/emails")
     log_server(f"[RESEND AUDIT] Sender ('from'): {from_sender}")
@@ -1902,22 +1988,25 @@ def send_resend_email(to_email, subject, html_content, allow_sandbox_redirect=Tr
 
                 # Annotate HTML with clear sandbox indicator
                 sandbox_banner = f"""
-                <div style="background:#1e293b;border-left:4px solid #f59e0b;padding:12px;margin-bottom:16px;border-radius:6px;font-size:12px;color:#fcd34d;">
-                  ⚠️ <strong>Resend Sandbox Delivery Notice:</strong><br/>
-                  Original intended recipient: <code>{to_email}</code>.<br/>
-                  Delivered to registered account mailbox (<code>{fallback_email}</code>) per Resend free-tier testing policy.
+                <div style="background:#FFFBEB;border-left:4px solid #D97706;padding:12px;margin-bottom:16px;border-radius:4px;font-size:12px;color:#92400E;">
+                  <strong>Resend Sandbox Delivery Notice:</strong><br/>
+                  Original intended recipient: <code>{html.escape(to_email)}</code>.<br/>
+                  Delivered to registered account mailbox (<code>{html.escape(fallback_email)}</code>) per Resend free-tier testing policy.
                 </div>
                 """
-                augmented_html = html_content.replace('<td style="padding:32px;">', f'<td style="padding:32px;">{sandbox_banner}', 1)
+                augmented_html = html_content.replace('<td style="padding:24px;font-size:14px;line-height:1.6;color:#1E293B;">', f'<td style="padding:24px;font-size:14px;line-height:1.6;color:#1E293B;">{sandbox_banner}', 1)
                 if augmented_html == html_content:
                     augmented_html = f"{sandbox_banner}{html_content}"
 
                 sandbox_payload = {
-                    "from": RESEND_FROM,
+                    "from": from_sender,
                     "to": [fallback_email],
                     "subject": f"[SANDBOX for {to_email}] {subject}",
-                    "html": augmented_html
+                    "html": augmented_html,
+                    "text": f"[SANDBOX for {to_email}]\n\n{plain_text}"
                 }
+                if raw_reply_to and "@" in raw_reply_to:
+                    sandbox_payload["reply_to"] = raw_reply_to
                 log_server(f"[RESEND AUDIT] Outgoing Sandbox Fallback Payload: {json.dumps(sandbox_payload)}")
                 try:
                     retry_result = _execute_post(sandbox_payload)
@@ -2914,96 +3003,124 @@ def check_and_dispatch_credential_alerts(force=False):
         uname = t["username"]
         if days > 0:
             urgency_str = f"expires in {days} day{'s' if days > 1 else ''}"
+            email_urgency_str = f"due in {days} day{'s' if days > 1 else ''}"
+            email_subject = f"RosterX Scheduled Rotation Summary: {sname} ({uname}) due in {days}d"
         elif days == 0:
             urgency_str = "expires TODAY!"
+            email_urgency_str = "scheduled today"
+            email_subject = f"RosterX Scheduled Rotation Summary: {sname} ({uname}) due today"
         else:
             urgency_str = f"EXPIRED {abs(days)} day{'s' if abs(days) > 1 else ''} ago!"
-        email_subject = f"⚠️ [ALERT] Credential for {uname}@{sname} {urgency_str}"
+            email_urgency_str = f"overdue by {abs(days)} day{'s' if abs(days) > 1 else ''}"
+            email_subject = f"RosterX Scheduled Rotation Summary: {sname} ({uname}) overdue ({abs(days)}d)"
         notif_title = f"⚠️ Server Credential Alert: {sname}"
         notif_message = f"Password for {uname}@{sname} {urgency_str} (Expiry: {format_display_date(t['expiry_date'])}). Please update immediately."
         push_title = f"⚠️ Password Expiry: {sname}"
         push_body = f"{uname}@{sname} {urgency_str}. Tap to review."
     else:
-        email_subject = f"⚠️ [ALERT] {count} Server Credentials Require Password Update"
+        email_subject = f"RosterX Scheduled Rotation Summary: {count} Server Accounts Due"
         notif_title = f"⚠️ {count} Server Credentials Require Password Update"
         notif_message = f"{count} server accounts have reached their password update deadline. Please update them immediately."
         push_title = f"⚠️ Credential Alert: {count} Accounts"
         push_body = f"{count} server accounts require password update. Tap to review."
 
-    # Build consolidated HTML table rows
+    # Build consolidated HTML table rows & plain-text lines (calm corporate wording, zero clickable links)
     table_rows = []
+    text_rows = []
     for t in trackers_to_alert:
         days = t["days_remaining"]
         if days > 0:
-            urgency_tag = f"Expires in {days}d"
-            badge_color = "#F59E0B"
+            status_label = f"Due in {days}d"
+            badge_color = "#B45309"
             badge_bg = "#FEF3C7"
         elif days == 0:
-            urgency_tag = "Expires TODAY"
-            badge_color = "#EF4444"
+            status_label = "Due today"
+            badge_color = "#B91C1C"
             badge_bg = "#FEE2E2"
         else:
-            urgency_tag = f"EXPIRED ({abs(days)}d ago)"
-            badge_color = "#DC2626"
+            status_label = f"Overdue ({abs(days)}d)"
+            badge_color = "#B91C1C"
             badge_bg = "#FEE2E2"
+
+        s_esc = html.escape(str(t["server_name"]))
+        u_esc = html.escape(str(t["username"]))
+        cyc_str = f"{t.get('validity_days', 30)}d"
+        upd_str = format_display_date(t.get("last_updated_date", ""))
+        exp_str = format_display_date(t["expiry_date"])
 
         row_html = f"""
         <tr style="border-bottom: 1px solid #E2E8F0;">
-          <td style="padding: 12px 10px; font-weight: 600; color: #0F172A; font-size: 14px;">{t['server_name']}</td>
-          <td style="padding: 12px 10px; font-family: monospace; color: #334155; font-size: 13px;">{t['username']}</td>
-          <td style="padding: 12px 10px; color: #64748B; font-size: 13px;">{t.get('validity_days', 30)}d</td>
-          <td style="padding: 12px 10px; color: #64748B; font-size: 13px;">{format_display_date(t.get('last_updated_date', ''))}</td>
-          <td style="padding: 12px 10px; font-weight: 700; color: {badge_color}; font-size: 13px;">{format_display_date(t['expiry_date'])}</td>
-          <td style="padding: 12px 10px; text-align: right;">
-            <span style="display: inline-block; padding: 4px 10px; border-radius: 9999px; font-size: 11px; font-weight: 700; background-color: {badge_bg}; color: {badge_color};">
-              {urgency_tag}
+          <td style="padding: 10px 8px; font-weight: 600; color: #0F172A; font-size: 13px;">{s_esc}</td>
+          <td style="padding: 10px 8px; font-family: Consolas, 'Courier New', monospace; color: #334155; font-size: 13px;">{u_esc}</td>
+          <td style="padding: 10px 8px; color: #475569; font-size: 13px;">{cyc_str}</td>
+          <td style="padding: 10px 8px; color: #475569; font-size: 13px;">{html.escape(upd_str)}</td>
+          <td style="padding: 10px 8px; font-weight: 600; color: {badge_color}; font-size: 13px;">{html.escape(exp_str)}</td>
+          <td style="padding: 10px 8px; text-align: right;">
+            <span style="display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; background-color: {badge_bg}; color: {badge_color};">
+              {html.escape(status_label)}
             </span>
           </td>
         </tr>"""
         table_rows.append(row_html)
+        text_rows.append(
+            f"- {t['server_name']} ({t['username']}) | Cycle: {cyc_str} | Updated: {upd_str} | Due Date: {exp_str} | Status: {status_label}"
+        )
 
     table_rows_str = "\n".join(table_rows)
 
-    banner_text = f"Attention: <strong>{count} server credential{'s' if count > 1 else ''}</strong> require{'s' if count == 1 else ''} password update." if count > 1 else f"Credential for <strong>{trackers_to_alert[0]['username']}@{trackers_to_alert[0]['server_name']}</strong> {urgency_str}"
+    if count > 1:
+        summary_html = f"<strong>{count} server accounts</strong> are scheduled for routine rotation in today's summary."
+        summary_plain = f"{count} server accounts are scheduled for routine rotation in today's summary."
+    else:
+        t0 = trackers_to_alert[0]
+        summary_html = (
+            f"Server account <strong>{html.escape(str(t0['username']))}</strong> on "
+            f"<strong>{html.escape(str(t0['server_name']))}</strong> is {html.escape(email_urgency_str)} for scheduled rotation."
+        )
+        summary_plain = f"Server account {t0['username']} on {t0['server_name']} is {email_urgency_str} for scheduled rotation."
 
-    html_body = f"""<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #F8FAFC; margin: 0; padding: 24px; color: #1E293B;">
-  <div style="max-width: 640px; margin: 0 auto; background: #FFFFFF; border-radius: 14px; border: 1px solid #E2E8F0; overflow: hidden; box-shadow: 0 4px 14px rgba(0,0,0,0.06);">
-    <div style="background: linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%); padding: 24px; text-align: center; color: #FFFFFF;">
-      <h1 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.5px;">🔐 Server Credential Expiry Digest</h1>
-      <p style="margin: 6px 0 0; font-size: 13px; opacity: 0.9;">RosterX Infrastructure Security Monitor</p>
-    </div>
-    <div style="padding: 24px;">
-      <div style="background: #FEF2F2; border-left: 4px solid #DC2626; padding: 14px 18px; border-radius: 6px; margin-bottom: 20px;">
-        <p style="margin: 0; font-size: 14px; font-weight: 600; color: #991B1B;">
-          {banner_text}
-        </p>
+    nav_hint_text = "To review details or record a completed rotation, open the RosterX app and go to More -> Credential Tracker."
+    footer_note = "You received this automated operations summary because you are listed as a designated spokesperson or administrator."
+
+    digest_inner_html = f"""
+      <div style="background-color: #F8FAFC; border-left: 4px solid #2563EB; padding: 12px 14px; border-radius: 4px; margin-bottom: 18px;">
+        <p style="margin: 0; font-size: 14px; color: #1E293B;">{summary_html}</p>
       </div>
-      <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+      <table role="presentation" style="width: 100%; border-collapse: collapse; margin-bottom: 16px;">
         <thead>
           <tr style="border-bottom: 2px solid #CBD5E1; text-align: left;">
-            <th style="padding: 8px 10px; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Server</th>
-            <th style="padding: 8px 10px; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Username</th>
-            <th style="padding: 8px 10px; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Cycle</th>
-            <th style="padding: 8px 10px; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Updated</th>
-            <th style="padding: 8px 10px; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase;">Expiry</th>
-            <th style="padding: 8px 10px; font-size: 12px; color: #64748B; font-weight: 600; text-transform: uppercase; text-align: right;">Status</th>
+            <th style="padding: 8px; font-size: 11px; color: #64748B; font-weight: 700; text-transform: uppercase;">Server</th>
+            <th style="padding: 8px; font-size: 11px; color: #64748B; font-weight: 700; text-transform: uppercase;">Account</th>
+            <th style="padding: 8px; font-size: 11px; color: #64748B; font-weight: 700; text-transform: uppercase;">Cycle</th>
+            <th style="padding: 8px; font-size: 11px; color: #64748B; font-weight: 700; text-transform: uppercase;">Last Updated</th>
+            <th style="padding: 8px; font-size: 11px; color: #64748B; font-weight: 700; text-transform: uppercase;">Due Date</th>
+            <th style="padding: 8px; font-size: 11px; color: #64748B; font-weight: 700; text-transform: uppercase; text-align: right;">Status</th>
           </tr>
         </thead>
         <tbody>
           {table_rows_str}
         </tbody>
       </table>
-      {_render_open_in_app_cta("credentials", "Open Credentials in RosterX App &rarr;")}
-      <p style="margin: 16px 0 0; font-size: 12px; color: #94A3B8; text-align: center;">
-        You received this automated security notification because you are designated as a spokesperson or administrator for these credentials.
-      </p>
-    </div>
-  </div>
-</body>
-</html>"""
+      {_render_app_navigation_hint(nav_hint_text)}
+    """
+
+    html_body = _wrap_clean_email_html(
+        title_text="Scheduled Maintenance Summary",
+        subtitle_text="RosterX Operations Tracker",
+        body_html=digest_inner_html,
+        footer_text=footer_note
+    )
+    text_body = "\n".join([
+        "RosterX Operations Tracker - Scheduled Maintenance Summary",
+        "",
+        summary_plain,
+        "",
+        *text_rows,
+        "",
+        f"Next step in app: {nav_hint_text}",
+        "",
+        footer_note,
+    ])
 
     # 1. In-App Notification (1 consolidated doc)
     notif_id = f"notif_cred_digest_{today_str}"
@@ -3039,7 +3156,7 @@ def check_and_dispatch_credential_alerts(force=False):
     email_sent_count = 0
     for em in all_spokespersons:
         try:
-            send_resend_email(em, email_subject, html_body)
+            send_resend_email(em, email_subject, html_body, text_content=text_body)
             email_sent_count += 1
         except Exception as ex:
             log_server(f"[CREDENTIAL-ALERT] Email send error to {em}: {ex}")
@@ -3082,72 +3199,56 @@ def check_and_dispatch_credential_alerts(force=False):
 
 def send_otp_email(recipient_email: str, engineer_name: str, otp_code: str) -> bool:
     """
-    Transmit styled HTML OTP email via Resend API (sole channel).
+    Transmit clean Outlook-compatible HTML & plain-text OTP email via Resend API.
     Returns True on successful delivery, False otherwise.
     """
     display_name = engineer_name or "Engineer"
-    subject = f"🔐 {otp_code} is your RosterX verification code"
+    subject = f"RosterX Verification Code: {otp_code}"
 
-    # Neumorphic Soft UI HTML Email Template
-    html_content = f"""<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>RosterX Verification Code</title>
-</head>
-<body style="margin:0;padding:0;background-color:#eef2f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#2d3748;">
-  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="padding:40px 15px;background-color:#eef2f6;">
-    <tr>
-      <td align="center">
-        <!-- Main Neumorphic Card -->
-        <table width="100%" style="max-width:500px;background:#eef2f6;border-radius:24px;border:1px solid #ffffff;box-shadow:8px 8px 20px #d1d9e6, -8px -8px 20px #ffffff;overflow:hidden;margin:0 auto;">
-          <!-- Header -->
-          <tr>
-            <td style="padding:32px 36px 16px;text-align:center;">
-              <div style="display:inline-block;padding:10px 22px;background:#eef2f6;border-radius:14px;box-shadow:inset 3px 3px 6px #d1d9e6, inset -3px -3px 6px #ffffff;margin-bottom:12px;">
-                <span style="font-size:18px;font-weight:900;letter-spacing:1.5px;color:#2d3748;">PROJECT ROSTERX</span>
-              </div>
-              <p style="margin:4px 0 0;color:#718096;font-size:12px;font-weight:600;letter-spacing:0.5px;text-transform:uppercase;">Identity & Access Command</p>
-            </td>
-          </tr>
-
-          <!-- Body Content -->
-          <tr>
-            <td style="padding:10px 36px 36px;">
-              <h2 style="margin:0 0 10px;color:#2d3748;font-size:20px;font-weight:800;text-align:center;">Password Reset Verification</h2>
-              <p style="margin:0 0 20px;color:#4a5568;font-size:14px;line-height:1.6;text-align:center;">
-                Hello <strong>{display_name}</strong>, a password reset request was initiated for your RosterX account. Enter the 6-digit verification code below:
-              </p>
-
-              <!-- Inset Neumorphic Verification Code Display -->
-              <div style="background:#eef2f6;border-radius:16px;padding:22px;text-align:center;margin:24px 0;box-shadow:inset 4px 4px 8px #d1d9e6, inset -4px -4px 8px #ffffff;border:1px solid rgba(255,255,255,0.7);">
-                <span style="font-family:'Courier New',Courier,monospace;font-size:38px;font-weight:900;letter-spacing:12px;color:#ff5252;display:inline-block;padding-left:12px;">{otp_code}</span>
-              </div>
-
-              <!-- Expiration Notice -->
-              <div style="background:#edf2f7;border-radius:12px;padding:12px 16px;text-align:center;margin-bottom:20px;">
-                <p style="margin:0;color:#718096;font-size:12px;line-height:1.5;">
-                  ⏱️ This code expires in <strong style="color:#2d3748;">10 minutes</strong>.<br>If you did not request this verification, your account remains secure.
-                </p>
-              </div>
-
-              <p style="margin:0;color:#a0aec0;font-size:11px;text-align:center;line-height:1.4;">
-                Automated security notification dispatched by Project RosterX v{SERVER_VERSION}
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>"""
+    otp_inner_html = f"""
+      <p style="margin:0 0 14px;color:#1E293B;font-size:14px;line-height:1.6;">
+        Hello <strong>{html.escape(display_name)}</strong>,
+      </p>
+      <p style="margin:0 0 18px;color:#334155;font-size:14px;line-height:1.6;">
+        Use the 6-digit verification code below to complete your RosterX account verification:
+      </p>
+      <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:18px 0;background-color:#F1F5F9;border:1px solid #CBD5E1;border-radius:6px;">
+        <tr>
+          <td align="center" style="padding:18px 16px;">
+            <span style="font-family:Consolas,'Courier New',monospace;font-size:32px;font-weight:700;letter-spacing:10px;color:#0F172A;">{html.escape(str(otp_code))}</span>
+          </td>
+        </tr>
+      </table>
+      <p style="margin:0;color:#475569;font-size:13px;line-height:1.5;">
+        This code is valid for <strong>10 minutes</strong>. If you did not request this code, no action is required.
+      </p>
+    """
+    html_content = _wrap_clean_email_html(
+        title_text="Account Verification Code",
+        subtitle_text="RosterX Operations",
+        body_html=otp_inner_html,
+        footer_text=f"Automated verification notice from RosterX v{SERVER_VERSION}."
+    )
+    text_content = "\n".join([
+        "RosterX Operations - Account Verification Code",
+        "",
+        f"Hello {display_name},",
+        "",
+        f"Your 6-digit RosterX verification code is: {otp_code}",
+        "",
+        "This code is valid for 10 minutes. If you did not request this code, no action is required.",
+    ])
 
     log_server(f"[DISPATCH] Initiating OTP verification dispatch to: {recipient_email} (User: {display_name})")
     log_server(f"[DISPATCH] Transmitting OTP verification code via Resend HTTPS REST API to '{recipient_email}'...")
     try:
-        resend_result = send_resend_email(recipient_email, subject, html_content, allow_sandbox_redirect=False)
+        resend_result = send_resend_email(
+            recipient_email,
+            subject,
+            html_content,
+            allow_sandbox_redirect=False,
+            text_content=text_content
+        )
         if resend_result and resend_result.get("success"):
             dest = resend_result.get("delivered_to", recipient_email)
             log_server(f"[DISPATCH] ✅ Successfully delivered OTP email to '{dest}' via Resend HTTPS REST API.")
@@ -3278,14 +3379,15 @@ def _personalize_broadcast_text(
     mention_pattern = r'@(' + '|'.join(pattern_parts) + r')'
 
     if html_mode:
+        escaped_res = html.escape(res)
         def _fmt_html(m):
-            token = m.group(1).strip()
+            token = html.unescape(m.group(1)).strip()
             t_u = token.lower()
             if t_u in ("all", "everyone", "team"):
-                return '<strong style="display:inline-block;padding:2px 8px;border-radius:6px;background:#312e81;color:#c7d2fe;font-size:12px;margin:0 2px;">@Everyone (All Team)</strong>'
+                return '<strong style="display:inline-block;padding:1px 7px;border-radius:4px;background:#E0E7FF;color:#1E3A8A;font-size:12px;margin:0 2px;">@Everyone (All Team)</strong>'
             m_name = user_map.get(t_u) or id_map.get(t_u) or token
-            return f'<strong style="display:inline-block;padding:2px 8px;border-radius:6px;background:#312e81;color:#c7d2fe;font-size:12px;margin:0 2px;">@{m_name}</strong>'
-        res = re.sub(mention_pattern, _fmt_html, res, flags=re.IGNORECASE)
+            return f'<strong style="display:inline-block;padding:1px 7px;border-radius:4px;background:#E0E7FF;color:#1E3A8A;font-size:12px;margin:0 2px;">@{html.escape(str(m_name))}</strong>'
+        res = re.sub(mention_pattern, _fmt_html, escaped_res, flags=re.IGNORECASE)
     else:
         def _fmt_plain(m):
             token = m.group(1).strip()
@@ -3302,41 +3404,60 @@ def _personalize_broadcast_text(
 def send_welcome_onboarding_email(to_email: str, full_name: str, username: str):
     """
     Dispatch a zero-knowledge Welcome to RosterX email to a newly onboarded team member.
-    Never includes any password; instructs the user to set their private password using
-    'Forgot password?' (Email OTP) on the login screen.
+    Uses clean Outlook-compatible formatting with no clickable external links.
     """
     if not to_email:
         return {"success": False, "error": "No recipient email"}
     display_name = to_proper_name(full_name) if full_name else username
-    subject = "Welcome to RosterX — Set Up Your Private Account Password"
-    html_content = f"""<!DOCTYPE html>
-<html>
-<body style="margin:0;padding:0;background-color:#0b1120;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#f1f5f9;">
-  <div style="max-width:560px;margin:30px auto;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:30px;">
-    <h2 style="margin:0 0 12px;color:#ffffff;font-size:22px;">Welcome to RosterX, {display_name}!</h2>
-    <p style="margin:0 0 18px;color:#cbd5e1;font-size:14px;line-height:1.6;">
-      Your RosterX operational account has been created. For your privacy and security, administrators never set or see your password.
-    </p>
-    <div style="background:#020617;border:1px solid #334155;border-radius:10px;padding:16px;margin-bottom:20px;">
-      <div style="font-size:12px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.06em;">Your Username</div>
-      <div style="font-size:18px;font-weight:700;color:#38bdf8;font-family:monospace;margin-top:4px;">{username}</div>
-    </div>
-    <p style="margin:0 0 14px;color:#e2e8f0;font-size:14px;line-height:1.6;">
-      <strong>How to set your private password:</strong><br/>
-      1. Open the RosterX Android app or web portal.<br/>
-      2. Tap <strong>&ldquo;Forgot password?&rdquo;</strong> on the login screen.<br/>
-      3. Enter your username (<code>{username}</code>) or this email address to receive a secure 6-digit Email OTP.<br/>
-      4. Verify the OTP and choose your own private password.
-    </p>
-    {_render_open_in_app_cta("profile", "Open in RosterX App &rarr;")}
-    <div style="font-size:12px;color:#64748b;border-top:1px solid #1e293b;padding-top:14px;margin-top:20px;">
-      Automated onboarding message from RosterX v{SERVER_VERSION}.
-    </div>
-  </div>
-</body>
-</html>"""
+    subject = "Welcome to RosterX — Account Onboarding Details"
+    nav_hint_text = "Open the RosterX app or portal, tap Forgot Password on the sign-in screen, and verify with Email OTP."
+
+    onboarding_inner_html = f"""
+      <p style="margin:0 0 14px;color:#1E293B;font-size:14px;line-height:1.6;">
+        Hello <strong>{html.escape(str(display_name))}</strong>,
+      </p>
+      <p style="margin:0 0 16px;color:#334155;font-size:14px;line-height:1.6;">
+        Your RosterX operations account has been provisioned. Administrators never set or view your private account passphrase.
+      </p>
+      <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:0 0 18px;background-color:#F1F5F9;border:1px solid #CBD5E1;border-radius:6px;">
+        <tr>
+          <td style="padding:12px 16px;">
+            <div style="font-size:11px;color:#64748B;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;">Assigned Username</div>
+            <div style="font-size:17px;font-weight:700;color:#0F172A;font-family:Consolas,'Courier New',monospace;margin-top:4px;">{html.escape(str(username))}</div>
+          </td>
+        </tr>
+      </table>
+      <p style="margin:0 0 8px;color:#0F172A;font-size:14px;font-weight:600;">Getting started:</p>
+      <ol style="margin:0 0 14px;padding-left:20px;color:#334155;font-size:14px;line-height:1.7;">
+        <li>Open the RosterX Android app.</li>
+        <li>Select <strong>Forgot password?</strong> on the sign-in screen.</li>
+        <li>Enter your username (<code>{html.escape(str(username))}</code>) or this email address to receive a 6-digit verification code.</li>
+        <li>Enter the code and set your private passphrase.</li>
+      </ol>
+      {_render_app_navigation_hint(nav_hint_text)}
+    """
+    html_content = _wrap_clean_email_html(
+        title_text=f"Welcome to RosterX, {display_name}",
+        subtitle_text="Team Member Onboarding",
+        body_html=onboarding_inner_html,
+        footer_text=f"Automated onboarding notice from RosterX v{SERVER_VERSION}."
+    )
+    text_content = "\n".join([
+        f"Welcome to RosterX, {display_name}",
+        "",
+        "Your RosterX operations account has been provisioned.",
+        f"Assigned Username: {username}",
+        "",
+        "Getting started:",
+        "1. Open the RosterX Android app.",
+        "2. Select 'Forgot password?' on the sign-in screen.",
+        f"3. Enter your username ({username}) or this email address to receive a 6-digit verification code.",
+        "4. Enter the code and set your private passphrase.",
+        "",
+        f"Next step in app: {nav_hint_text}",
+    ])
     try:
-        res = send_resend_email(to_email, subject, html_content)
+        res = send_resend_email(to_email, subject, html_content, text_content=text_content)
         log_server(f"[ONBOARDING] Welcome email dispatched to '{username}' ({to_email}): {res.get('success')}")
         return res
     except Exception as e:
@@ -8156,6 +8277,13 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 recipients = [e for e in engineers if e.get("status") != "Resigned" and not _is_exempt_from_broadcast(e)]
 
             emails_sent = 0
+            prio_lower = str(priority or "info").strip().lower()
+            prio_label = {
+                "urgent": "Priority Notice",
+                "warning": "Operations Notice"
+            }.get(prio_lower, "Team Notice")
+            nav_hint_text = "Open the RosterX app and visit the Notifications tab to view this message in-app."
+
             for eng in recipients:
                 if send_email and eng.get("email"):
                     to_email = eng.get("email")
@@ -8165,6 +8293,14 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     # Personalize BOTH title and message per recipient (Full Name + @mentions)
                     p_title_plain = _personalize_broadcast_text(
                         title,
+                        recipient_name=eng_name,
+                        recipient_username=eng_uname,
+                        name_by_user=name_by_user,
+                        name_by_id=name_by_id,
+                        html_mode=False
+                    )
+                    p_msg_plain = _personalize_broadcast_text(
+                        raw_message,
                         recipient_name=eng_name,
                         recipient_username=eng_uname,
                         name_by_user=name_by_user,
@@ -8188,23 +8324,29 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                         html_mode=True
                     )
 
-                    html_email = f"""<!DOCTYPE html>
-<html>
-<body style="margin:0;padding:0;background-color:#0b1120;font-family:-apple-system,BlinkMacSystemFont,sans-serif;color:#f1f5f9;">
-  <div style="max-width:560px;margin:30px auto;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:30px;">
-    <h2 style="margin:0 0 16px;color:#ffffff;font-size:20px;">{html_p_title}</h2>
-    <div style="background:#020617;border:1px solid #334155;border-radius:10px;padding:18px;margin-bottom:20px;color:#e2e8f0;font-size:14px;line-height:1.6;white-space:pre-wrap;">
-{html_p_msg}
-    </div>
-    {_render_open_in_app_cta("notifications", "Open in RosterX App &rarr;")}
-    <div style="font-size:12px;color:#64748b;border-top:1px solid #1e293b;padding-top:14px;margin-top:16px;">
-      Sent by <strong>{sender}</strong> via RosterX Operations.
-    </div>
-  </div>
-</body>
-</html>"""
+                    broadcast_inner_html = f"""
+                      <h2 style="margin:0 0 14px;color:#0F172A;font-size:17px;font-weight:700;">{html_p_title}</h2>
+                      <div style="background-color:#F8FAFC;border:1px solid #CBD5E1;border-radius:6px;padding:16px;margin-bottom:16px;color:#1E293B;font-size:14px;line-height:1.6;white-space:pre-wrap;">{html_p_msg}</div>
+                      {_render_app_navigation_hint(nav_hint_text)}
+                    """
+                    html_email = _wrap_clean_email_html(
+                        title_text=f"RosterX {prio_label}",
+                        subtitle_text="Team Operations Update",
+                        body_html=broadcast_inner_html,
+                        footer_text=f"Sent by {sender} via RosterX Operations."
+                    )
+                    text_email = "\n".join([
+                        f"RosterX {prio_label}: {p_title_plain}",
+                        "",
+                        p_msg_plain,
+                        "",
+                        f"Next step in app: {nav_hint_text}",
+                        "",
+                        f"Sent by {sender} via RosterX Operations.",
+                    ])
+                    clean_subject = f"RosterX {prio_label}: {p_title_plain}"
                     try:
-                        send_resend_email(to_email, f"📢 [{priority.upper()}] {p_title_plain}", html_email)
+                        send_resend_email(to_email, clean_subject, html_email, text_content=text_email)
                         emails_sent += 1
                     except Exception as err:
                         print(f"  [NOTIF EMAIL ERROR] {err}")

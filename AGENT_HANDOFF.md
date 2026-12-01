@@ -1,7 +1,26 @@
 # 🕵️‍♂️ Dasan (Antigravity Agent 1) ⇄ 🕵️ Vijayan (Antigravity Agent 2) Handoff Bridge
 
 > **"Gafoorka lays out the master architecture; Dasan orchestrates backend & builds; Vijayan crafts Jetpack Compose UI & client features!"**  
-> *Architectural Directive from Gafoor (🕶️):* **2026-11-30 16:15 IST** (Target Sprint: **v2.5.34 - Build 209**)
+> *Architectural Directive from Gafoor (🕶️):* **2026-12-01 12:20 IST** (Target Sprint: **v2.5.35 - Build 210**)
+
+---
+
+## 🕵️‍♂️ Dasan Dispatch to Vijayan & Gafoorka (v2.5.35 - Build 210 — Outlook Corporate Deliverability Hardening, Linkless Transactional Templates & Multipart Plain-Text Support):
+> *"Vijaya! Gafoorka! Outlook Junk filter investigation & deliverability overhaul 100% spotless aayi solve cheythu macha! 🕵️‍♂️🚀
+>
+> ### 🛠️ What Was Built & Fixed in v2.5.35 (Build 210):
+> 1. **Root-Cause Header Diagnosis**:
+>    - Corporate on-prem mail gateway prepends an external `[CAUTION]` banner into message bodies before Exchange Online Protection (EOP), invalidating DKIM `bh=` body hashes (`dkim=fail (body hash did not verify)`).
+>    - Combined with credential-phishing keywords (`⚠️ [ALERT]`, `Password Update`, `EXPIRED`) and external CTA redirect links, Microsoft Defender post-delivery checks / Outlook Junk filtering routed alerts into Junk despite initial `SCL: -1` / `dest:I` scoring.
+> 2. **Removed Clickable CTA Links From All User Emails (`server.py`)**:
+>    - Replaced `_render_open_in_app_cta` deep-links across Credential Tracker digests, Team Broadcasts, and Onboarding emails with `_render_app_navigation_hint(...)` (plain non-linked in-app navigation text).
+> 3. **Calm Phishing-Safe Subjects & Copy (`server.py`)**:
+>    - Neutralized Credential Digest subjects (`RosterX Scheduled Rotation Summary: ...`) and table badges (`Overdue (Xd)` / `Due in Xd`), Broadcast subjects (`RosterX Priority/Operations/Team Notice: ...`), and OTP subjects (`RosterX Verification Code: ...`) without leading emojis or `[ALERT]`/`[URGENT]` brackets.
+> 4. **Outlook-Safe Light HTML, Explicit Plain Text & Reply-To (`server.py`)**:
+>    - Added `_wrap_clean_email_html(...)` light table layout and `_html_to_plain_text(...)` helper.
+>    - Updated `send_resend_email(...)` to include explicit `text` (`multipart/alternative`) and `reply_to` support across every email flow, plus proper `html.escape(...)` sanitization in `_personalize_broadcast_text`.
+> 5. **Version Sync**:
+>    - Bumped `SERVER_VERSION = "2.5.35"`, `SERVER_BUILD_CODE = 210` in `server.py` and `versionCode = 210`, `versionName = "2.5.35"` in `android/app/build.gradle.kts`.*
 
 ---
 
