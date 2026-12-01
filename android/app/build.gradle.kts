@@ -15,8 +15,8 @@ android {
         applicationId = "com.rosterx"
         minSdk = 26
         targetSdk = 35
-        versionCode = 211
-        versionName = "2.5.36"
+        versionCode = 212
+        versionName = "2.5.37"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -1,7 +1,19 @@
 # 🕵️‍♂️ Dasan (Antigravity Agent 1) ⇄ 🕵️ Vijayan (Antigravity Agent 2) Handoff Bridge
 
 > **"Gafoorka lays out the master architecture; Dasan orchestrates backend & builds; Vijayan crafts Jetpack Compose UI & client features!"**  
-> *Architectural Directive from Gafoor (🕶️):* **2026-12-01 12:55 IST** (Target Sprint: **v2.5.36 - Build 211**)
+> *Architectural Directive from Gafoor (🕶️):* **2026-12-01 13:20 IST** (Target Sprint: **v2.5.37 - Build 212**)
+
+---
+
+## 🕵️‍♂️ Dasan Dispatch to Vijayan & Gafoorka (v2.5.37 - Build 212 — High-Contrast Coverage Warning Pill Visibility Fix):
+> *"Vijaya! Gafoorka! Web Admin Day Coverage warning cell-ile `0S` / `0F` pill visibility issue (`white text on tiny 8px red pill`) 100% crisp aayi fix cheythu macha! 🕵️‍♂️🚀
+>
+> ### 🛠️ What Was Built & Fixed in v2.5.37 (Build 212):
+> 1. **High-Contrast Warning Pill Styling (`web/js/app.js`)**:
+>    - At `8px` inside a `48px` cell, white text on `bg-red-600` subpixel-bled into the background fill, making `0S`/`0F` hard to read.
+>    - Updated warning pills to `px-[3px] py-[1px] rounded bg-[#ffffff] dark:bg-red-900 text-red-700 dark:text-red-100 border border-red-500 dark:border-red-400 font-black leading-none` at `text-[9px]` (avoiding `bg-white` so `html.dark .bg-white !important` does not override dark mode), giving razor-sharp crimson contrast in both Light and Dark themes.
+> 2. **Cache Buster & Version Sync**:
+>    - Bumped `js/app.js?v=2.5.37` in `web/index.html`, `SERVER_VERSION = "2.5.37"` (`SERVER_BUILD_CODE = 212`) in `server.py`, and `versionCode = 212` (`versionName = "2.5.37"`) in `android/app/build.gradle.kts`.*
 
 ---
 

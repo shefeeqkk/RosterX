@@ -4379,12 +4379,12 @@ class RosterXApp {
               : 'bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300';
 
           const fsPillClass = isFsMissing
-            ? 'px-0.5 rounded bg-red-600 text-white font-black'
-            : 'px-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-black';
+            ? 'px-[3px] py-[1px] rounded bg-[#ffffff] dark:bg-red-900 text-red-700 dark:text-red-100 border border-red-500 dark:border-red-400 font-black leading-none'
+            : 'px-[3px] py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-black leading-none';
 
           const ssPillClass = isSsMissing
-            ? 'px-0.5 rounded bg-red-600 text-white font-black'
-            : 'px-0.5 rounded bg-orange-100 dark:bg-orange-900/60 text-orange-800 dark:text-orange-300 font-black';
+            ? 'px-[3px] py-[1px] rounded bg-[#ffffff] dark:bg-red-900 text-red-700 dark:text-red-100 border border-red-500 dark:border-red-400 font-black leading-none'
+            : 'px-[3px] py-0.5 rounded bg-orange-100 dark:bg-orange-900/60 text-orange-800 dark:text-orange-300 font-black leading-none';
 
           const warnings = [];
           if (isFsMissing) warnings.push(`FS ${fsCount}/${minFs}`);
@@ -4396,7 +4396,7 @@ class RosterXApp {
           dayCell.title = `Day Coverage: ${dayCount} (FS: ${fsCount}, SS: ${ssCount}, Other: ${otherDayCount}) - Rules: Day ≥${minDayStaff}, FS ≥${minFs}, SS ≥${minSs}${warningSuffix}`;
           dayCell.innerHTML = `
             <span class="text-xs font-black">${dayCount}</span>
-            <div class="flex items-center gap-0.5 text-[8px] font-extrabold tracking-tight mt-0.5">
+            <div class="flex items-center gap-0.5 text-[9px] font-extrabold tracking-tight mt-0.5">
               <span class="${fsPillClass}" title="First Shift (FS): ${fsCount} (min ${minFs})">${fsCount}F</span>
               <span class="${ssPillClass}" title="Second Shift (SS): ${ssCount} (min ${minSs})">${ssCount}S</span>
             </div>
