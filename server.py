@@ -53,7 +53,7 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.8.2"
+SERVER_VERSION = "2.8.3"
 SERVER_BUILD_CODE = 213
 SERVER_START_TIME = time.time()
 
@@ -4448,6 +4448,8 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 "database": ATLAS_DB_NAME,
                 "atlas_status": ATLAS_STATUS,
                 "latency_ms": latency_ms,
+                "uptime_seconds": max(0, int(time.time() - SERVER_START_TIME)),
+                "uptime_formatted": format_uptime(max(0, int(time.time() - SERVER_START_TIME))),
                 "timestamp": time.time()
             })
             return
