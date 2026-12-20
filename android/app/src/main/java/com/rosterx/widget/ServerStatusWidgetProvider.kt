@@ -77,22 +77,22 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
 
             val views = RemoteViews(context.packageName, R.layout.widget_server_status)
 
-            // Card background & status pill
+            // Card artwork & status pill
             when {
                 isChecking -> {
-                    views.setInt(R.id.server_widget_root, "setBackgroundResource", R.drawable.bg_server_widget_card)
+                    views.setImageViewResource(R.id.server_widget_bg_art, R.drawable.bg_server_widget_art)
                     views.setTextViewText(R.id.server_widget_status_pill, "• CHECKING")
                     views.setTextColor(R.id.server_widget_status_pill, Color.parseColor("#174EAC"))
                     views.setInt(R.id.server_widget_status_pill, "setBackgroundResource", R.drawable.bg_server_status_checking)
                 }
                 isOnline -> {
-                    views.setInt(R.id.server_widget_root, "setBackgroundResource", R.drawable.bg_server_widget_card)
+                    views.setImageViewResource(R.id.server_widget_bg_art, R.drawable.bg_server_widget_art)
                     views.setTextViewText(R.id.server_widget_status_pill, "• ONLINE")
                     views.setTextColor(R.id.server_widget_status_pill, Color.parseColor("#059669"))
                     views.setInt(R.id.server_widget_status_pill, "setBackgroundResource", R.drawable.bg_server_status_online)
                 }
                 else -> {
-                    views.setInt(R.id.server_widget_root, "setBackgroundResource", R.drawable.bg_server_widget_card_offline)
+                    views.setImageViewResource(R.id.server_widget_bg_art, R.drawable.bg_server_widget_art)
                     views.setTextViewText(R.id.server_widget_status_pill, "• $cachedStatus")
                     views.setTextColor(R.id.server_widget_status_pill, Color.parseColor("#DC2626"))
                     views.setInt(R.id.server_widget_status_pill, "setBackgroundResource", R.drawable.bg_server_status_offline)
