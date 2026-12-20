@@ -1375,8 +1375,58 @@ class RosterXUserPortal {
   }
 
   // =========================================================================
-  // TAB 2: TEAM SHIFTS (Daily Grouped View + Call & WhatsApp)
+  // TAB 2: TEAM SHIFTS (Timeline + Cards View, 12-Hour Format, Brand Accent)
   // =========================================================================
+  openTeamMemberDetailModal(eng, vis) {
+    document.getElementById('rxTeamMemberModal')?.remove();
+    const name = eng.full_name || eng.name || 'Team Member';
+    const rawPhone = String(eng.phone || '').trim();
+    const tel = rawPhone.replace(/[^0-9+]/g, '');
+    const digits = rawPhone.replace(/[^0-9]/g, '');
+    const wa = digits.length === 10 ? `91${digits}` : digits;
+    const timing = vis.timing || 'Weekly off';
+    const avatarHtml = eng.profile_picture
+      ? `<img src="${escapeHtml(eng.profile_picture)}" alt="${escapeHtml(name)}" style="width:52px;height:52px;border-radius:999px;object-fit:cover;flex-shrink:0;" />`
+      : `<div style="width:52px;height:52px;border-radius:999px;background:var(--nm-accent-soft);color:var(--nm-accent);font-weight:800;font-size:17px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${escapeHtml(getInitials(name))}</div>`;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'rxTeamMemberModal';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:1200;background:rgba(15,23,42,0.52);display:flex;align-items:flex-end;justify-content:center;padding:16px;backdrop-filter:blur(3px);';
+    overlay.innerHTML = `
+      <div class="rx-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(name)} shift details" style="width:100%;max-width:420px;border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 50px rgba(0,0,0,0.3);">
+        <div style="display:flex;align-items:center;gap:12px;">
+          ${avatarHtml}
+          <div style="flex:1;min-inline-size:0;display:flex;flex-direction:column;gap:4px;">
+            <div style="font-size:16.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(name)}</div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="padding:2px 8px;border-radius:6px;background:${vis.bg};color:${vis.fg};font-size:10.5px;font-weight:900;">${escapeHtml(vis.code)}</span>
+              <span style="font-size:12px;font-weight:600;color:var(--nm-text-muted);">${escapeHtml(vis.name)} · ${escapeHtml(timing)}</span>
+            </div>
+          </div>
+          <button type="button" class="rx-icon-pill" data-modal-close aria-label="Close" style="width:34px;height:34px;min-inline-size:34px;min-block-size:34px;"><i class="ph ph-x"></i></button>
+        </div>
+
+        <div style="padding:10px 14px;border-radius:12px;background:var(--nm-input-surface);display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;">
+          <i class="ph ph-phone" style="color:var(--nm-accent);font-size:16px;" aria-hidden="true"></i>
+          <span>${rawPhone ? escapeHtml(rawPhone) : 'No phone number on file'}</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          ${tel
+            ? `<a href="tel:${escapeHtml(tel)}" style="height:44px;border-radius:14px;background:#059669;color:#FFFFFF;font-weight:800;font-size:13.5px;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;"><i class="ph ph-phone"></i> Call</a>`
+            : `<button type="button" disabled style="height:44px;border-radius:14px;background:var(--nm-surface-contrast);color:var(--nm-text-muted);font-weight:800;font-size:13.5px;border:0;opacity:0.6;cursor:not-allowed;">Call</button>`}
+          ${wa
+            ? `<a href="https://wa.me/${escapeHtml(wa)}" target="_blank" rel="noopener" style="height:44px;border-radius:14px;background:#25D366;color:#FFFFFF;font-weight:800;font-size:13.5px;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;"><i class="ph ph-whatsapp-logo"></i> WhatsApp</a>`
+            : `<button type="button" disabled style="height:44px;border-radius:14px;background:var(--nm-surface-contrast);color:var(--nm-text-muted);font-weight:800;font-size:13.5px;border:0;opacity:0.6;cursor:not-allowed;">WhatsApp</button>`}
+        </div>
+      </div>
+    `;
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay || e.target.closest('[data-modal-close]')) overlay.remove();
+    });
+    document.body.appendChild(overlay);
+  }
+
   async renderTeamShifts() {
     const panel = document.getElementById('panel_team_shifts');
     if (!panel) return;
@@ -1385,78 +1435,255 @@ class RosterXUserPortal {
     const today = getIstNow();
     const todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const diff = Math.round((d - todayMid) / 86400000);
+    const isToday = diff === 0;
     const dayTag = diff === 0 ? 'TODAY' : diff === -1 ? 'YESTERDAY' : diff === 1 ? 'TOMORROW' : null;
+    const nowMinutes = today.getHours() * 60 + today.getMinutes();
+
+    const format12h = (mins) => {
+      const wrapped = ((mins % 1440) + 1440) % 1440;
+      const h24 = Math.floor(wrapped / 60);
+      const m = wrapped % 60;
+      const amPm = h24 < 12 ? 'AM' : 'PM';
+      const h12 = h24 === 0 ? 12 : h24 > 12 ? h24 - 12 : h24;
+      return `${h12}:${String(m).padStart(2, '0')} ${amPm}`;
+    };
+
+    const TIMELINE_SPECS = {
+      FS: { start: 450,  end: 990,  timing: '7:30 AM – 4:30 PM',  bg: '#6EE7B7', fg: '#064E3B' },
+      FG: { start: 510,  end: 1050, timing: '8:30 AM – 5:30 PM',  bg: '#15803D', fg: '#FFFFFF' },
+      G:  { start: 570,  end: 1110, timing: '9:30 AM – 6:30 PM',  bg: '#7DD3FC', fg: '#0C4A6E' },
+      SG: { start: 660,  end: 1200, timing: '11:00 AM – 8:00 PM', bg: '#FB923C', fg: '#431407' },
+      SS: { start: 780,  end: 1320, timing: '1:00 PM – 10:00 PM', bg: '#FCD34D', fg: '#451A03' },
+      NS: { start: 1260, end: 1440, timing: '9:00 PM – 7:30 AM',  bg: '#0F172A', fg: '#FFFFFF' }
+    };
+
+    let viewMode = 'timeline';
+    try {
+      viewMode = localStorage.getItem('rosterx_team_shifts_view_mode') || 'timeline';
+    } catch (_) {
+      viewMode = 'timeline';
+    }
+    if (viewMode !== 'timeline' && viewMode !== 'cards') viewMode = 'timeline';
 
     const engs = this.getRosterEngineers(doc);
     const groups = new Map();
-    engs.forEach((e) => {
+    const memberByKey = new Map();
+
+    engs.forEach((e, idx) => {
       const m = this.getRosterMapForEngineer(doc, e);
       const rawCode = String(m[String(d.getDate())] || '').trim();
       if (!rawCode) return;
       const vis = getShiftVisual(rawCode);
-      if (!groups.has(vis.code)) groups.set(vis.code, { vis, members: [] });
+      const spec = TIMELINE_SPECS[vis.code];
+      const vis12 = spec ? { ...vis, timing: spec.timing } : vis;
+      if (!groups.has(vis.code)) groups.set(vis.code, { vis: vis12, members: [] });
       groups.get(vis.code).members.push(e);
+      memberByKey.set(`${vis.code}__${idx}`, { eng: e, vis: vis12 });
     });
-    const sortedGroups = Array.from(groups.values()).sort((a, b) => a.vis.order - b.vis.order);
-    const formattedDateLabel = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
+    const sortedGroups = Array.from(groups.values()).sort((a, b) => a.vis.order - b.vis.order);
+    const workingGroups = sortedGroups.filter((g) => Boolean(TIMELINE_SPECS[g.vis.code]));
+    const offEntries = sortedGroups
+      .filter((g) => !TIMELINE_SPECS[g.vis.code])
+      .flatMap((g) => g.members.map((eng) => ({ eng, vis: g.vis })));
+
+    const scheduledCount = workingGroups.reduce((acc, g) => acc + g.members.length, 0);
+    const onDutyNowCount = isToday
+      ? engs.filter((e) => {
+          const m = this.getRosterMapForEngineer(doc, e);
+          const todayCode = String(m[String(today.getDate())] || '').trim().toUpperCase();
+          const spec = TIMELINE_SPECS[todayCode];
+          const onToday = spec && todayCode !== 'NS' && nowMinutes >= spec.start && nowMinutes < spec.end;
+          const nightTonight = todayCode === 'NS' && nowMinutes >= 1260;
+          const yDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+          const overnight = nowMinutes < 450 && yDate.getMonth() === today.getMonth()
+            && String(m[String(yDate.getDate())] || '').trim().toUpperCase() === 'NS';
+          return onToday || nightTonight || overnight;
+        }).length
+      : 0;
+
+    const formattedDateLabel = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     const selfUname = String(this.user?.username || '').toLowerCase();
     this.syncAiFabVisibility();
 
+    const nowPct = Math.max(0, Math.min(100, (nowMinutes / 1440) * 100));
+    const badgeLeftPct = Math.max(6, Math.min(94, nowPct));
+    const nowLabel12 = format12h(nowMinutes);
+
+    const statusPillHtml = isToday
+      ? `<span style="padding:5px 12px;border-radius:999px;background:rgba(16,185,129,0.16);color:#059669;font-size:11.5px;font-weight:800;white-space:nowrap;">${onDutyNowCount} on duty now</span>`
+      : `<span style="padding:5px 12px;border-radius:999px;background:var(--nm-surface-contrast);color:var(--nm-text-muted);font-size:11.5px;font-weight:700;white-space:nowrap;">${scheduledCount} scheduled</span>`;
+
+    // Build lookup map for click handlers using deterministic keys
+    const detailLookup = new Map();
+    const registerDetail = (eng, vis) => {
+      const key = `d_${detailLookup.size}`;
+      detailLookup.set(key, { eng, vis });
+      return key;
+    };
+
+    const timelineHtml = workingGroups.length === 0 ? `
+      <div class="rx-card" style="text-align:center;padding:28px 16px;border-radius:22px;">
+        <i class="ph ph-calendar-blank" style="font-size:28px;color:var(--nm-text-muted);display:block;margin-bottom:6px;" aria-hidden="true"></i>
+        <div style="font-size:14px;font-weight:800;">Not Scheduled</div>
+        <div style="font-size:12px;color:var(--nm-text-muted);margin-top:3px;">No roster published for ${escapeHtml(formattedDateLabel)} yet</div>
+      </div>
+    ` : `
+      <div class="rx-card" style="border-radius:22px;padding:14px 12px 12px;">
+        <div style="position:relative;padding-top:${isToday ? '24px' : '4px'};">
+          <!-- 12-hour Day-Phase Axis -->
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:8px;">
+            <div>
+              <div style="font-size:10px;font-weight:800;color:var(--nm-text-muted);">Night</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>12A</span><span>3A</span></div>
+            </div>
+            <div>
+              <div style="font-size:10px;font-weight:800;color:var(--nm-text-muted);">Morning</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>6A</span><span>9A</span></div>
+            </div>
+            <div>
+              <div style="font-size:10px;font-weight:800;color:var(--nm-text-muted);">Afternoon</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>12P</span><span>3P</span></div>
+            </div>
+            <div>
+              <div style="font-size:10px;font-weight:800;color:var(--nm-text-muted);">Evening</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>6P</span><span>9P</span></div>
+            </div>
+          </div>
+
+          <!-- Shift Track Canvas -->
+          <div style="position:relative;display:flex;flex-direction:column;gap:12px;padding-bottom:4px;">
+            <!-- Vertical 3-hour gridlines -->
+            <div style="position:absolute;inset:0;pointer-events:none;display:grid;grid-template-columns:repeat(8,1fr);">
+              ${Array.from({ length: 8 }).map(() => `<div style="border-left:1px solid var(--nm-divider);"></div>`).join('')}
+            </div>
+
+            ${workingGroups.map(({ vis, members }) => {
+              const spec = TIMELINE_SPECS[vis.code];
+              const leftPct = (spec.start / 1440) * 100;
+              const widthPct = Math.max(12.5, ((spec.end - spec.start) / 1440) * 100);
+              return `
+                <div style="position:relative;display:flex;flex-direction:column;gap:5px;z-index:1;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span style="padding:2px 9px;border-radius:999px;background:${spec.bg};color:${spec.fg};font-size:10.5px;font-weight:900;">${escapeHtml(vis.code)}</span>
+                    <span style="font-size:12.5px;font-weight:800;color:var(--nm-text);">${escapeHtml(vis.name)}</span>
+                    <span style="font-size:10.5px;font-weight:600;color:var(--nm-text-muted);">${escapeHtml(spec.timing)}</span>
+                  </div>
+                  ${members.map((eng) => {
+                    const isMe = String(eng.username || '').toLowerCase() === selfUname;
+                    const fullName = eng.full_name || eng.name || 'Member';
+                    const barLabel = vis.code === 'NS' ? (fullName.split(/\s+/)[0] || fullName) : fullName;
+                    const key = registerDetail(eng, vis);
+                    return `
+                      <div style="position:relative;height:30px;width:100%;">
+                        <button type="button" data-member-detail="${key}" style="position:absolute;left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;height:30px;border-radius:999px;background:${spec.bg};color:${spec.fg};border:${isMe ? '2px solid var(--nm-accent)' : '0'};box-shadow:0 2px 6px rgba(15,23,42,0.12);padding:0 ${vis.code === 'NS' ? '6px' : '10px'};display:flex;align-items:center;font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-align:left;">
+                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(barLabel)}${isMe && vis.code !== 'NS' ? ' ★' : ''}</span>
+                        </button>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          ${isToday ? `
+            <!-- Active Brand-Accent Current-Time Indicator (12-hour badge) -->
+            <div style="position:absolute;top:0;bottom:0;left:${nowPct.toFixed(2)}%;width:2px;background:var(--nm-accent);opacity:0.88;pointer-events:none;z-index:3;"></div>
+            <div style="position:absolute;top:0;left:${badgeLeftPct.toFixed(2)}%;transform:translateX(-50%);padding:2px 8px;border-radius:999px;background:var(--nm-accent);color:#FFFFFF;font-size:9.5px;font-weight:900;white-space:nowrap;pointer-events:none;z-index:4;box-shadow:0 2px 8px rgba(15,23,42,0.2);">
+              ${escapeHtml(nowLabel12)}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+
+    const offChipsHtml = offEntries.length ? `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:2px 4px;">
+        <span style="font-size:12px;font-weight:800;color:var(--nm-text-muted);">${isToday ? 'Off today' : 'Off'}</span>
+        ${offEntries.map(({ eng, vis }) => {
+          const name = eng.full_name || eng.name || 'Member';
+          const reason = vis.code.startsWith('SW') ? 'Swap off' : vis.code === 'L' ? 'On leave' : 'Weekly off';
+          const key = registerDetail(eng, vis);
+          return `
+            <button type="button" data-member-detail="${key}" style="border:1px solid rgba(120,53,15,0.18);background:#FEF3C7;color:#78350F;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">
+              ${escapeHtml(name)} · ${escapeHtml(reason)}
+            </button>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
+
+    const cardsHtml = `
+      <div class="rx-land-grid-2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;">
+        ${sortedGroups.length === 0 ? `
+          <div class="rx-card" style="grid-column:1 / -1;text-align:center;padding:24px 16px;">
+            <i class="ph ph-calendar-blank" style="font-size:28px;color:var(--nm-text-muted);display:block;margin-bottom:6px;" aria-hidden="true"></i>
+            <div style="font-size:14px;font-weight:800;">Not Scheduled</div>
+            <div style="font-size:12px;color:var(--nm-text-muted);margin-top:3px;">No roster published for ${escapeHtml(formattedDateLabel)} yet</div>
+          </div>
+        ` : sortedGroups.map(({ vis, members }) => `
+          <div class="rx-card" style="display:flex;flex-direction:column;gap:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:8px;border-bottom:1px solid var(--nm-divider);">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <div style="width:36px;height:36px;border-radius:10px;background:${vis.bg};color:${vis.fg};font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;">${escapeHtml(vis.code)}</div>
+                <div>
+                  <div style="font-size:14px;font-weight:800;">${escapeHtml(vis.name)}</div>
+                  <div style="font-size:11px;color:var(--nm-text-muted);">${escapeHtml(vis.timing)}</div>
+                </div>
+              </div>
+              <span style="padding:3px 9px;border-radius:10px;background:var(--nm-accent-soft);color:var(--nm-accent);font-size:11px;font-weight:800;">${members.length} Eng</span>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              ${members.map((eng) => {
+                const isMe = String(eng.username || '').toLowerCase() === selfUname;
+                const name = eng.full_name || eng.name || 'Member';
+                const tel = String(eng.phone || '').replace(/[^0-9+]/g, '');
+                const digits = String(eng.phone || '').replace(/[^0-9]/g, '');
+                const wa = digits.length === 10 ? `91${digits}` : digits;
+                const key = registerDetail(eng, vis);
+                return `
+                  <div data-member-detail="${key}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:12px;background:${isMe ? 'var(--nm-accent-soft)' : 'var(--nm-input-surface)'};cursor:pointer;">
+                    <div style="display:flex;align-items:center;gap:8px;min-inline-size:0;">
+                      <span class="rx-avatar-circle">${eng.profile_picture ? `<img src="${escapeHtml(eng.profile_picture)}" alt="${escapeHtml(name)}" />` : escapeHtml(getInitials(name))}</span>
+                      <span style="font-size:13px;font-weight:${isMe ? '800' : '600'};color:${isMe ? 'var(--nm-accent)' : 'var(--nm-text)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(name)} ${isMe ? '★' : ''}</span>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-shrink:0;" onclick="event.stopPropagation()">
+                      ${tel ? `<a href="tel:${escapeHtml(tel)}" class="rx-icon-pill" aria-label="Call ${escapeHtml(name)}" style="width:32px;height:32px;min-inline-size:32px;min-block-size:32px;background:rgba(5,150,105,0.13);color:#059669;box-shadow:none;text-decoration:none;"><i class="ph ph-phone"></i></a>` : ''}
+                      ${wa ? `<a href="https://wa.me/${escapeHtml(wa)}" target="_blank" rel="noopener" class="rx-icon-pill" aria-label="WhatsApp ${escapeHtml(name)}" style="width:32px;height:32px;min-inline-size:32px;min-block-size:32px;background:rgba(37,211,102,0.15);color:#16A34A;box-shadow:none;text-decoration:none;"><i class="ph ph-whatsapp-logo"></i></a>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
     panel.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:12px;">
-        <div class="rx-card-subtle" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;">
-          <button type="button" class="rx-icon-pill" id="btnPrevDay" aria-label="Previous Day"><i class="ph ph-arrow-left"></i></button>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;">
-            <strong style="font-size:14px;">${escapeHtml(d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: '2-digit', year: 'numeric' }))}</strong>
+        <!-- Date Navigation Pill Bar -->
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <button type="button" class="rx-icon-pill" id="btnPrevDay" aria-label="Previous Day" style="width:38px;height:38px;border-radius:999px;"><i class="ph ph-arrow-left"></i></button>
+          <button type="button" id="btnJumpToday" style="border:0;cursor:${isToday ? 'default' : 'pointer'};background:var(--nm-surface);border-radius:999px;padding:7px 14px;display:flex;align-items:center;gap:8px;box-shadow:4px 4px 10px var(--nm-shadow-dark),-4px -4px 10px var(--nm-shadow-light);color:var(--nm-text);">
+            ${dayTag ? `<span style="padding:2px 8px;border-radius:999px;background:var(--nm-accent);color:#FFFFFF;font-size:10px;font-weight:900;">${escapeHtml(dayTag)}</span>` : ''}
+            <strong style="font-size:13.5px;">${escapeHtml(d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: '2-digit', year: 'numeric' }))}</strong>
+          </button>
+          <button type="button" class="rx-icon-pill" id="btnNextDay" aria-label="Next Day" style="width:38px;height:38px;border-radius:999px;"><i class="ph ph-arrow-right"></i></button>
+        </div>
+
+        <!-- Segmented Toggle (Timeline | Cards) + Live Status Pill -->
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="display:inline-flex;align-items:center;padding:3px;border-radius:999px;background:var(--nm-surface-contrast);">
+            <button type="button" data-ts-view="timeline" style="border:0;cursor:pointer;padding:6px 16px;border-radius:999px;font-size:12.5px;font-weight:${viewMode === 'timeline' ? '800' : '600'};color:${viewMode === 'timeline' ? 'var(--nm-accent)' : 'var(--nm-text-muted)'};background:${viewMode === 'timeline' ? 'var(--nm-surface)' : 'transparent'};box-shadow:${viewMode === 'timeline' ? '0 2px 6px rgba(15,23,42,0.12)' : 'none'};">Timeline</button>
+            <button type="button" data-ts-view="cards" style="border:0;cursor:pointer;padding:6px 16px;border-radius:999px;font-size:12.5px;font-weight:${viewMode === 'cards' ? '800' : '600'};color:${viewMode === 'cards' ? 'var(--nm-accent)' : 'var(--nm-text-muted)'};background:${viewMode === 'cards' ? 'var(--nm-surface)' : 'transparent'};box-shadow:${viewMode === 'cards' ? '0 2px 6px rgba(15,23,42,0.12)' : 'none'};">Cards</button>
           </div>
-          <button type="button" class="rx-icon-pill" id="btnNextDay" aria-label="Next Day"><i class="ph ph-arrow-right"></i></button>
+          ${statusPillHtml}
         </div>
 
-        <div class="rx-land-grid-2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;">
-          ${sortedGroups.length === 0 ? `
-            <div class="rx-card" style="grid-column:1 / -1;text-align:center;padding:24px 16px;">
-              <i class="ph ph-calendar-blank" style="font-size:28px;color:var(--nm-text-muted);display:block;margin-bottom:6px;" aria-hidden="true"></i>
-              <div style="font-size:14px;font-weight:800;">Not Scheduled</div>
-              <div style="font-size:12px;color:var(--nm-text-muted);margin-top:3px;">No roster published for ${escapeHtml(formattedDateLabel)} yet</div>
-            </div>
-          ` : sortedGroups.map(({ vis, members }) => `
-            <div class="rx-card" style="display:flex;flex-direction:column;gap:10px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:8px;border-bottom:1px solid var(--nm-divider);">
-                <div style="display:flex;align-items:center;gap:10px;">
-                  <div style="width:36px;height:36px;border-radius:10px;background:${vis.bg};color:${vis.fg};font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;">${escapeHtml(vis.code)}</div>
-                  <div>
-                    <div style="font-size:14px;font-weight:800;">${escapeHtml(vis.name)}</div>
-                    <div style="font-size:11px;color:var(--nm-text-muted);">${escapeHtml(vis.timing)}</div>
-                  </div>
-                </div>
-                <span style="padding:3px 9px;border-radius:10px;background:var(--nm-accent-soft);color:var(--nm-accent);font-size:11px;font-weight:800;">${members.length} Eng</span>
-              </div>
-
-              <div style="display:flex;flex-direction:column;gap:6px;">
-                ${members.map((eng) => {
-                  const isMe = String(eng.username || '').toLowerCase() === selfUname;
-                  const name = eng.full_name || eng.name || 'Member';
-                  const tel = String(eng.phone || '').replace(/[^0-9+]/g, '');
-                  const digits = String(eng.phone || '').replace(/[^0-9]/g, '');
-                  const wa = digits.length === 10 ? `91${digits}` : digits;
-                  return `
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:12px;background:${isMe ? 'var(--nm-accent-soft)' : 'var(--nm-input-surface)'};">
-                      <div style="display:flex;align-items:center;gap:8px;min-inline-size:0;">
-                        <span class="rx-avatar-circle">${eng.profile_picture ? `<img src="${escapeHtml(eng.profile_picture)}" alt="${escapeHtml(name)}" />` : escapeHtml(getInitials(name))}</span>
-                        <span style="font-size:13px;font-weight:${isMe ? '800' : '600'};color:${isMe ? 'var(--nm-accent)' : 'var(--nm-text)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(name)} ${isMe ? '★' : ''}</span>
-                      </div>
-                      <div style="display:flex;gap:6px;flex-shrink:0;">
-                        ${tel ? `<a href="tel:${escapeHtml(tel)}" class="rx-icon-pill" aria-label="Call ${escapeHtml(name)}" style="width:32px;height:32px;min-inline-size:32px;min-block-size:32px;background:rgba(5,150,105,0.13);color:#059669;box-shadow:none;text-decoration:none;"><i class="ph ph-phone"></i></a>` : ''}
-                        ${wa ? `<a href="https://wa.me/${escapeHtml(wa)}" target="_blank" rel="noopener" class="rx-icon-pill" aria-label="WhatsApp ${escapeHtml(name)}" style="width:32px;height:32px;min-inline-size:32px;min-block-size:32px;background:rgba(37,211,102,0.15);color:#16A34A;box-shadow:none;text-decoration:none;"><i class="ph ph-whatsapp-logo"></i></a>` : ''}
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-          `).join('')}
-        </div>
+        ${viewMode === 'timeline' ? `${timelineHtml}${offChipsHtml}` : cardsHtml}
       </div>
     `;
 
@@ -1469,9 +1696,25 @@ class RosterXUserPortal {
       this.renderTeamShifts();
     });
     panel.querySelector('#btnJumpToday')?.addEventListener('click', () => {
+      if (isToday) return;
       const n = getIstNow();
       this.selectedDate = new Date(n.getFullYear(), n.getMonth(), n.getDate());
       this.renderTeamShifts();
+    });
+    panel.querySelectorAll('[data-ts-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-ts-view');
+        if (!mode || mode === viewMode) return;
+        try { localStorage.setItem('rosterx_team_shifts_view_mode', mode); } catch (_) {}
+        this.renderTeamShifts();
+      });
+    });
+    panel.querySelectorAll('[data-member-detail]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const key = el.getAttribute('data-member-detail');
+        const info = detailLookup.get(key);
+        if (info) this.openTeamMemberDetailModal(info.eng, info.vis);
+      });
     });
   }
 

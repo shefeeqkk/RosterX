@@ -3655,20 +3655,96 @@ fun VibrantMetricsCard(title: String, metrics: List<Pair<String, Int>>, bottomTe
 
 
 
+private data class TimelineShiftSpec(
+    val code: String,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val timing12h: String,
+    val defaultBgHex: String,
+    val defaultFgHex: String
+)
+
+private val TIMELINE_SHIFT_SPECS = mapOf(
+    "FS" to TimelineShiftSpec("FS", 450, 990, "7:30 AM – 4:30 PM", "#6EE7B7", "#064E3B"),
+    "FG" to TimelineShiftSpec("FG", 510, 1050, "8:30 AM – 5:30 PM", "#15803D", "#FFFFFF"),
+    "G"  to TimelineShiftSpec("G",  570, 1110, "9:30 AM – 6:30 PM", "#7DD3FC", "#0C4A6E"),
+    "SG" to TimelineShiftSpec("SG", 660, 1200, "11:00 AM – 8:00 PM", "#FB923C", "#431407"),
+    "SS" to TimelineShiftSpec("SS", 780, 1320, "1:00 PM – 10:00 PM", "#FCD34D", "#451A03"),
+    "NS" to TimelineShiftSpec("NS", 1260, 1440, "9:00 PM – 7:30 AM", "#0F172A", "#FFFFFF")
+)
+
+private fun formatMinutes12Hour(totalMinutes: Int): String {
+    val wrapped = ((totalMinutes % 1440) + 1440) % 1440
+    val hour24 = wrapped / 60
+    val min = wrapped % 60
+    val amPm = if (hour24 < 12) "AM" else "PM"
+    val hour12 = when {
+        hour24 == 0 -> 12
+        hour24 > 12 -> hour24 - 12
+        else -> hour24
+    }
+    return String.format("%d:%02d %s", hour12, min, amPm)
+}
+
+private fun getShiftTiming12Hour(shift: ShiftCode): String {
+    return when {
+        shift is ShiftCode.SW || shift.code.startsWith("SW") -> "Swap off"
+        shift is ShiftCode.OFF -> "Weekly off"
+        shift is ShiftCode.L -> "On leave"
+        else -> TIMELINE_SHIFT_SPECS[shift.code]?.timing12h
+            ?: ALL_STANDARD_SHIFTS.find { it.first.code == shift.code }?.second
+            ?: "Weekly off"
+    }
+}
+
+private fun getOffChipLabel(shift: ShiftCode): String {
+    return when {
+        shift is ShiftCode.SW || shift.code.startsWith("SW") -> "Swap off"
+        shift is ShiftCode.L -> "On leave"
+        else -> "Weekly off"
+    }
+}
+
+private fun isEngineerOnDutyAt(shift: ShiftCode, minutesNow: Int): Boolean {
+    val spec = TIMELINE_SHIFT_SPECS[shift.code] ?: return false
+    return if (shift.code == "NS") {
+        // NS runs 21:00 (1260) -> 07:30 (450) next day
+        minutesNow >= spec.startMinutes || minutesNow < 450
+    } else {
+        minutesNow in spec.startMinutes until spec.endMinutes
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-
 fun TeamShiftsView(
-
-    state: PortalState, 
-
-    onPreviousDay: () -> Unit, 
-
+    state: PortalState,
+    onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
-
     onJumpToToday: () -> Unit
-
 ) {
     val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("rosterx_prefs", Context.MODE_PRIVATE) }
+    var viewMode by rememberSaveable {
+        mutableStateOf(prefs.getString("team_shifts_view_mode", "timeline") ?: "timeline")
+    }
+    val setViewMode: (String) -> Unit = { mode ->
+        viewMode = mode
+        prefs.edit().putString("team_shifts_view_mode", mode).apply()
+    }
+
+    var selectedMemberDetail by remember { mutableStateOf<Pair<Engineer, ShiftCode>?>(null) }
+
+    // Live IST clock (updates every 30s so badge and on-duty count stay fresh)
+    var istNow by remember {
+        mutableStateOf(java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Kolkata")))
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            istNow = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Kolkata"))
+            kotlinx.coroutines.delay(30_000L)
+        }
+    }
 
     val activeEngineers = remember(state.engineers, state.selectedDate, state.liveRoster) {
         val nonManagement = state.engineers.filter { !it.isManagementAccount }
@@ -3676,141 +3752,198 @@ fun TeamShiftsView(
         filterEngineersByResignation(sorted, state.selectedDate.year, state.selectedDate.monthValue, state.selectedDate.dayOfMonth, state.liveRoster)
     }
 
-
-
-    val today = LocalDate.now()
-
+    val today = istNow.toLocalDate()
+    val isToday = state.selectedDate == today
+    val nowMinutes = istNow.hour * 60 + istNow.minute
     val dateTag = when (state.selectedDate) {
-
         today -> "TODAY"
-
         today.minusDays(1) -> "YESTERDAY"
-
         today.plusDays(1) -> "TOMORROW"
-
         else -> null
-
     }
-
-
 
     val sortedShiftGroups = remember(activeEngineers, state.liveRoster, state.selectedDate) {
-
         val groups = LinkedHashMap<ShiftCode, MutableList<Engineer>>()
-
         activeEngineers.forEach { engineer ->
-
             val engRoster = getRosterForEngineer(state.liveRoster, engineer)
-
             val shift = engRoster[state.selectedDate.dayOfMonth.toString()] ?: ShiftCode.OFF
-
             groups.getOrPut(shift) { mutableListOf() }.add(engineer)
-
         }
-
         groups.entries.sortedBy { getShiftChronologicalOrder(it.key) }
-
     }
 
+    val workingShiftGroups = remember(sortedShiftGroups) {
+        sortedShiftGroups.filter { TIMELINE_SHIFT_SPECS.containsKey(it.key.code) }
+    }
 
+    val offEntries = remember(sortedShiftGroups) {
+        sortedShiftGroups
+            .filter { !TIMELINE_SHIFT_SPECS.containsKey(it.key.code) }
+            .flatMap { (shift, members) -> members.map { it to shift } }
+    }
+
+    val scheduledCount = remember(workingShiftGroups) {
+        workingShiftGroups.sumOf { it.value.size }
+    }
+
+    val onDutyNowCount = remember(activeEngineers, state.liveRoster, state.selectedDate, nowMinutes, isToday) {
+        if (!isToday) return@remember 0
+        val yesterdayDate = today.minusDays(1)
+        activeEngineers.count { engineer ->
+            val engRoster = getRosterForEngineer(state.liveRoster, engineer)
+            val todayShift = engRoster[today.dayOfMonth.toString()] ?: ShiftCode.OFF
+            val onTodayShift = isEngineerOnDutyAt(todayShift, nowMinutes) && todayShift.code != "NS"
+            val startingNightTonight = todayShift.code == "NS" && nowMinutes >= 1260
+            val overnightFromYesterday = nowMinutes < 450 &&
+                yesterdayDate.monthValue == today.monthValue &&
+                (engRoster[yesterdayDate.dayOfMonth.toString()]?.code == "NS")
+            onTodayShift || startingNightTonight || overnightFromYesterday
+        }
+    }
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isDark = com.rosterx.ui.theme.LocalIsDarkTheme.current
+    val brandAccent = NeumorphicTokens.Accent
 
     Column(modifier = Modifier.fillMaxSize()) {
-
-        Surface(
-
-            color = MaterialTheme.colorScheme.surfaceVariant,
-
-            modifier = Modifier.fillMaxWidth()
-
+        // Date Navigation Header Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = if (isLandscape) 6.dp else 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-
-            Row(
-
+            Box(
                 modifier = Modifier
-
-                    .fillMaxWidth()
-
-                    .padding(horizontal = 16.dp, vertical = if (isLandscape) 4.dp else 12.dp),
-
-                horizontalArrangement = Arrangement.SpaceBetween,
-
-                verticalAlignment = Alignment.CenterVertically
-
+                    .size(if (isLandscape) 34.dp else 40.dp)
+                    .neumorphicRaised(shape = CircleShape, elevation = NeumorphicTokens.ElevationRaisedSubtle)
+                    .background(NeumorphicTokens.Surface, CircleShape)
+                    .clip(CircleShape)
+                    .clickable { onPreviousDay() },
+                contentAlignment = Alignment.Center
             ) {
-
-                IconButton(
-                    onClick = onPreviousDay,
-                    modifier = if (isLandscape) Modifier.size(32.dp) else Modifier
-                ) {
-
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous Day", tint = NeumorphicTokens.TextMain)
-
-                }
-
-                
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-
-                    if (dateTag != null) {
-
-                        Text(
-
-                            text = dateTag,
-
-                            fontWeight = FontWeight.ExtraBold,
-
-                            fontSize = 10.sp,
-
-                            color = Color.White,
-
-                            modifier = Modifier
-
-                                .padding(end = 8.dp)
-
-                                .background(NeumorphicTokens.AccentSalmon, RoundedCornerShape(8.dp))
-
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-
-                        )
-
-                    }
-
-                    Text(
-
-                        text = state.selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM dd, yyyy")),
-
-                        fontWeight = FontWeight.ExtraBold,
-
-                        fontSize = if (isLandscape) 13.5.sp else 15.sp,
-
-                        color = NeumorphicTokens.TextMain
-
-                    )
-
-                }
-
-
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-
-                    IconButton(
-                        onClick = onNextDay,
-                        modifier = if (isLandscape) Modifier.size(32.dp) else Modifier
-                    ) {
-
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next Day", tint = NeumorphicTokens.TextMain)
-
-                    }
-
-                }
-
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Previous Day",
+                    tint = NeumorphicTokens.TextMain,
+                    modifier = Modifier.size(18.dp)
+                )
             }
 
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .neumorphicRaised(shape = RoundedCornerShape(999.dp), elevation = NeumorphicTokens.ElevationRaisedSubtle)
+                    .background(NeumorphicTokens.Surface, RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(enabled = !isToday) { onJumpToToday() }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                if (dateTag != null) {
+                    Text(
+                        text = dateTag,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.sp,
+                        color = Color.White,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .background(brandAccent, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                Text(
+                    text = state.selectedDate.format(DateTimeFormatter.ofPattern("EEE, MMM dd, yyyy")),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = if (isLandscape) 13.sp else 14.sp,
+                    color = NeumorphicTokens.TextMain
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(if (isLandscape) 34.dp else 40.dp)
+                    .neumorphicRaised(shape = CircleShape, elevation = NeumorphicTokens.ElevationRaisedSubtle)
+                    .background(NeumorphicTokens.Surface, CircleShape)
+                    .clip(CircleShape)
+                    .clickable { onNextDay() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = "Next Day",
+                    tint = NeumorphicTokens.TextMain,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
 
+        // Segmented Toggle (Timeline | Cards) + Live Status Pill
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (isLandscape) 12.dp else 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .neumorphicInset(
+                        shape = RoundedCornerShape(999.dp),
+                        surfaceColor = NeumorphicTokens.SurfaceContrast.copy(alpha = 0.65f)
+                    )
+                    .padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("timeline" to "Timeline", "cards" to "Cards").forEach { (id, label) ->
+                    val selected = viewMode == id
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .then(
+                                if (selected) Modifier
+                                    .background(NeumorphicTokens.Surface, RoundedCornerShape(999.dp))
+                                    .border(0.5.dp, NeumorphicTokens.Border, RoundedCornerShape(999.dp))
+                                else Modifier
+                            )
+                            .clickable { setViewMode(id) }
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            color = if (selected) brandAccent else NeumorphicTokens.TextMuted
+                        )
+                    }
+                }
+            }
 
+            // Status Pill: "X on duty now" (Today) or "X scheduled" (non-today)
+            val pillBg = if (isToday) {
+                if (isDark) Color(0xFF064E3B).copy(alpha = 0.65f) else Color(0xFFDCFCE7)
+            } else {
+                NeumorphicTokens.SurfaceContrast.copy(alpha = 0.7f)
+            }
+            val pillFg = if (isToday) {
+                if (isDark) Color(0xFF6EE7B7) else Color(0xFF166534)
+            } else {
+                NeumorphicTokens.TextMuted
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = pillBg
+            ) {
+                Text(
+                    text = if (isToday) "$onDutyNowCount on duty now" else "$scheduledCount scheduled",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = pillFg,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -3822,304 +3955,695 @@ fun TeamShiftsView(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-
-            val groupedRows = if (isLandscape) sortedShiftGroups.chunked(2) else sortedShiftGroups.map { listOf(it) }
-            items(
-                items = groupedRows,
-                key = { rowGroups -> rowGroups.joinToString("_") { it.key.code } }
-            ) { rowGroups ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    rowGroups.forEach { (shift, engineersInShift) ->
-                        Box(modifier = Modifier.weight(1f)) {
-                val shiftTiming = when {
-                    shift is ShiftCode.SW || shift.code.startsWith("SW") -> "Rest Day"
-                    shift is ShiftCode.OFF -> "Rest Day"
-                    else -> ALL_STANDARD_SHIFTS.find { it.first.code == shift.code }?.second ?: "Rest Day"
+            if (viewMode == "timeline") {
+                item(key = "timeline_card") {
+                    NeumorphicCard(
+                        shape = RoundedCornerShape(22.dp),
+                        style = NeumorphicElevationStyle.Raised,
+                        surfaceColor = NeumorphicTokens.Surface,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (workingShiftGroups.isEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.CalendarToday,
+                                    contentDescription = null,
+                                    tint = NeumorphicTokens.TextMuted,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Text(
+                                    text = "Not Scheduled",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = NeumorphicTokens.TextMain
+                                )
+                                Text(
+                                    text = "No shifts assigned for ${state.selectedDate.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))}",
+                                    fontSize = 12.sp,
+                                    color = NeumorphicTokens.TextMuted
+                                )
+                            }
+                        } else {
+                            TeamShiftsTimelineBody(
+                                workingShiftGroups = workingShiftGroups,
+                                showCurrentTime = isToday,
+                                nowMinutes = nowMinutes,
+                                brandAccent = brandAccent,
+                                loggedInEngineerId = state.loggedInEngineer?.id,
+                                onMemberClick = { eng, shift ->
+                                    selectedMemberDetail = eng to shift
+                                }
+                            )
+                        }
+                    }
                 }
 
-                
-
-                NeumorphicCard(
-
-                    shape = RoundedCornerShape(18.dp),
-
-                    style = NeumorphicElevationStyle.Raised,
-
-                    surfaceColor = NeumorphicTokens.Surface,
-
-                    modifier = Modifier.fillMaxWidth()
-
-                ) {
-
-                    Column {
-
-                        Row(
-
-                            modifier = Modifier.fillMaxWidth(),
-
-                            verticalAlignment = Alignment.CenterVertically,
-
-                            horizontalArrangement = Arrangement.SpaceBetween
-
+                // Off today chips
+                if (offEntries.isNotEmpty()) {
+                    item(key = "off_today_chips") {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-
-                                Box(
-
-                                    modifier = Modifier
-
-                                        .size(36.dp)
-
-                                        .neumorphicInset(
-
-                                            shape = RoundedCornerShape(10.dp),
-
-                                            surfaceColor = Color(parseColor(shift.bgColorHex))
-
-                                        ),
-
-                                    contentAlignment = Alignment.Center
-
-                                ) {
-
-                                    Text(
-
-                                        text = shift.code,
-
-                                        fontWeight = FontWeight.ExtraBold,
-
-                                        fontSize = 12.sp,
-
-                                        color = Color(parseColor(shift.textColorHex))
-
-                                    )
-
-                                }
-
-                                Spacer(modifier = Modifier.width(10.dp))
-
-                                Column {
-
-                                    Text(
-
-                                        text = shift.name,
-
-                                        fontWeight = FontWeight.ExtraBold,
-
-                                        fontSize = 14.sp,
-
-                                        color = NeumorphicTokens.TextMain
-
-                                    )
-
-                                    Text(
-
-                                        text = shiftTiming,
-
-                                        fontSize = 11.sp,
-
-                                        color = NeumorphicTokens.TextMuted
-
-                                    )
-
-                                }
-
-                            }
-
-
-
-                            Surface(
-
-                                shape = RoundedCornerShape(12.dp),
-
-                                color = NeumorphicTokens.AccentSalmon.copy(alpha = 0.15f)
-
-                            ) {
-
-                                Text(
-
-                                    text = "${engineersInShift.size} Eng",
-
-                                    fontSize = 11.sp,
-
-                                    fontWeight = FontWeight.Bold,
-
-                                    color = NeumorphicTokens.AccentSalmon,
-
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-
-                                )
-
-                            }
-
-                        }
-
-
-
-                        HorizontalDivider(
-
-                            modifier = Modifier.padding(vertical = 8.dp),
-
-                            color = NeumorphicTokens.SurfaceContrast
-
-                        )
-
-
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-
-                            engineersInShift.forEach { engineer ->
-                                val isUser = state.loggedInEngineer?.id == engineer.id
-                                val rawPhone = engineer.phone.trim()
-                                val hasPhone = rawPhone.isNotBlank()
-                                val cleanDialPhone = remember(rawPhone) {
-                                    rawPhone.replace(Regex("[^0-9+]"), "")
-                                }
-                                val whatsappPhone = remember(rawPhone) {
-                                    val digitsOnly = rawPhone.replace(Regex("[^0-9]"), "")
-                                    if (digitsOnly.length == 10) "91$digitsOnly" else digitsOnly
-                                }
-                                val properName = remember(engineer.name, engineer.fullName) {
-                                    engineer.fullName.ifBlank { engineer.name }.toProperCase()
-                                }
-
+                            Text(
+                                text = if (isToday) "Off today" else "Off",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = NeumorphicTokens.TextMuted,
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .padding(end = 2.dp)
+                            )
+                            offEntries.forEach { (engineer, shift) ->
+                                val properName = engineer.fullName.ifBlank { engineer.name }.toProperCase()
+                                val reason = getOffChipLabel(shift)
+                                val chipBg = if (isDark) Color(0xFF422006).copy(alpha = 0.7f) else Color(0xFFFEF3C7)
+                                val chipFg = if (isDark) Color(0xFFFDE68A) else Color(0xFF78350F)
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isUser) NeumorphicTokens.AccentSalmon.copy(alpha = 0.12f) else NeumorphicTokens.SurfaceContrast.copy(alpha = 0.5f),
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = chipBg,
+                                    border = BorderStroke(0.5.dp, chipFg.copy(alpha = 0.2f)),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { selectedMemberDetail = engineer to shift }
+                                ) {
+                                    Text(
+                                        text = "$properName · $reason",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = chipFg,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // CARDS VIEW
+                val groupedRows = if (isLandscape) sortedShiftGroups.chunked(2) else sortedShiftGroups.map { listOf(it) }
+                items(
+                    items = groupedRows,
+                    key = { rowGroups -> rowGroups.joinToString("_") { it.key.code } }
+                ) { rowGroups ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        rowGroups.forEach { (shift, engineersInShift) ->
+                            Box(modifier = Modifier.weight(1f)) {
+                                val shiftTiming = getShiftTiming12Hour(shift)
+
+                                NeumorphicCard(
+                                    shape = RoundedCornerShape(18.dp),
+                                    style = NeumorphicElevationStyle.Raised,
+                                    surfaceColor = NeumorphicTokens.Surface,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        UserAvatar(
-                                            profilePicture = engineer.profilePicture,
-                                            name = engineer.name,
-                                            size = 28.dp
-                                        )
-
-                                        Spacer(modifier = Modifier.width(8.dp))
-
+                                    Column {
                                         Row(
-                                            modifier = Modifier.weight(1f),
-                                            verticalAlignment = Alignment.CenterVertically
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Text(
-                                                text = properName,
-                                                fontWeight = if (isUser) FontWeight.ExtraBold else FontWeight.Medium,
-                                                fontSize = 13.5.sp,
-                                                color = if (isUser) NeumorphicTokens.AccentSalmon else NeumorphicTokens.TextMain,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .neumorphicInset(
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            surfaceColor = Color(parseColor(shift.bgColorHex))
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = shift.code,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 12.sp,
+                                                        color = Color(parseColor(shift.textColorHex))
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column {
+                                                    Text(
+                                                        text = shift.name,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 14.sp,
+                                                        color = NeumorphicTokens.TextMain
+                                                    )
+                                                    Text(
+                                                        text = shiftTiming,
+                                                        fontSize = 11.sp,
+                                                        color = NeumorphicTokens.TextMuted
+                                                    )
+                                                }
+                                            }
 
-                                            if (isUser) {
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Icon(
-                                                    Icons.Default.Star, 
-                                                    contentDescription = "You", 
-                                                    tint = Color(0xFFF59E0B), 
-                                                    modifier = Modifier.size(12.dp)
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = brandAccent.copy(alpha = 0.15f)
+                                            ) {
+                                                Text(
+                                                    text = "${engineersInShift.size} Eng",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = brandAccent,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                                 )
                                             }
                                         }
 
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                            color = NeumorphicTokens.SurfaceContrast
+                                        )
 
-                                        // Action Buttons: Call & WhatsApp
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            // Call Button
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (hasPhone) Color(0xFF059669).copy(alpha = 0.12f)
-                                                        else NeumorphicTokens.TextMuted.copy(alpha = 0.08f)
-                                                    )
-                                                    .clickable {
-                                                        if (!hasPhone || cleanDialPhone.isBlank()) {
-                                                            Toast.makeText(context, "No phone number available for $properName", Toast.LENGTH_SHORT).show()
-                                                        } else {
-                                                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanDialPhone"))
-                                                            try {
-                                                                context.startActivity(intent)
-                                                            } catch (_: Exception) {
-                                                                Toast.makeText(context, "Could not launch phone dialer", Toast.LENGTH_SHORT).show()
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            engineersInShift.forEach { engineer ->
+                                                val isUser = state.loggedInEngineer?.id == engineer.id
+                                                val rawPhone = engineer.phone.trim()
+                                                val hasPhone = rawPhone.isNotBlank()
+                                                val cleanDialPhone = remember(rawPhone) {
+                                                    rawPhone.replace(Regex("[^0-9+]"), "")
+                                                }
+                                                val whatsappPhone = remember(rawPhone) {
+                                                    val digitsOnly = rawPhone.replace(Regex("[^0-9]"), "")
+                                                    if (digitsOnly.length == 10) "91$digitsOnly" else digitsOnly
+                                                }
+                                                val properName = remember(engineer.name, engineer.fullName) {
+                                                    engineer.fullName.ifBlank { engineer.name }.toProperCase()
+                                                }
+
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = if (isUser) brandAccent.copy(alpha = 0.12f) else NeumorphicTokens.SurfaceContrast.copy(alpha = 0.5f),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { selectedMemberDetail = engineer to shift }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        UserAvatar(
+                                                            profilePicture = engineer.profilePicture,
+                                                            name = engineer.name,
+                                                            size = 28.dp
+                                                        )
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Row(
+                                                            modifier = Modifier.weight(1f),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Text(
+                                                                text = properName,
+                                                                fontWeight = if (isUser) FontWeight.ExtraBold else FontWeight.Medium,
+                                                                fontSize = 13.5.sp,
+                                                                color = if (isUser) brandAccent else NeumorphicTokens.TextMain,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            if (isUser) {
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                Icon(
+                                                                    Icons.Default.Star,
+                                                                    contentDescription = "You",
+                                                                    tint = Color(0xFFF59E0B),
+                                                                    modifier = Modifier.size(12.dp)
+                                                                )
                                                             }
                                                         }
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Call,
-                                                    contentDescription = "Call",
-                                                    tint = if (hasPhone) Color(0xFF059669) else NeumorphicTokens.TextMuted.copy(alpha = 0.4f),
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-
-                                            // WhatsApp Button
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (hasPhone) Color(0xFF25D366).copy(alpha = 0.15f)
-                                                        else NeumorphicTokens.TextMuted.copy(alpha = 0.08f)
-                                                    )
-                                                    .clickable {
-                                                        if (!hasPhone || whatsappPhone.isBlank()) {
-                                                            Toast.makeText(context, "No phone number available for WhatsApp", Toast.LENGTH_SHORT).show()
-                                                        } else {
-                                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$whatsappPhone"))
-                                                            try {
-                                                                context.startActivity(intent)
-                                                            } catch (e: Exception) {
-                                                                Toast.makeText(context, "Could not open WhatsApp: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        Row(
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(34.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(
+                                                                        if (hasPhone) Color(0xFF059669).copy(alpha = 0.12f)
+                                                                        else NeumorphicTokens.TextMuted.copy(alpha = 0.08f)
+                                                                    )
+                                                                    .clickable {
+                                                                        if (!hasPhone || cleanDialPhone.isBlank()) {
+                                                                            Toast.makeText(context, "No phone number available for $properName", Toast.LENGTH_SHORT).show()
+                                                                        } else {
+                                                                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanDialPhone"))
+                                                                            try {
+                                                                                context.startActivity(intent)
+                                                                            } catch (_: Exception) {
+                                                                                Toast.makeText(context, "Could not launch phone dialer", Toast.LENGTH_SHORT).show()
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Call,
+                                                                    contentDescription = "Call",
+                                                                    tint = if (hasPhone) Color(0xFF059669) else NeumorphicTokens.TextMuted.copy(alpha = 0.4f),
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(34.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(
+                                                                        if (hasPhone) Color(0xFF25D366).copy(alpha = 0.15f)
+                                                                        else NeumorphicTokens.TextMuted.copy(alpha = 0.08f)
+                                                                    )
+                                                                    .clickable {
+                                                                        if (!hasPhone || whatsappPhone.isBlank()) {
+                                                                            Toast.makeText(context, "No phone number available for WhatsApp", Toast.LENGTH_SHORT).show()
+                                                                        } else {
+                                                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$whatsappPhone"))
+                                                                            try {
+                                                                                context.startActivity(intent)
+                                                                            } catch (e: Exception) {
+                                                                                Toast.makeText(context, "Could not open WhatsApp: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                Icon(
+                                                                    painter = painterResource(R.drawable.ic_whatsapp),
+                                                                    contentDescription = "WhatsApp",
+                                                                    tint = if (hasPhone) Color(0xFF25D366) else NeumorphicTokens.TextMuted.copy(alpha = 0.4f),
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
                                                             }
                                                         }
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    painter = painterResource(R.drawable.ic_whatsapp),
-                                                    contentDescription = "WhatsApp",
-                                                    tint = if (hasPhone) Color(0xFF25D366) else NeumorphicTokens.TextMuted.copy(alpha = 0.4f),
-                                                    modifier = Modifier.size(16.dp)
-                                                )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-
                         }
-
-                    }
-
-                }
+                        if (isLandscape && rowGroups.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
-                    if (isLandscape && rowGroups.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
                 }
-
             }
-
         }
-
     }
 
+    selectedMemberDetail?.let { (engineer, shift) ->
+        TeamMemberDetailSheet(
+            engineer = engineer,
+            shift = shift,
+            brandAccent = brandAccent,
+            onDismiss = { selectedMemberDetail = null }
+        )
+    }
+}
+
+@Composable
+private fun TeamShiftsTimelineBody(
+    workingShiftGroups: List<Map.Entry<ShiftCode, MutableList<Engineer>>>,
+    showCurrentTime: Boolean,
+    nowMinutes: Int,
+    brandAccent: Color,
+    loggedInEngineerId: String?,
+    onMemberClick: (Engineer, ShiftCode) -> Unit
+) {
+    val axisLabels = listOf(
+        "Night" to listOf("12A", "3A"),
+        "Morning" to listOf("6A", "9A"),
+        "Afternoon" to listOf("12P", "3P"),
+        "Evening" to listOf("6P", "9P")
+    )
+    val gridColor = NeumorphicTokens.TextMuted.copy(alpha = 0.16f)
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val trackWidth = maxWidth
+        val nowFraction = (nowMinutes.coerceIn(0, 1440)) / 1440f
+        val nowBadgeText = formatMinutes12Hour(nowMinutes)
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = if (showCurrentTime) 22.dp else 4.dp, bottom = 6.dp)
+        ) {
+            // 24h Day-Phase Axis Header (12-hour format)
+            Row(modifier = Modifier.fillMaxWidth()) {
+                axisLabels.forEach { (phase, ticks) ->
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = phase,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NeumorphicTokens.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip
+                        )
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            ticks.forEach { tick ->
+                                Text(
+                                    text = tick,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = NeumorphicTokens.TextMuted.copy(alpha = 0.85f),
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Shift Groups & Proportional Bars
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Background vertical 3-hour grid lines
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val step = size.width / 8f
+                    for (i in 0..7) {
+                        val x = step * i
+                        drawLine(
+                            color = gridColor,
+                            start = Offset(x, 0f),
+                            end = Offset(x, size.height),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    workingShiftGroups.forEach { (shift, members) ->
+                        val spec = TIMELINE_SHIFT_SPECS[shift.code] ?: return@forEach
+                        val barBg = Color(parseColor(spec.defaultBgHex))
+                        val barFg = Color(parseColor(spec.defaultFgHex))
+                        val startFrac = spec.startMinutes / 1440f
+                        val widthFrac = ((spec.endMinutes - spec.startMinutes) / 1440f).coerceAtLeast(0.11f)
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            // Shift Header Row
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = barBg
+                                ) {
+                                    Text(
+                                        text = shift.code,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = barFg,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = shift.name,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = NeumorphicTokens.TextMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = spec.timing12h,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = NeumorphicTokens.TextMuted,
+                                    maxLines = 1
+                                )
+                            }
+
+                            // Proportional Member Bars (NS shows only today's 9:00 PM – 12:00 AM segment)
+                            members.forEach { engineer ->
+                                val isUser = loggedInEngineerId == engineer.id
+                                val properName = engineer.fullName.ifBlank { engineer.name }.toProperCase()
+                                val barOffset = trackWidth * startFrac
+                                val barWidth = (trackWidth * widthFrac).coerceAtLeast(48.dp)
+
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = barBg,
+                                        shadowElevation = if (isUser) 3.dp else 1.dp,
+                                        border = if (isUser) BorderStroke(1.5.dp, brandAccent) else null,
+                                        modifier = Modifier
+                                            .offset(x = barOffset)
+                                            .width(barWidth)
+                                            .height(30.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable { onMemberClick(engineer, shift) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = if (shift.code == "NS") 6.dp else 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (shift.code == "NS") properName.split(" ").firstOrNull() ?: properName else properName,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = barFg,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Brand-accent vertical current-time line + 12-hour badge (Today only)
+        if (showCurrentTime) {
+            val lineX = trackWidth * nowFraction
+            val badgeOffset = (lineX - 30.dp).coerceIn(0.dp, (trackWidth - 62.dp).coerceAtLeast(0.dp))
+
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = lineX - 1.dp, y = 20.dp)
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(brandAccent.copy(alpha = 0.85f))
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = brandAccent,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.offset(x = badgeOffset, y = 0.dp)
+                ) {
+                    Text(
+                        text = nowBadgeText,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TeamMemberDetailSheet(
+    engineer: Engineer,
+    shift: ShiftCode,
+    brandAccent: Color,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val properName = engineer.fullName.ifBlank { engineer.name }.toProperCase()
+    val rawPhone = engineer.phone.trim()
+    val hasPhone = rawPhone.isNotBlank()
+    val cleanDialPhone = remember(rawPhone) { rawPhone.replace(Regex("[^0-9+]"), "") }
+    val whatsappPhone = remember(rawPhone) {
+        val digitsOnly = rawPhone.replace(Regex("[^0-9]"), "")
+        if (digitsOnly.length == 10) "91$digitsOnly" else digitsOnly
+    }
+    val shiftTiming = getShiftTiming12Hour(shift)
+    val badgeBg = Color(parseColor(shift.bgColorHex))
+    val badgeFg = Color(parseColor(shift.textColorHex))
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = NeumorphicTokens.Surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                UserAvatar(
+                    profilePicture = engineer.profilePicture,
+                    name = engineer.name,
+                    size = 52.dp
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = properName,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = NeumorphicTokens.TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = badgeBg) {
+                            Text(
+                                text = shift.code,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = badgeFg,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = "${shift.name} · $shiftTiming",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = NeumorphicTokens.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (hasPhone) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NeumorphicTokens.SurfaceContrast.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Phone,
+                            contentDescription = null,
+                            tint = brandAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = rawPhone,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = NeumorphicTokens.TextMain
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "No phone number on file",
+                    fontSize = 12.5.sp,
+                    color = NeumorphicTokens.TextMuted
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        if (!hasPhone || cleanDialPhone.isBlank()) {
+                            Toast.makeText(context, "No phone number available for $properName", Toast.LENGTH_SHORT).show()
+                        } else {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanDialPhone")))
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Could not launch phone dialer", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    enabled = hasPhone,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF059669),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(46.dp)
+                ) {
+                    Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Call", fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = {
+                        if (!hasPhone || whatsappPhone.isBlank()) {
+                            Toast.makeText(context, "No phone number available for WhatsApp", Toast.LENGTH_SHORT).show()
+                        } else {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$whatsappPhone")))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Could not open WhatsApp: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    enabled = hasPhone,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF25D366),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).height(46.dp)
+                ) {
+                    Icon(painter = painterResource(R.drawable.ic_whatsapp), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("WhatsApp", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
 
