@@ -37,7 +37,7 @@ class ShiftCheckInWidgetProvider : AppWidgetProvider() {
         const val ACTION_CHECK_IN = "com.rosterx.ACTION_WHATSAPP_SHIFT_CHECKIN"
         const val ACTION_REFRESH = "com.rosterx.ACTION_REFRESH_CHECKIN_WIDGET"
 
-        private const val WIDGET_PREFS = "rosterx_widget_prefs"
+        private const val WIDGET_PREFS = "rosterx_widget_cache"
         private const val KEY_ENGINEER_NAME = "key_engineer_name"
         private const val SESSION_PREFS = "rosterx_user_session"
 
@@ -61,10 +61,16 @@ class ShiftCheckInWidgetProvider : AppWidgetProvider() {
                 return fromWidget
             }
             val sPrefs = context.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE)
-            val fromSession = sPrefs.getString("full_name", null)?.trim()
-                ?.takeIf { it.isNotBlank() }
-                ?: sPrefs.getString("name", null)?.trim()
-            if (!fromSession.isNullOrBlank()) return fromSession
+            val userJson = sPrefs.getString("saved_user", null)
+            if (!userJson.isNullOrBlank()) {
+                try {
+                    val obj = org.json.JSONObject(userJson)
+                    val full = obj.optString("full_name", "").trim()
+                    val short = obj.optString("name", "").trim()
+                    val resolved = full.ifBlank { short }
+                    if (resolved.isNotBlank()) return resolved
+                } catch (_: Exception) {}
+            }
             return "Team Member"
         }
 

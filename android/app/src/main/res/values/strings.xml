@@ -4,7 +4,7 @@
     <string name="widget_name">RosterX Duty &amp; Shifts</string>
     <string name="widget_description">Live view of Today &amp; Tomorrow shifts, duty countdown timer, and upcoming rest day.</string>
     <string name="server_widget_name">RosterX Server Status</string>
-    <string name="server_widget_description">Live 3×1 graphic status card showing server uptime, latency, version, and database health.</string>
+    <string name="server_widget_description">Live 3×1 graphic status card showing server status, latency, uptime, and version.</string>
     <string name="checkin_widget_name">RosterX Shift Check-in</string>
     <string name="checkin_widget_description">Auto-detects the current shift window and opens WhatsApp with a pre-filled bold check-in message.</string>
     <string name="shortcut_roster_short">Today\'s Roster</string>
