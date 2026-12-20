@@ -1,35 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/server_widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_server_widget_card">
+    android:background="@drawable/bg_server_widget_card"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="13dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="6dp">
 
-    <!-- Enlarged faded RosterX logo watermark on right side -->
-    <ImageView
-        android:id="@+id/server_widget_watermark"
-        android:layout_width="116dp"
-        android:layout_height="116dp"
-        android:layout_gravity="end|center_vertical"
-        android:layout_marginEnd="-18dp"
-        android:alpha="0.22"
-        android:contentDescription="@null"
-        android:scaleType="fitCenter"
-        android:src="@drawable/ic_rosterx_widget_logo" />
-
-    <!-- Foreground Telemetry Stack -->
+    <!-- Left Column: Crisp Telemetry Stack (100% legible, zero overlap with logo) -->
     <LinearLayout
         android:id="@+id/server_widget_content"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center_vertical"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingTop="12dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="12dp">
+        android:paddingEnd="6dp">
 
-        <!-- Top Row: Outlined Status Pill + App Name -->
+        <!-- Row 1: Outlined Status Pill + App Name -->
         <LinearLayout
             android:id="@+id/server_widget_header"
             android:layout_width="wrap_content"
@@ -42,34 +33,36 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_server_status_checking"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:paddingStart="10dp"
-                android:paddingTop="3dp"
-                android:paddingEnd="10dp"
-                android:paddingBottom="3dp"
+                android:paddingStart="7dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="7dp"
+                android:paddingBottom="2dp"
                 android:text="• CHECKING"
                 android:textColor="#FF174EAC"
-                android:textSize="9.5sp"
+                android:textSize="8sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/server_widget_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="RosterX"
                 android:textColor="#FF334155"
-                android:textSize="11.5sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Primary Graphic Metric Row: Latency + Version -->
+        <!-- Row 2: Balanced Ping + Version -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="bottom"
+            android:layout_marginTop="3dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
@@ -77,37 +70,62 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="-- ms"
                 android:textColor="#FF0F172A"
-                android:textSize="22sp"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/server_widget_version"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_marginBottom="3dp"
+                android:layout_marginStart="6dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="v--"
                 android:textColor="#FF475569"
-                android:textSize="12sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Footer: Database + Last Checked (12-hour IST) -->
+        <!-- Row 3: API Host Link + Database Name -->
+        <TextView
+            android:id="@+id/server_widget_host_db"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="api.rosterx.online · db: rosterx"
+            android:textColor="#FF475569"
+            android:textSize="8.5sp"
+            android:textStyle="bold" />
+
+        <!-- Row 4: Last Updated Timestamp (12-hour IST) -->
         <TextView
             android:id="@+id/server_widget_footer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
+            android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="rosterx · Tap to refresh"
+            android:text="Last checked: Tap to refresh"
             android:textColor="#FF64748B"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:textSize="8sp" />
     </LinearLayout>
-</FrameLayout>
+
+    <!-- Right Column: Crisp RosterX Brand Mark (zero overlap, zero pale bleed) -->
+    <ImageView
+        android:id="@+id/server_widget_watermark"
+        android:layout_width="58dp"
+        android:layout_height="58dp"
+        android:alpha="0.92"
+        android:contentDescription="@string/app_name"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_rosterx_widget_logo" />
+</LinearLayout>

@@ -104,8 +104,14 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
             )
             views.setTextViewText(R.id.server_widget_version, if (version.startsWith("v") || version == "--") version else "v$version")
 
+            val host = readBaseUrl(context)
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .substringBefore("/")
+            views.setTextViewText(R.id.server_widget_host_db, "$host · db: $database")
+
             val timeLabel = formatCheckedTimeIst(checkedAt)
-            val footerText = if (isChecking) "Pinging server..." else "$timeLabel · $database"
+            val footerText = if (isChecking) "Pinging server..." else "Last checked: $timeLabel"
             views.setTextViewText(R.id.server_widget_footer, footerText)
 
             // Tap status pill / metric area / footer to refresh immediately
