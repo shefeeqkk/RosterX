@@ -77,19 +77,19 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
 
             val views = RemoteViews(context.packageName, R.layout.widget_server_status)
 
-            // Card artwork & status pill
+            // Card artwork & status pill (never freeze UI on CHECKING if we have a cached status!)
             when {
-                isChecking -> {
-                    views.setImageViewResource(R.id.server_widget_bg_art, R.drawable.bg_server_widget_art)
-                    views.setTextViewText(R.id.server_widget_status_pill, "• CHECKING")
-                    views.setTextColor(R.id.server_widget_status_pill, Color.parseColor("#174EAC"))
-                    views.setInt(R.id.server_widget_status_pill, "setBackgroundResource", R.drawable.bg_server_status_checking)
-                }
                 isOnline -> {
                     views.setImageViewResource(R.id.server_widget_bg_art, R.drawable.bg_server_widget_art)
                     views.setTextViewText(R.id.server_widget_status_pill, "• ONLINE")
                     views.setTextColor(R.id.server_widget_status_pill, Color.parseColor("#059669"))
                     views.setInt(R.id.server_widget_status_pill, "setBackgroundResource", R.drawable.bg_server_status_online)
+                }
+                isChecking && checkedAt == 0L -> {
+                    views.setImageViewResource(R.id.server_widget_bg_art, R.drawable.bg_server_widget_art)
+                    views.setTextViewText(R.id.server_widget_status_pill, "• CHECKING")
+                    views.setTextColor(R.id.server_widget_status_pill, Color.parseColor("#174EAC"))
+                    views.setInt(R.id.server_widget_status_pill, "setBackgroundResource", R.drawable.bg_server_status_checking)
                 }
                 else -> {
                     views.setImageViewResource(R.id.server_widget_bg_art, R.drawable.bg_server_widget_art)
@@ -99,7 +99,7 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            views.setTextViewText(R.id.server_widget_uptime, if (isOnline && uptimeText.isNotBlank()) uptimeText else "--")
+            views.setTextViewText(R.id.server_widget_uptime, if (isOnline && uptimeText.isNotBlank()) "· $uptimeText" else "")
             views.setTextViewText(R.id.server_widget_latency, latencyText)
             views.setTextColor(
                 R.id.server_widget_latency,
@@ -114,10 +114,10 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.server_widget_host_db, host)
 
             val timeLabel = formatCheckedTimeIst(checkedAt)
-            val footerText = if (isChecking) "Pinging..." else timeLabel
+            val footerText = if (isChecking) "· Checking..." else "· $timeLabel"
             views.setTextViewText(R.id.server_widget_footer, footerText)
 
-            // Tap telemetry column / status pill to refresh immediately
+            // Tap anywhere on the widget to trigger an instant manual refresh
             val refreshIntent = Intent(context, ServerStatusWidgetProvider::class.java).apply {
                 action = ACTION_REFRESH
                 data = Uri.parse("rosterx://server_status_refresh/$appWidgetId")
@@ -130,19 +130,8 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.server_widget_status_pill, refreshPi)
             views.setOnClickPendingIntent(R.id.server_widget_content, refreshPi)
+            views.setOnClickPendingIntent(R.id.server_widget_logo_left, refreshPi)
             views.setOnClickPendingIntent(R.id.server_widget_root, refreshPi)
-
-            // Tap left-edge RosterX logo to open app
-            val openAppIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val openAppPi = PendingIntent.getActivity(
-                context,
-                appWidgetId + 5000,
-                openAppIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setOnClickPendingIntent(R.id.server_widget_logo_left, openAppPi)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
@@ -168,8 +157,8 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
                     val url = URL("$baseUrl/api/server-info")
                     conn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
-                        connectTimeout = 4500
-                        readTimeout = 4500
+                        connectTimeout = 4000
+                        readTimeout = 4000
                         setRequestProperty("Accept", "application/json")
                         useCaches = false
                     }
