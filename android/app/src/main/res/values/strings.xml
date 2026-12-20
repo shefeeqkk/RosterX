@@ -3,6 +3,8 @@
     <string name="app_name">RosterX</string>
     <string name="widget_name">RosterX Duty &amp; Shifts</string>
     <string name="widget_description">Live view of Today &amp; Tomorrow shifts, duty countdown timer, and upcoming rest day.</string>
+    <string name="server_widget_name">RosterX Server Status</string>
+    <string name="server_widget_description">Live 3×1 graphic status card showing server uptime, latency, version, and database health.</string>
     <string name="shortcut_roster_short">Today\'s Roster</string>
     <string name="shortcut_roster_long">Open Today\'s Shift Roster</string>
     <string name="shortcut_notifications_short">Notifications</string>

@@ -93,6 +93,21 @@
                 android:resource="@xml/rosterx_widget_info" />
         </receiver>
 
+        <!-- RosterX Native 3x1 Server Status Home Screen Widget -->
+        <receiver
+            android:name=".widget.ServerStatusWidgetProvider"
+            android:exported="true"
+            android:label="@string/server_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.rosterx.ACTION_REFRESH_SERVER_STATUS_WIDGET" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/rosterx_server_status_widget_info" />
+        </receiver>
+
         <!-- Manager Scrollable Widget RemoteViews Service -->
         <service
             android:name=".widget.RosterXWidgetService"
