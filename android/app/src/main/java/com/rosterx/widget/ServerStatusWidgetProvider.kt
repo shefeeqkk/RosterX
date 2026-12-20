@@ -99,7 +99,7 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            views.setTextViewText(R.id.server_widget_uptime, if (isOnline && uptimeText.isNotBlank()) "Up: $uptimeText" else "")
+            views.setTextViewText(R.id.server_widget_uptime, if (isOnline && uptimeText.isNotBlank()) uptimeText else "--")
             views.setTextViewText(R.id.server_widget_latency, latencyText)
             views.setTextColor(
                 R.id.server_widget_latency,
@@ -114,7 +114,7 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.server_widget_host_db, host)
 
             val timeLabel = formatCheckedTimeIst(checkedAt)
-            val footerText = if (isChecking) "Pinging server..." else "Last checked: $timeLabel"
+            val footerText = if (isChecking) "Pinging..." else timeLabel
             views.setTextViewText(R.id.server_widget_footer, footerText)
 
             // Tap telemetry column / status pill to refresh immediately
@@ -188,9 +188,9 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
                             val h = (rawUptimeSec % 86400L) / 3600L
                             val m = (rawUptimeSec % 3600L) / 60L
                             when {
-                                d > 0L -> "${d}d ${h}h"
-                                h > 0L -> "${h}h ${m}m"
-                                else -> "${m}m"
+                                d > 0L -> "${d}d ${h} hr"
+                                h > 0L -> "${h} hr ${m} min"
+                                else -> "${m} min"
                             }
                         } else {
                             json.optString("uptime_formatted", "")
