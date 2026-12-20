@@ -4,34 +4,34 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Exact 3:1 (900x300) Artwork: glowing left-cropped RosterX logo, soft mint gradient, faded bottom-right RosterX watermark -->
+    <!-- Full 3:1 Artwork with fitXY so glowing left logo, faded RosterX watermark & rounded corners are NEVER cropped -->
     <ImageView
         android:id="@+id/server_widget_bg_art"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@null"
-        android:scaleType="centerCrop"
+        android:scaleType="fitXY"
         android:src="@drawable/bg_server_widget_art" />
 
     <!-- Left-edge transparent tap target over the RosterX logo (opens app) -->
     <ImageView
         android:id="@+id/server_widget_logo_left"
-        android:layout_width="70dp"
+        android:layout_width="48dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
         android:background="@android:color/transparent"
         android:contentDescription="@string/app_name" />
 
-    <!-- Foreground Telemetry Stack (aligned cleanly beside the logo, tap to refresh) -->
+    <!-- Foreground Telemetry Stack (plenty of horizontal room — zero truncation!) -->
     <LinearLayout
         android:id="@+id/server_widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="vertical"
-        android:paddingStart="76dp"
+        android:paddingStart="52dp"
         android:paddingTop="6dp"
-        android:paddingEnd="14dp"
+        android:paddingEnd="8dp"
         android:paddingBottom="6dp">
 
         <!-- Row 1: Outlined Status Pill + Live Uptime -->
@@ -47,11 +47,11 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_server_status_checking"
                 android:includeFontPadding="false"
-                android:letterSpacing="0.04"
+                android:letterSpacing="0.03"
                 android:maxLines="1"
-                android:paddingStart="8dp"
+                android:paddingStart="7dp"
                 android:paddingTop="2dp"
-                android:paddingEnd="8dp"
+                android:paddingEnd="7dp"
                 android:paddingBottom="2dp"
                 android:text="• CHECKING"
                 android:textColor="#FF174EAC"
@@ -62,13 +62,13 @@
                 android:id="@+id/server_widget_uptime"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="5dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text=""
                 android:textColor="#FF334155"
-                android:textSize="8.5sp"
+                android:textSize="8sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -81,8 +81,8 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="13dp"
-                android:layout_height="13dp"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_widget_ping" />
 
@@ -90,30 +90,29 @@
                 android:id="@+id/server_widget_latency"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:ellipsize="end"
+                android:layout_marginStart="3dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="-- ms"
                 android:textColor="#FF0F172A"
-                android:textSize="14.5sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="5dp"
                 android:background="@drawable/bg_server_version_pill"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="5dp"
+                android:paddingStart="4dp"
                 android:paddingTop="1.5dp"
-                android:paddingEnd="6dp"
+                android:paddingEnd="5dp"
                 android:paddingBottom="1.5dp">
 
                 <ImageView
-                    android:layout_width="10dp"
-                    android:layout_height="10dp"
+                    android:layout_width="9dp"
+                    android:layout_height="9dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_widget_version" />
 
@@ -121,13 +120,12 @@
                     android:id="@+id/server_widget_version"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="3dp"
-                    android:ellipsize="end"
+                    android:layout_marginStart="2.5dp"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="v--"
                     android:textColor="#FF1E293B"
-                    android:textSize="9sp"
+                    android:textSize="8.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -141,8 +139,8 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="10.5dp"
-                android:layout_height="10.5dp"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_widget_link" />
 
@@ -150,7 +148,7 @@
                 android:id="@+id/server_widget_host_db"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3.5dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
@@ -169,8 +167,8 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="10dp"
-                android:layout_height="10dp"
+                android:layout_width="9.5dp"
+                android:layout_height="9.5dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_widget_clock" />
 
@@ -178,7 +176,7 @@
                 android:id="@+id/server_widget_footer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3.5dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"

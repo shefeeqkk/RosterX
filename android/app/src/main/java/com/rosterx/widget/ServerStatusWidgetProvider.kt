@@ -99,7 +99,7 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            views.setTextViewText(R.id.server_widget_uptime, if (isOnline && uptimeText.isNotBlank()) "Up $uptimeText" else "")
+            views.setTextViewText(R.id.server_widget_uptime, if (isOnline && uptimeText.isNotBlank()) "Up: $uptimeText" else "")
             views.setTextViewText(R.id.server_widget_latency, latencyText)
             views.setTextColor(
                 R.id.server_widget_latency,

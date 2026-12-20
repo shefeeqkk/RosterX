@@ -7,7 +7,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@null"
-        android:scaleType="centerCrop"
+        android:scaleType="fitXY"
         android:src="@drawable/bg_server_widget_art" />
 
     <LinearLayout
@@ -15,9 +15,9 @@
         android:layout_height="match_parent"
         android:gravity="center_vertical"
         android:orientation="vertical"
-        android:paddingStart="76dp"
+        android:paddingStart="52dp"
         android:paddingTop="6dp"
-        android:paddingEnd="14dp"
+        android:paddingEnd="8dp"
         android:paddingBottom="6dp">
 
         <LinearLayout
@@ -31,11 +31,11 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_server_status_online"
                 android:includeFontPadding="false"
-                android:letterSpacing="0.04"
+                android:letterSpacing="0.03"
                 android:maxLines="1"
-                android:paddingStart="8dp"
+                android:paddingStart="7dp"
                 android:paddingTop="2dp"
-                android:paddingEnd="8dp"
+                android:paddingEnd="7dp"
                 android:paddingBottom="2dp"
                 android:text="• ONLINE"
                 android:textColor="#FF059669"
@@ -45,12 +45,12 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="5dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="Up 14h 22m"
                 android:textColor="#FF334155"
-                android:textSize="8.5sp"
+                android:textSize="8sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -62,49 +62,49 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="13dp"
-                android:layout_height="13dp"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_widget_ping" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="118 ms"
                 android:textColor="#FF0F172A"
-                android:textSize="14.5sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="5dp"
                 android:background="@drawable/bg_server_version_pill"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="5dp"
+                android:paddingStart="4dp"
                 android:paddingTop="1.5dp"
-                android:paddingEnd="6dp"
+                android:paddingEnd="5dp"
                 android:paddingBottom="1.5dp">
 
                 <ImageView
-                    android:layout_width="10dp"
-                    android:layout_height="10dp"
+                    android:layout_width="9dp"
+                    android:layout_height="9dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_widget_version" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="3dp"
+                    android:layout_marginStart="2.5dp"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:text="v2.8.4"
+                    android:text="v2.8.5"
                     android:textColor="#FF1E293B"
-                    android:textSize="9sp"
+                    android:textSize="8.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -117,15 +117,15 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="10.5dp"
-                android:layout_height="10.5dp"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_widget_link" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3.5dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="api.rosterx.online"
@@ -142,15 +142,15 @@
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="10dp"
-                android:layout_height="10dp"
+                android:layout_width="9.5dp"
+                android:layout_height="9.5dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_widget_clock" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_marginStart="3.5dp"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="Last checked: 11:58 PM"
