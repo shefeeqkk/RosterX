@@ -3951,7 +3951,7 @@ fun TeamShiftsView(
                 start = if (isLandscape) 12.dp else 16.dp,
                 end = if (isLandscape) 12.dp else 16.dp,
                 top = 8.dp,
-                bottom = if (isLandscape) 56.dp else 88.dp
+                bottom = if (isLandscape) 72.dp else 128.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -4286,17 +4286,21 @@ private fun TeamShiftsTimelineBody(
     loggedInEngineerId: String?,
     onMemberClick: (Engineer, ShiftCode) -> Unit
 ) {
+    // Focused 7:00 AM – 12:00 AM window (eliminates empty 12A–7A gap before First Shift)
+    val windowStart = 420 // 7:00 AM
+    val windowEnd = 1440  // 12:00 AM
+    val windowSpan = (windowEnd - windowStart).toFloat() // 1020 min
+
     val axisLabels = listOf(
-        "Night" to listOf("12A", "3A"),
-        "Morning" to listOf("6A", "9A"),
-        "Afternoon" to listOf("12P", "3P"),
-        "Evening" to listOf("6P", "9P")
+        "Morning" to listOf("7A", "10A"),
+        "Afternoon" to listOf("1P", "4P"),
+        "Evening" to listOf("7P", "10P")
     )
     val gridColor = NeumorphicTokens.TextMuted.copy(alpha = 0.16f)
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val trackWidth = maxWidth
-        val nowFraction = (nowMinutes.coerceIn(0, 1440)) / 1440f
+        val nowFraction = ((nowMinutes.coerceIn(windowStart, windowEnd) - windowStart) / windowSpan)
         val nowBadgeText = formatMinutes12Hour(nowMinutes)
 
         Column(
@@ -4304,7 +4308,7 @@ private fun TeamShiftsTimelineBody(
                 .fillMaxWidth()
                 .padding(top = if (showCurrentTime) 22.dp else 4.dp, bottom = 6.dp)
         ) {
-            // 24h Day-Phase Axis Header (12-hour format)
+            // Day-Phase Axis Header (12-hour format, 7:00 AM – 12:00 AM)
             Row(modifier = Modifier.fillMaxWidth()) {
                 axisLabels.forEach { (phase, ticks) ->
                     Column(modifier = Modifier.weight(1f)) {
@@ -4338,8 +4342,8 @@ private fun TeamShiftsTimelineBody(
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Background vertical 3-hour grid lines
                 Canvas(modifier = Modifier.matchParentSize()) {
-                    val step = size.width / 8f
-                    for (i in 0..7) {
+                    val step = size.width / 6f
+                    for (i in 0..5) {
                         val x = step * i
                         drawLine(
                             color = gridColor,
@@ -4358,8 +4362,8 @@ private fun TeamShiftsTimelineBody(
                         val spec = TIMELINE_SHIFT_SPECS[shift.code] ?: return@forEach
                         val barBg = Color(parseColor(spec.defaultBgHex))
                         val barFg = Color(parseColor(spec.defaultFgHex))
-                        val startFrac = spec.startMinutes / 1440f
-                        val widthFrac = ((spec.endMinutes - spec.startMinutes) / 1440f).coerceAtLeast(0.11f)
+                        val startFrac = ((spec.startMinutes.coerceIn(windowStart, windowEnd) - windowStart) / windowSpan)
+                        val widthFrac = (((spec.endMinutes.coerceIn(windowStart, windowEnd) - spec.startMinutes.coerceIn(windowStart, windowEnd)) / windowSpan)).coerceAtLeast(0.14f)
 
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -4370,16 +4374,18 @@ private fun TeamShiftsTimelineBody(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = barBg
+                                Box(
+                                    modifier = Modifier
+                                        .height(22.dp)
+                                        .background(barBg, RoundedCornerShape(999.dp))
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = shift.code,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = barFg,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                                        color = barFg
                                     )
                                 }
                                 Text(
@@ -4399,12 +4405,20 @@ private fun TeamShiftsTimelineBody(
                                 )
                             }
 
-                            // Proportional Member Bars (NS shows only today's 9:00 PM – 12:00 AM segment)
+                            // Proportional Member Bars (NS right-aligned & wide enough to show full name)
                             members.forEach { engineer ->
                                 val isUser = loggedInEngineerId == engineer.id
                                 val properName = engineer.fullName.ifBlank { engineer.name }.toProperCase()
-                                val barOffset = trackWidth * startFrac
-                                val barWidth = (trackWidth * widthFrac).coerceAtLeast(48.dp)
+                                val barWidth = if (shift.code == "NS") {
+                                    (trackWidth * 0.28f).coerceAtLeast(88.dp)
+                                } else {
+                                    (trackWidth * widthFrac).coerceAtLeast(72.dp)
+                                }
+                                val barOffset = if (shift.code == "NS") {
+                                    (trackWidth - barWidth).coerceAtLeast(0.dp)
+                                } else {
+                                    (trackWidth * startFrac).coerceIn(0.dp, (trackWidth - barWidth).coerceAtLeast(0.dp))
+                                }
 
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     Surface(
@@ -4422,11 +4436,12 @@ private fun TeamShiftsTimelineBody(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .padding(horizontal = if (shift.code == "NS") 6.dp else 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                                .padding(horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = if (shift.code == "NS") Arrangement.Center else Arrangement.Start
                                         ) {
                                             Text(
-                                                text = if (shift.code == "NS") properName.split(" ").firstOrNull() ?: properName else properName,
+                                                text = properName,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = barFg,
@@ -4445,15 +4460,18 @@ private fun TeamShiftsTimelineBody(
 
         // Brand-accent vertical current-time line + 12-hour badge (Today only)
         if (showCurrentTime) {
-            val lineX = trackWidth * nowFraction
-            val badgeOffset = (lineX - 30.dp).coerceIn(0.dp, (trackWidth - 62.dp).coerceAtLeast(0.dp))
+            val lineX = (trackWidth * nowFraction).coerceIn(1.dp, (trackWidth - 1.dp).coerceAtLeast(1.dp))
+            val badgeOffset = (lineX - 34.dp).coerceIn(0.dp, (trackWidth - 68.dp).coerceAtLeast(0.dp))
 
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .padding(bottom = 2.dp)
+                    .clip(RoundedCornerShape(12.dp))
             ) {
                 Box(
                     modifier = Modifier
+                        .align(Alignment.TopStart)
                         .offset(x = lineX - 1.dp, y = 20.dp)
                         .width(2.dp)
                         .fillMaxHeight()
@@ -4463,7 +4481,9 @@ private fun TeamShiftsTimelineBody(
                     shape = RoundedCornerShape(999.dp),
                     color = brandAccent,
                     shadowElevation = 2.dp,
-                    modifier = Modifier.offset(x = badgeOffset, y = 0.dp)
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = badgeOffset, y = 0.dp)
                 ) {
                     Text(
                         text = nowBadgeText,
@@ -4471,7 +4491,7 @@ private fun TeamShiftsTimelineBody(
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }

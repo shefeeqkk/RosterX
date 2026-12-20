@@ -1506,8 +1506,12 @@ class RosterXUserPortal {
     const selfUname = String(this.user?.username || '').toLowerCase();
     this.syncAiFabVisibility();
 
-    const nowPct = Math.max(0, Math.min(100, (nowMinutes / 1440) * 100));
-    const badgeLeftPct = Math.max(6, Math.min(94, nowPct));
+    const WINDOW_START = 420; // 7:00 AM (removes empty 12A–7A gap before First Shift)
+    const WINDOW_END = 1440;  // 12:00 AM
+    const WINDOW_SPAN = WINDOW_END - WINDOW_START;
+    const clampedNow = Math.max(WINDOW_START, Math.min(WINDOW_END, nowMinutes));
+    const nowPct = ((clampedNow - WINDOW_START) / WINDOW_SPAN) * 100;
+    const badgeLeftPct = Math.max(10, Math.min(89, nowPct));
     const nowLabel12 = format12h(nowMinutes);
 
     const statusPillHtml = isToday
@@ -1531,53 +1535,50 @@ class RosterXUserPortal {
     ` : `
       <div class="rx-card" style="border-radius:22px;padding:14px 12px 12px;">
         <div style="position:relative;padding-top:${isToday ? '24px' : '4px'};">
-          <!-- 12-hour Day-Phase Axis -->
-          <div style="display:grid;grid-template-columns:repeat(4,1fr);margin-bottom:8px;">
-            <div>
-              <div style="font-size:10px;font-weight:800;color:var(--nm-text-muted);">Night</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>12A</span><span>3A</span></div>
-            </div>
+          <!-- 12-hour Day-Phase Axis (7:00 AM – 12:00 AM) -->
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);margin-bottom:8px;">
             <div>
               <div style="font-size:10px;font-weight:800;color:var(--nm-text-muted);">Morning</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>6A</span><span>9A</span></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>7A</span><span>10A</span></div>
             </div>
             <div>
               <div style="font-size:10px;font-weight:800;color:var(--nm-text-muted);">Afternoon</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>12P</span><span>3P</span></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>1P</span><span>4P</span></div>
             </div>
             <div>
               <div style="font-size:10px;font-weight:800;color:var(--nm-text-muted);">Evening</div>
-              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>6P</span><span>9P</span></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;font-size:9.5px;font-weight:600;color:var(--nm-text-muted);opacity:0.85;"><span>7P</span><span>10P</span></div>
             </div>
           </div>
 
           <!-- Shift Track Canvas -->
           <div style="position:relative;display:flex;flex-direction:column;gap:12px;padding-bottom:4px;">
             <!-- Vertical 3-hour gridlines -->
-            <div style="position:absolute;inset:0;pointer-events:none;display:grid;grid-template-columns:repeat(8,1fr);">
-              ${Array.from({ length: 8 }).map(() => `<div style="border-left:1px solid var(--nm-divider);"></div>`).join('')}
+            <div style="position:absolute;inset:0;pointer-events:none;display:grid;grid-template-columns:repeat(6,1fr);">
+              ${Array.from({ length: 6 }).map(() => `<div style="border-left:1px solid var(--nm-divider);"></div>`).join('')}
             </div>
 
             ${workingGroups.map(({ vis, members }) => {
               const spec = TIMELINE_SPECS[vis.code];
-              const leftPct = (spec.start / 1440) * 100;
-              const widthPct = Math.max(12.5, ((spec.end - spec.start) / 1440) * 100);
+              const clampedStart = Math.max(WINDOW_START, Math.min(WINDOW_END, spec.start));
+              const clampedEnd = Math.max(WINDOW_START, Math.min(WINDOW_END, spec.end));
+              const widthPct = vis.code === 'NS' ? 28 : Math.max(16, ((clampedEnd - clampedStart) / WINDOW_SPAN) * 100);
+              const leftPct = vis.code === 'NS' ? (100 - widthPct) : ((clampedStart - WINDOW_START) / WINDOW_SPAN) * 100;
               return `
                 <div style="position:relative;display:flex;flex-direction:column;gap:5px;z-index:1;">
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <span style="padding:2px 9px;border-radius:999px;background:${spec.bg};color:${spec.fg};font-size:10.5px;font-weight:900;">${escapeHtml(vis.code)}</span>
+                    <span style="padding:2px 10px;border-radius:999px;background:${spec.bg};color:${spec.fg};font-size:10.5px;font-weight:900;">${escapeHtml(vis.code)}</span>
                     <span style="font-size:12.5px;font-weight:800;color:var(--nm-text);">${escapeHtml(vis.name)}</span>
                     <span style="font-size:10.5px;font-weight:600;color:var(--nm-text-muted);">${escapeHtml(spec.timing)}</span>
                   </div>
                   ${members.map((eng) => {
                     const isMe = String(eng.username || '').toLowerCase() === selfUname;
                     const fullName = eng.full_name || eng.name || 'Member';
-                    const barLabel = vis.code === 'NS' ? (fullName.split(/\s+/)[0] || fullName) : fullName;
                     const key = registerDetail(eng, vis);
                     return `
                       <div style="position:relative;height:30px;width:100%;">
-                        <button type="button" data-member-detail="${key}" style="position:absolute;left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;height:30px;border-radius:999px;background:${spec.bg};color:${spec.fg};border:${isMe ? '2px solid var(--nm-accent)' : '0'};box-shadow:0 2px 6px rgba(15,23,42,0.12);padding:0 ${vis.code === 'NS' ? '6px' : '10px'};display:flex;align-items:center;font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-align:left;">
-                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(barLabel)}${isMe && vis.code !== 'NS' ? ' ★' : ''}</span>
+                        <button type="button" data-member-detail="${key}" style="position:absolute;left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%;height:30px;border-radius:999px;background:${spec.bg};color:${spec.fg};border:${isMe ? '2px solid var(--nm-accent)' : '0'};box-shadow:0 2px 6px rgba(15,23,42,0.12);padding:0 10px;display:flex;align-items:center;justify-content:${vis.code === 'NS' ? 'center' : 'flex-start'};font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-align:${vis.code === 'NS' ? 'center' : 'left'};">
+                          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(fullName)}${isMe && vis.code !== 'NS' ? ' ★' : ''}</span>
                         </button>
                       </div>
                     `;
