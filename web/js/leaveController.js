@@ -34,10 +34,14 @@ export class LeaveController {
     this.onToast = onToast || (() => {});
     this.onRefreshRoster = onRefreshRoster || (() => {});
 
-    this.activeTab = 'apply'; // 'apply' | 'history'
+    this.activeTab = 'apply'; // 'apply' | 'history' | 'team'
     const now = getIstNow();
     this.calYear = now.getFullYear();
     this.calMonth = now.getMonth() + 1; // 1-12
+    this.teamYear = now.getFullYear();
+    this.teamMonth = now.getMonth() + 1;
+    this.teamApprovedLeaves = [];
+    this.isLoadingTeamLeaves = false;
 
     this.selectedDates = new Set();
     this.preferredPartner = '';
@@ -63,6 +67,87 @@ export class LeaveController {
     await this.fetchMyRequests();
     await this.fetchEligiblePartners();
     this.render();
+  }
+
+  async fetchTeamApprovedLeaves(year, month) {
+    const key = `${year}-${String(month).padStart(2, '0')}`;
+    this.isLoadingTeamLeaves = true;
+    try {
+      const resp = await fetch(`${getApiBase()}/leave/team-approved?month=${encodeURIComponent(key)}`, {
+        headers: getAuthHeaders()
+      });
+      const data = await resp.json();
+      if (resp.ok && data.success) {
+        this.teamApprovedLeaves = Array.isArray(data.requests) ? data.requests : [];
+      } else {
+        this.teamApprovedLeaves = [];
+      }
+    } catch (e) {
+      console.warn('Failed fetching team approved leaves:', e);
+      this.teamApprovedLeaves = [];
+    } finally {
+      this.isLoadingTeamLeaves = false;
+    }
+  }
+
+  renderTeamApprovedLeavesHtml() {
+    const monthKey = `${this.teamYear}-${String(this.teamMonth).padStart(2, '0')}`;
+    const monthTitle = new Date(this.teamYear, this.teamMonth - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const byDate = new Map();
+    (this.teamApprovedLeaves || []).forEach((req) => {
+      const name = req.engineer_name || req.engineer_id || 'Team Member';
+      const isSwap = String(req.status || '').toLowerCase() === 'approved_swap';
+      const typeLabel = isSwap ? 'Approved Swap' : 'Approved Leave';
+      (req.dates || []).filter((dt) => String(dt).startsWith(monthKey)).forEach((dt) => {
+        if (!byDate.has(dt)) byDate.set(dt, []);
+        byDate.get(dt).push({ name, typeLabel, isSwap });
+      });
+    });
+    const sortedDates = Array.from(byDate.keys()).sort();
+    const formatDateCompact = (iso) => {
+      const parts = String(iso).split('-').map(Number);
+      if (parts.length !== 3) return iso;
+      return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    };
+
+    return `
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="rx-card-subtle" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;">
+          <button type="button" class="rx-icon-pill" id="btnTeamCalPrev" aria-label="Previous Month"><i class="ph ph-caret-left"></i></button>
+          <div style="text-align:center;">
+            <div style="font-size:15px;font-weight:800;color:var(--nm-text);">${escapeHtml(monthTitle)}</div>
+            <div style="font-size:11px;color:var(--nm-text-muted);">${sortedDates.length === 0 ? 'No approved leaves' : `${sortedDates.length} day${sortedDates.length === 1 ? '' : 's'} with approved leave`}</div>
+          </div>
+          <button type="button" class="rx-icon-pill" id="btnTeamCalNext" aria-label="Next Month"><i class="ph ph-caret-right"></i></button>
+        </div>
+
+        ${this.isLoadingTeamLeaves ? `
+          <div class="rx-card" style="text-align:center;padding:28px;color:var(--nm-text-muted);font-size:13px;">Loading approved leaves...</div>
+        ` : sortedDates.length === 0 ? `
+          <div class="rx-card" style="text-align:center;padding:28px;">
+            <i class="ph ph-calendar-check" style="font-size:30px;color:var(--nm-text-muted);display:block;margin-bottom:6px;"></i>
+            <div style="font-size:14px;font-weight:800;color:var(--nm-text);">No Approved Team Leaves</div>
+            <div style="font-size:12px;color:var(--nm-text-muted);margin-top:3px;">Everyone is scheduled in ${escapeHtml(monthTitle)}</div>
+          </div>
+        ` : sortedDates.map((dt) => {
+          const entries = byDate.get(dt) || [];
+          return `
+            <div class="rx-card" style="display:flex;flex-direction:column;gap:8px;padding:12px 14px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong style="font-size:13.5px;color:var(--nm-text);">${escapeHtml(formatDateCompact(dt))}</strong>
+                <span style="padding:2px 8px;border-radius:999px;background:var(--nm-accent-soft);color:var(--nm-accent);font-size:10.5px;font-weight:800;">${entries.length} off</span>
+              </div>
+              ${entries.map((entry) => `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--nm-input-surface);">
+                  <span style="font-size:13px;font-weight:700;color:var(--nm-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(entry.name)}</span>
+                  <span style="padding:2px 8px;border-radius:8px;font-size:10px;font-weight:800;white-space:nowrap;${entry.isSwap ? 'background:rgba(16,185,129,0.16);color:#059669;' : 'background:rgba(59,130,246,0.16);color:#2563EB;'}">${escapeHtml(entry.typeLabel)}</span>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
   }
 
   async fetchMyRequests() {
@@ -269,17 +354,20 @@ export class LeaveController {
     this.container.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:16px;max-width:560px;margin:0 auto;padding-bottom:32px;">
         
-        <!-- Segmented Tab Header (Apply Request ⇄ My History) -->
-        <div style="display:flex;align-items:center;background:var(--nm-input-surface);padding:4px;border-radius:16px;box-shadow:var(--nm-shadow-inset-subtle);">
-          <button type="button" id="tabBtnApply" style="flex:1;border-radius:12px;padding:9px;font-size:13px;font-weight:800;border:0;cursor:pointer;transition:var(--nm-transition);${this.activeTab === 'apply' ? 'background:var(--nm-accent-gradient);color:#fff;box-shadow:0 4px 12px var(--nm-accent-glow);' : 'background:transparent;color:var(--nm-text-muted);box-shadow:none;'}">
-            <i class="ph ph-calendar-plus" style="margin-right:6px;"></i> Apply Request
+        <!-- Segmented Tab Header (Apply ⇄ History ⇄ Team) -->
+        <div style="display:flex;align-items:center;gap:4px;background:var(--nm-input-surface);padding:4px;border-radius:16px;box-shadow:var(--nm-shadow-inset-subtle);">
+          <button type="button" id="tabBtnApply" style="flex:1;border-radius:12px;padding:9px 4px;font-size:12.5px;font-weight:800;border:0;cursor:pointer;transition:var(--nm-transition);white-space:nowrap;${this.activeTab === 'apply' ? 'background:var(--nm-accent-gradient);color:#fff;box-shadow:0 4px 12px var(--nm-accent-glow);' : 'background:transparent;color:var(--nm-text-muted);box-shadow:none;'}">
+            <i class="ph ph-calendar-plus" style="margin-right:4px;"></i> Apply
           </button>
-          <button type="button" id="tabBtnHistory" style="flex:1;border-radius:12px;padding:9px;font-size:13px;font-weight:800;border:0;cursor:pointer;transition:var(--nm-transition);${this.activeTab === 'history' ? 'background:var(--nm-accent-gradient);color:#fff;box-shadow:0 4px 12px var(--nm-accent-glow);' : 'background:transparent;color:var(--nm-text-muted);box-shadow:none;'}">
-            <i class="ph ph-clock-counter-clockwise" style="margin-right:6px;"></i> My History ${this.myRequests.length > 0 ? `(${this.myRequests.length})` : ''}
+          <button type="button" id="tabBtnHistory" style="flex:1;border-radius:12px;padding:9px 4px;font-size:12.5px;font-weight:800;border:0;cursor:pointer;transition:var(--nm-transition);white-space:nowrap;${this.activeTab === 'history' ? 'background:var(--nm-accent-gradient);color:#fff;box-shadow:0 4px 12px var(--nm-accent-glow);' : 'background:transparent;color:var(--nm-text-muted);box-shadow:none;'}">
+            <i class="ph ph-clock-counter-clockwise" style="margin-right:4px;"></i> History ${this.myRequests.length > 0 ? `(${this.myRequests.length})` : ''}
+          </button>
+          <button type="button" id="tabBtnTeam" style="flex:1;border-radius:12px;padding:9px 4px;font-size:12.5px;font-weight:800;border:0;cursor:pointer;transition:var(--nm-transition);white-space:nowrap;${this.activeTab === 'team' ? 'background:var(--nm-accent-gradient);color:#fff;box-shadow:0 4px 12px var(--nm-accent-glow);' : 'background:transparent;color:var(--nm-text-muted);box-shadow:none;'}">
+            <i class="ph ph-users-three" style="margin-right:4px;"></i> Team
           </button>
         </div>
 
-        ${this.activeTab === 'apply' ? `
+        ${this.activeTab === 'team' ? this.renderTeamApprovedLeavesHtml() : this.activeTab === 'apply' ? `
           <!-- APPLY REQUEST VIEW -->
           <div style="display:flex;flex-direction:column;gap:14px;">
             
@@ -459,6 +547,18 @@ export class LeaveController {
     this.container.querySelector('#tabBtnHistory')?.addEventListener('click', () => {
       this.activeTab = 'history';
       this.render();
+    });
+    this.container.querySelector('#tabBtnTeam')?.addEventListener('click', () => {
+      this.activeTab = 'team';
+      this.fetchTeamApprovedLeaves(this.teamYear, this.teamMonth).then(() => this.render());
+    });
+    this.container.querySelector('#btnTeamCalPrev')?.addEventListener('click', () => {
+      if (this.teamMonth === 1) { this.teamMonth = 12; this.teamYear--; } else this.teamMonth--;
+      this.fetchTeamApprovedLeaves(this.teamYear, this.teamMonth).then(() => this.render());
+    });
+    this.container.querySelector('#btnTeamCalNext')?.addEventListener('click', () => {
+      if (this.teamMonth === 12) { this.teamMonth = 1; this.teamYear++; } else this.teamMonth++;
+      this.fetchTeamApprovedLeaves(this.teamYear, this.teamMonth).then(() => this.render());
     });
 
     this.container.querySelector('#btnCalPrev')?.addEventListener('click', () => {

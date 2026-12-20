@@ -1252,6 +1252,17 @@ class RosterRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun getTeamApprovedLeaves(month: String): Result<com.rosterx.data.remote.TeamApprovedLeavesResponse> = withContext(Dispatchers.IO) {
+        try {
+            val res = apiService.getTeamApprovedLeaves(month)
+            if (res.success) Result.success(res) else Result.failure(Exception(res.message ?: "Failed loading team approved leaves"))
+        } catch (e: HttpException) {
+            Result.failure(Exception(parseErrorMessage(e)))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     override suspend fun getEligibleLeavePartners(date: String): Result<List<com.rosterx.domain.model.EligibleSwapPartner>> = withContext(Dispatchers.IO) {
         try {
             val res = apiService.getEligibleLeavePartners(date)

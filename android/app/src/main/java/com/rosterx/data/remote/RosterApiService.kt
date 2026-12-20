@@ -361,6 +361,9 @@ interface RosterApiService {
     @GET("api/leave/my-requests")
     suspend fun getMyLeaveRequests(): MyLeaveRequestsResponse
 
+    @GET("api/leave/team-approved")
+    suspend fun getTeamApprovedLeaves(@retrofit2.http.Query("month") month: String): TeamApprovedLeavesResponse
+
     @GET("api/leave/eligible-partners")
     suspend fun getEligibleLeavePartners(@retrofit2.http.Query("date") date: String): EligibleLeavePartnersResponse
 
@@ -758,6 +761,13 @@ data class MyLeaveRequestsResponse(
     @SerializedName("annual_quota") val annualQuota: Int? = null,
     @SerializedName("annual_year") val annualYear: Int = 2026,
     @SerializedName("capping_enabled") val cappingEnabled: Boolean = true,
+    val message: String? = null
+)
+
+data class TeamApprovedLeavesResponse(
+    val success: Boolean,
+    val month: String = "",
+    val requests: List<LeaveRequestDto> = emptyList(),
     val message: String? = null
 )
 

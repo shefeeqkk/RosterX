@@ -53,7 +53,7 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.6.1"
+SERVER_VERSION = "2.7.0"
 SERVER_BUILD_CODE = 213
 SERVER_START_TIME = time.time()
 
@@ -4813,9 +4813,9 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             })
             return
 
-        # 1.551 GET /api/credentials/trackers/logs (Authoritative audit logs for credentials - Admin & Manager only)
+        # 1.551 GET /api/credentials/trackers/logs (Authoritative audit logs for credentials - all authenticated users)
         if clean_path in ("/api/credentials/trackers/logs", "/api/credentials/trackers/logs/"):
-            claims = self.require_auth(["admin", "manager"])
+            claims = self.require_auth()
             if not claims:
                 return
 
@@ -5032,6 +5032,50 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 "annual_quota": stats["annual_quota"],
                 "capping_enabled": stats["capping_enabled"],
                 "annual_year": current_year
+            })
+            return
+
+        # 1.715 GET /api/leave/team-approved (Approved leaves for a month - visible to all authenticated users, no private reason)
+        if clean_path in ("/api/leave/team-approved", "/api/leave/team-approved/"):
+            claims = self.require_auth()
+            if not claims:
+                return
+
+            query_str = self.path.split("?")[1] if "?" in self.path else ""
+            params = urllib.parse.parse_qs(query_str) if query_str else {}
+            month_key = str(params.get("month", [get_ist_now().strftime("%Y-%m")])[0]).strip()
+            if len(month_key) != 7 or month_key[4] != "-":
+                month_key = get_ist_now().strftime("%Y-%m")
+
+            approved_docs = []
+            raw_docs = []
+            if ATLAS_DB is not None:
+                try:
+                    raw_docs = list(ATLAS_DB.leave_requests.find({
+                        "status": {"$in": ["approved_leave", "approved_swap"]}
+                    }, {"_id": 0, "request_id": 1, "engineer_id": 1, "engineer_name": 1, "dates": 1, "status": 1}))
+                except Exception as e:
+                    print(f"  [ATLAS TEAM APPROVED LEAVES ERROR] {e}")
+                    raw_docs = [dict(r) for r in SERVER_LEAVE_REQUESTS if str(r.get("status", "")).lower() in ("approved_leave", "approved_swap")]
+            else:
+                raw_docs = [dict(r) for r in SERVER_LEAVE_REQUESTS if str(r.get("status", "")).lower() in ("approved_leave", "approved_swap")]
+
+            for r in raw_docs:
+                dates = [str(dt).strip() for dt in (r.get("dates") or []) if str(dt).strip().startswith(month_key)]
+                if not dates:
+                    continue
+                approved_docs.append({
+                    "request_id": str(r.get("request_id", "")),
+                    "engineer_id": str(r.get("engineer_id", "")),
+                    "engineer_name": str(r.get("engineer_name", "") or r.get("engineer_id", "")),
+                    "dates": sorted(dates),
+                    "status": str(r.get("status", "")),
+                })
+
+            self.send_json_response({
+                "success": True,
+                "month": month_key,
+                "requests": approved_docs
             })
             return
 

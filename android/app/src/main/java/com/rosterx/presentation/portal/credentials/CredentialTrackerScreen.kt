@@ -160,27 +160,27 @@ fun CredentialTrackerScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
-                            if (isManagerOrAdmin) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFF6366F1).copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.35f)),
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clickable {
-                                            viewModel.loadCredentialTrackerLogs()
-                                            showLogsSheet = true
-                                        }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.History,
-                                            contentDescription = "Audit Logs",
-                                            tint = Color(0xFF6366F1),
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF6366F1).copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clickable {
+                                        viewModel.loadCredentialTrackerLogs()
+                                        showLogsSheet = true
                                     }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.History,
+                                        contentDescription = "Audit Logs",
+                                        tint = Color(0xFF6366F1),
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
+                            }
+                            if (isManagerOrAdmin) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = NeumorphicTokens.AccentSalmon.copy(alpha = 0.15f),
@@ -234,29 +234,30 @@ fun CredentialTrackerScreen(
                             tint = NeumorphicTokens.TextMuted
                         )
                     }
-                    if (isManagerOrAdmin) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFF6366F1).copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clickable {
-                                    viewModel.loadCredentialTrackerLogs()
-                                    showLogsSheet = true
-                                }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = "Audit Logs",
-                                    tint = Color(0xFF6366F1),
-                                    modifier = Modifier.size(19.dp)
-                                )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF6366F1).copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clickable {
+                                viewModel.loadCredentialTrackerLogs()
+                                showLogsSheet = true
                             }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = "Audit Logs",
+                                tint = Color(0xFF6366F1),
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
+                    }
 
-                        Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    if (isManagerOrAdmin) {
 
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -754,8 +755,8 @@ fun CredentialTrackerScreen(
         )
     }
 
-    // Unified Credential Tracker Audit Logs Sheet (Strictly Gated to Admin & Manager)
-    if (showLogsSheet && isManagerOrAdmin) {
+    // Unified Credential Tracker Audit Logs Sheet (Visible to all authenticated users)
+    if (showLogsSheet) {
         CredentialTrackerLogsSheet(
             isOpen = showLogsSheet,
             onDismiss = { showLogsSheet = false },

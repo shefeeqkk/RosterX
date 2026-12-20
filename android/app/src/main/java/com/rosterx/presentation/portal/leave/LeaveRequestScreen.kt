@@ -86,13 +86,21 @@ fun LeaveRequestScreen(
     onSubmitLeave: (List<String>, String, String, (String) -> Unit, (String) -> Unit) -> Unit,
     onFetchPartners: (String) -> Unit,
     onCancelRequest: ((requestId: String, onSuccess: (String) -> Unit, onError: (String) -> Unit) -> Unit)? = null,
+    onLoadTeamLeaves: ((monthKey: String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var activeTab by rememberSaveable { mutableIntStateOf(0) } // 0: Apply, 1: History
+    var activeTab by rememberSaveable { mutableIntStateOf(0) } // 0: Apply, 1: History, 2: Team
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     // Calendar state for application form
     var currentYearMonth by remember { mutableStateOf(YearMonth.now()) }
+    var teamYearMonth by remember { mutableStateOf(YearMonth.now()) }
+
+    LaunchedEffect(activeTab, teamYearMonth) {
+        if (activeTab == 2) {
+            onLoadTeamLeaves?.invoke(teamYearMonth.format(DateTimeFormatter.ofPattern("yyyy-MM")))
+        }
+    }
     val selectedDates = remember { mutableStateListOf<LocalDate>() }
     var preferredPartner by rememberSaveable { mutableStateOf("") }
     var reasonText by rememberSaveable { mutableStateOf("") }
@@ -172,68 +180,45 @@ fun LeaveRequestScreen(
                 .padding(padding)
                 .padding(horizontal = if (isLandscape) 16.dp else 18.dp)
         ) {
-            // Segmented Tab Switcher [ Apply Request ] ⇄ [ My History ]
+            // Segmented Tab Switcher [ Apply ] ⇄ [ History ] ⇄ [ Team ]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 10.dp)
                     .background(NeumorphicTokens.InputSurface, RoundedCornerShape(16.dp))
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Apply Tab Button
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (activeTab == 0) NeumorphicTokens.AccentSalmon else Color.Transparent
-                        )
-                        .clickable { activeTab = 0 }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.EventAvailable,
-                            contentDescription = null,
-                            tint = if (activeTab == 0) Color.White else NeumorphicTokens.TextMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Apply Request",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (activeTab == 0) Color.White else NeumorphicTokens.TextMuted
-                        )
-                    }
-                }
-
-                // History Tab Button
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (activeTab == 1) NeumorphicTokens.AccentSalmon else Color.Transparent
-                        )
-                        .clickable { activeTab = 1 }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = null,
-                            tint = if (activeTab == 1) Color.White else NeumorphicTokens.TextMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (state.myLeaveRequests.isNotEmpty()) "My History (${state.myLeaveRequests.size})" else "My History",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (activeTab == 1) Color.White else NeumorphicTokens.TextMuted
-                        )
+                listOf(
+                    Triple(0, "Apply", Icons.Default.EventAvailable),
+                    Triple(1, if (state.myLeaveRequests.isNotEmpty()) "History (${state.myLeaveRequests.size})" else "History", Icons.Default.History),
+                    Triple(2, "Team", Icons.Default.Groups)
+                ).forEach { (idx, label, icon) ->
+                    val selected = activeTab == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) NeumorphicTokens.Accent else Color.Transparent)
+                            .clickable { activeTab = idx }
+                            .padding(vertical = 9.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (selected) Color.White else NeumorphicTokens.TextMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                color = if (selected) Color.White else NeumorphicTokens.TextMuted
+                            )
+                        }
                     }
                 }
             }
@@ -563,7 +548,7 @@ fun LeaveRequestScreen(
                         }
                     }
                 }
-            } else {
+            } else if (activeTab == 1) {
                 // MY HISTORY VIEW
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -797,6 +782,160 @@ fun LeaveRequestScreen(
                                                 Icon(Icons.Default.Close, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(11.dp))
                                                 Spacer(modifier = Modifier.width(3.dp))
                                                 Text("Cancel Request", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // TEAM APPROVED LEAVES VIEW (Visible to everyone, grouped by date)
+                val monthKey = teamYearMonth.format(DateTimeFormatter.ofPattern("yyyy-MM"))
+                val monthTitle = teamYearMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+                val groupedByDate = remember(state.teamApprovedLeaves, monthKey) {
+                    val map = java.util.TreeMap<String, MutableList<Pair<String, String>>>()
+                    state.teamApprovedLeaves.forEach { req ->
+                        val name = req.engineerName.ifBlank { req.engineerId }
+                        val typeLabel = if (req.status.equals("approved_swap", ignoreCase = true)) "Approved Swap" else "Approved Leave"
+                        req.dates.filter { it.startsWith(monthKey) }.forEach { dt ->
+                            map.getOrPut(dt) { mutableListOf() }.add(name to typeLabel)
+                        }
+                    }
+                    map.entries.toList()
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 28.dp)
+                ) {
+                    item {
+                        NeumorphicCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            style = NeumorphicElevationStyle.RaisedSubtle,
+                            surfaceColor = NeumorphicTokens.Surface,
+                            contentPadding = 10.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = { teamYearMonth = teamYearMonth.minusMonths(1) }) {
+                                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous Month", tint = NeumorphicTokens.TextMain)
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = monthTitle,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = NeumorphicTokens.TextMain
+                                    )
+                                    Text(
+                                        text = if (groupedByDate.isEmpty()) "No approved leaves" else "${groupedByDate.size} day(s) with approved leave",
+                                        fontSize = 11.sp,
+                                        color = NeumorphicTokens.TextMuted
+                                    )
+                                }
+                                IconButton(onClick = { teamYearMonth = teamYearMonth.plusMonths(1) }) {
+                                    Icon(Icons.Default.ChevronRight, contentDescription = "Next Month", tint = NeumorphicTokens.TextMain)
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.isLoadingTeamLeaves) {
+                        item {
+                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = NeumorphicTokens.Accent, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                    } else if (groupedByDate.isEmpty()) {
+                        item {
+                            NeumorphicCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                style = NeumorphicElevationStyle.RaisedSubtle,
+                                surfaceColor = NeumorphicTokens.Surface,
+                                contentPadding = 28.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Default.EventAvailable, contentDescription = null, tint = NeumorphicTokens.TextMuted, modifier = Modifier.size(32.dp))
+                                    Text("No Approved Team Leaves", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = NeumorphicTokens.TextMain)
+                                    Text("Everyone is scheduled in $monthTitle", fontSize = 12.sp, color = NeumorphicTokens.TextMuted)
+                                }
+                            }
+                        }
+                    } else {
+                        items(groupedByDate, key = { it.key }) { (dateStr, entries) ->
+                            NeumorphicCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                style = NeumorphicElevationStyle.RaisedSubtle,
+                                surfaceColor = NeumorphicTokens.Surface,
+                                contentPadding = 12.dp
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = formatDisplayDateCompact(dateStr),
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = NeumorphicTokens.TextMain
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = NeumorphicTokens.Accent.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                text = "${entries.size} off",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = NeumorphicTokens.Accent,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    entries.forEach { (name, typeLabel) ->
+                                        val isSwap = typeLabel.contains("Swap", ignoreCase = true)
+                                        val badgeBg = if (isSwap) Color(0xFF10B981).copy(alpha = 0.15f) else Color(0xFF3B82F6).copy(alpha = 0.15f)
+                                        val badgeFg = if (isSwap) Color(0xFF059669) else Color(0xFF2563EB)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(NeumorphicTokens.SurfaceContrast.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = name,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = NeumorphicTokens.TextMain,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
+                                                Text(
+                                                    text = typeLabel,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = badgeFg,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
                                             }
                                         }
                                     }

@@ -1425,7 +1425,8 @@ fun EngineerPortalScreen(
                             onFetchPartners = viewModel::loadEligibleLeavePartners,
                             onCancelRequest = { reqId, onSuccess, onError ->
                                 viewModel.cancelLeaveRequest(reqId, onSuccess, onError)
-                            }
+                            },
+                            onLoadTeamLeaves = viewModel::loadTeamApprovedLeaves
                         )
                     } else if (subView == 5) {
                         LeaveApprovalsScreen(

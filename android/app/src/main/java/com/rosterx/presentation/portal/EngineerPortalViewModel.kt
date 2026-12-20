@@ -120,6 +120,9 @@ data class PortalState(
     val dismissedCelebrationIds: Set<String> = emptySet(),
 
     val myLeaveRequests: List<com.rosterx.data.remote.LeaveRequestDto> = emptyList(),
+    val teamApprovedLeaves: List<com.rosterx.data.remote.LeaveRequestDto> = emptyList(),
+    val teamApprovedLeavesMonth: String = "",
+    val isLoadingTeamLeaves: Boolean = false,
     val leaveApprovedDays: Int = 0,
     val leaveRemainingDays: Int? = 14,
     val leaveAnnualQuota: Int = 14,
@@ -1494,6 +1497,22 @@ class EngineerPortalViewModel @Inject constructor(
                 )
             }.onFailure {
                 _state.value = _state.value.copy(isLoadingLeave = false)
+            }
+        }
+    }
+
+    fun loadTeamApprovedLeaves(monthKey: String) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(isLoadingTeamLeaves = true, teamApprovedLeavesMonth = monthKey)
+            val res = repository.getTeamApprovedLeaves(monthKey)
+            res.onSuccess { data ->
+                _state.value = _state.value.copy(
+                    teamApprovedLeaves = data.requests,
+                    teamApprovedLeavesMonth = data.month.ifBlank { monthKey },
+                    isLoadingTeamLeaves = false
+                )
+            }.onFailure {
+                _state.value = _state.value.copy(isLoadingTeamLeaves = false)
             }
         }
     }

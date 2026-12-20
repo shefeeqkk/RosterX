@@ -6,7 +6,7 @@
  * - KPI Summary Cards (Total, Expiring Soon, Expired)
  * - Live Search + Filter Chips (All, Expiring Soon, Expired, Healthy)
  * - Server-grouped account cards with 1-tap Renew Date picker (past/today guard)
- * - Add / Edit / Delete Tracker + Audit Logs modal for Admin & Manager roles
+ * - Add / Edit / Delete Tracker for Admin & Manager roles; Audit Logs visible to all authenticated users
  */
 
 import { escapeHtml, getAuthHeaders, openNeumorphicDialog, closeNeumorphicDialog } from './pwaHelper.js';
@@ -267,10 +267,10 @@ export class CredentialTrackerController {
             <button type="button" class="rx-icon-pill" data-cred-refresh aria-label="Refresh Trackers">
               <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
             </button>
+            <button type="button" class="rx-icon-pill" data-cred-logs aria-label="Audit Logs" style="color:#6366F1;">
+              <i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i>
+            </button>
             ${this.isManagerOrAdmin ? `
-              <button type="button" class="rx-icon-pill" data-cred-logs aria-label="Audit Logs" style="color:#6366F1;">
-                <i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i>
-              </button>
               <button type="button" class="rx-btn-primary" data-cred-add style="padding:8px 13px;border-radius:12px;font-size:12px;">
                 <i class="ph ph-plus" aria-hidden="true"></i> Add
               </button>
@@ -550,7 +550,8 @@ export class CredentialTrackerController {
       dialog.setAttribute('closedby', 'any');
       document.body.appendChild(dialog);
     }
-    dialog.innerHTML = `<div class="rx-modal-scroll"><div style="text-align:center;padding:24px;color:var(--nm-text-muted);">Loading audit logs...</div></div>`;
+    dialog.style.cssText = 'box-sizing:border-box;width:min(94vw,540px);max-width:94vw;max-height:85vh;padding:0;overflow:hidden;border-radius:20px;';
+    dialog.innerHTML = `<div class="rx-modal-scroll" style="box-sizing:border-box;max-height:85vh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px;"><div style="text-align:center;padding:24px;color:var(--nm-text-muted);">Loading audit logs...</div></div>`;
     openNeumorphicDialog(dialog);
 
     try {
@@ -564,37 +565,85 @@ export class CredentialTrackerController {
             ? data.data
             : [];
       dialog.innerHTML = `
-        <div class="rx-modal-scroll">
-          <div class="rx-modal-header">
-            <div class="rx-modal-title-wrap">
-              <div class="rx-modal-badge-icon"><i class="ph ph-clock-counter-clockwise"></i></div>
-              <div>
-                <h3 style="margin:0;font-size:16px;font-weight:800;">Credential Audit Logs</h3>
-                <div style="font-size:12px;color:var(--nm-text-muted);">${logs.length} recorded event${logs.length === 1 ? '' : 's'}</div>
+        <div style="display:flex;flex-direction:column;max-height:85vh;width:100%;box-sizing:border-box;">
+          <div class="rx-modal-header" style="position:sticky;top:0;z-index:2;background:var(--nm-surface);padding:14px 16px;margin:0;border-bottom:1px solid var(--nm-divider);flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div class="rx-modal-title-wrap" style="min-inline-size:0;display:flex;align-items:center;gap:10px;">
+              <div class="rx-modal-badge-icon" style="flex-shrink:0;"><i class="ph ph-clock-counter-clockwise"></i></div>
+              <div style="min-inline-size:0;">
+                <h3 style="margin:0;font-size:15.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Credential Audit Logs</h3>
+                <div style="font-size:11.5px;color:var(--nm-text-muted);">${logs.length} recorded event${logs.length === 1 ? '' : 's'}</div>
               </div>
             </div>
-            <button type="button" class="rx-icon-pill" data-rx-close aria-label="Close"><i class="ph ph-x"></i></button>
+            <button type="button" class="rx-icon-pill" data-rx-close aria-label="Close" style="flex-shrink:0;"><i class="ph ph-x"></i></button>
           </div>
-          ${logs.length === 0 ? `<div class="rx-well" style="text-align:center;color:var(--nm-text-muted);">No credential audit logs yet.</div>` : `
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              ${logs.slice(0, 50).map((log) => `
-                <div class="rx-well" style="padding:10px 12px;display:flex;flex-direction:column;gap:3px;">
-                  <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:800;">
-                    <span>${escapeHtml(log.action || 'UPDATE')} • ${escapeHtml(log.server_name || '')}</span>
-                    <span style="font-size:10.5px;color:var(--nm-text-muted);font-weight:600;">${escapeHtml(log.timestamp || log.created_at || '')}</span>
-                  </div>
-                  <div style="font-size:11.5px;color:var(--nm-text-muted);">
-                    ${escapeHtml(log.details || log.message || '')} ${log.performed_by ? `• by @${escapeHtml(log.performed_by)}` : ''}
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          `}
+          <div class="rx-modal-scroll" style="box-sizing:border-box;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px 20px;flex:1;min-height:0;">
+            ${logs.length === 0 ? `<div class="rx-well" style="text-align:center;color:var(--nm-text-muted);padding:20px;">No credential audit logs yet.</div>` : `
+              <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
+                ${logs.slice(0, 50).map((log) => {
+                  const action = String(log.action || 'UPDATE').toUpperCase();
+                  const actionBg = action === 'CREATE'
+                    ? 'rgba(16,185,129,0.16)'
+                    : action === 'DELETE'
+                      ? 'rgba(239,68,68,0.16)'
+                      : action === 'RENEW'
+                        ? 'rgba(59,130,246,0.16)'
+                        : 'rgba(245,158,11,0.16)';
+                  const actionFg = action === 'CREATE'
+                    ? '#059669'
+                    : action === 'DELETE'
+                      ? '#DC2626'
+                      : action === 'RENEW'
+                        ? '#2563EB'
+                        : '#D97706';
+                  const rawTs = log.timestamp || log.created_at || '';
+                  let formattedTs = '';
+                  const numTs = Number(rawTs);
+                  if (Number.isFinite(numTs) && numTs > 1000000000) {
+                    const ms = numTs > 100000000000 ? numTs : numTs * 1000;
+                    formattedTs = new Date(ms).toLocaleString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                      hour12: true
+                    });
+                  } else if (rawTs) {
+                    formattedTs = String(rawTs);
+                  }
+                  const actor = log.updated_by_name || log.updated_by || log.performed_by || '';
+                  const summary = log.summary || log.details || log.message || '';
+                  return `
+                  <div class="rx-well" style="padding:11px 12px;display:flex;flex-direction:column;gap:5px;min-inline-size:0;box-sizing:border-box;">
+                    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;min-inline-size:0;">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-inline-size:0;">
+                        <span style="padding:2px 7px;border-radius:6px;background:${actionBg};color:${actionFg};font-size:10px;font-weight:900;letter-spacing:0.3px;">${escapeHtml(action)}</span>
+                        <span style="font-size:12.5px;font-weight:800;color:var(--nm-text);overflow-wrap:anywhere;">${escapeHtml(log.server_name || 'Server')}</span>
+                        ${log.username ? `<span style="font-size:11px;font-weight:600;color:var(--nm-text-muted);">(${escapeHtml(log.username)})</span>` : ''}
+                      </div>
+                      ${formattedTs ? `<span style="font-size:10.5px;color:var(--nm-text-muted);font-weight:600;white-space:nowrap;">${escapeHtml(formattedTs)}</span>` : ''}
+                    </div>
+                    ${summary ? `<div style="font-size:11.5px;color:var(--nm-text);overflow-wrap:anywhere;word-break:break-word;line-height:1.4;">${escapeHtml(summary)}</div>` : ''}
+                    ${actor ? `<div style="font-size:11px;color:var(--nm-text-muted);font-weight:600;">Updated by ${escapeHtml(actor)}</div>` : ''}
+                  </div>`;
+                }).join('')}
+              </div>
+            `}
+          </div>
         </div>
       `;
       dialog.querySelector('[data-rx-close]')?.addEventListener('click', () => closeNeumorphicDialog(dialog));
     } catch (err) {
-      dialog.innerHTML = `<div class="rx-modal-scroll"><div style="color:#DC2626;">Failed to load logs: ${escapeHtml(err.message)}</div></div>`;
+      dialog.innerHTML = `
+        <div class="rx-modal-scroll" style="box-sizing:border-box;padding:16px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:15px;">Credential Audit Logs</strong>
+            <button type="button" class="rx-icon-pill" data-rx-close aria-label="Close"><i class="ph ph-x"></i></button>
+          </div>
+          <div style="color:#DC2626;font-size:13px;overflow-wrap:anywhere;">Failed to load logs: ${escapeHtml(err.message)}</div>
+        </div>`;
+      dialog.querySelector('[data-rx-close]')?.addEventListener('click', () => closeNeumorphicDialog(dialog));
     }
   }
 }

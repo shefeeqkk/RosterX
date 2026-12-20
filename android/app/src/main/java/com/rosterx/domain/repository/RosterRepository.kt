@@ -102,6 +102,7 @@ interface RosterRepository {
     suspend fun saveCalendarAccounts(accounts: List<Map<String, Any?>>): Result<Unit>
 
     suspend fun getMyLeaveRequests(): Result<com.rosterx.data.remote.MyLeaveRequestsResponse>
+    suspend fun getTeamApprovedLeaves(month: String): Result<com.rosterx.data.remote.TeamApprovedLeavesResponse>
     suspend fun getEligibleLeavePartners(date: String): Result<List<com.rosterx.domain.model.EligibleSwapPartner>>
     suspend fun getAdminLeaveQueue(): Result<com.rosterx.data.remote.AdminLeaveQueueResponse>
     suspend fun applyLeaveRequest(dates: List<String>, reason: String, preferredPartner: String): Result<String>
