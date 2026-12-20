@@ -108,7 +108,7 @@ class ServerStatusWidgetProvider : AppWidgetProvider() {
                 .removePrefix("https://")
                 .removePrefix("http://")
                 .substringBefore("/")
-            views.setTextViewText(R.id.server_widget_host_db, "$host · db: $database")
+            views.setTextViewText(R.id.server_widget_host_db, host)
 
             val timeLabel = formatCheckedTimeIst(checkedAt)
             val footerText = if (isChecking) "Pinging server..." else "Last checked: $timeLabel"

@@ -7,18 +7,20 @@
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingStart="13dp"
-    android:paddingTop="6dp"
-    android:paddingEnd="10dp"
-    android:paddingBottom="6dp">
+    android:paddingTop="0dp"
+    android:paddingEnd="0dp"
+    android:paddingBottom="0dp">
 
-    <!-- Left Column: Crisp Telemetry Stack (100% legible, zero overlap with logo) -->
+    <!-- Left Column: Crisp Telemetry Stack (100% legible, zero overlap) -->
     <LinearLayout
         android:id="@+id/server_widget_content"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingEnd="6dp">
+        android:paddingTop="6dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="6dp">
 
         <!-- Row 1: Outlined Status Pill + App Name -->
         <LinearLayout
@@ -91,7 +93,7 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Row 3: API Host Link + Database Name -->
+        <!-- Row 3: API Host Link -->
         <TextView
             android:id="@+id/server_widget_host_db"
             android:layout_width="wrap_content"
@@ -100,7 +102,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="api.rosterx.online · db: rosterx"
+            android:text="api.rosterx.online"
             android:textColor="#FF475569"
             android:textSize="8.5sp"
             android:textStyle="bold" />
@@ -119,13 +121,15 @@
             android:textSize="8sp" />
     </LinearLayout>
 
-    <!-- Right Column: Crisp RosterX Brand Mark (zero overlap, zero pale bleed) -->
+    <!-- Right Edge: Modern Half-Cropped RosterX Brand Mark (high-res, flush right) -->
     <ImageView
         android:id="@+id/server_widget_watermark"
-        android:layout_width="58dp"
-        android:layout_height="58dp"
-        android:alpha="0.92"
+        android:layout_width="46dp"
+        android:layout_height="match_parent"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:alpha="0.95"
         android:contentDescription="@string/app_name"
-        android:scaleType="fitCenter"
-        android:src="@drawable/ic_rosterx_widget_logo" />
+        android:scaleType="fitEnd"
+        android:src="@drawable/ic_rosterx_widget_logo_half" />
 </LinearLayout>
