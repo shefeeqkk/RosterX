@@ -108,6 +108,24 @@
                 android:resource="@xml/rosterx_server_status_widget_info" />
         </receiver>
 
+        <!-- RosterX Native 2x1 WhatsApp Shift Check-in Widget -->
+        <receiver
+            android:name=".widget.ShiftCheckInWidgetProvider"
+            android:exported="true"
+            android:label="@string/checkin_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.rosterx.ACTION_WHATSAPP_SHIFT_CHECKIN" />
+                <action android:name="com.rosterx.ACTION_REFRESH_CHECKIN_WIDGET" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/rosterx_shift_checkin_widget_info" />
+        </receiver>
+
         <!-- Manager Scrollable Widget RemoteViews Service -->
         <service
             android:name=".widget.RosterXWidgetService"
