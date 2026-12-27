@@ -7,6 +7,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.rosterx.util.DynamicIconManager
 import com.rosterx.worker.RosterSyncWorker
 import dagger.hilt.android.HiltAndroidApp
 import java.util.concurrent.TimeUnit
@@ -17,6 +18,7 @@ class RosterXApp : Application() {
     override fun onCreate() {
         super.onCreate()
         scheduleWidgetBackgroundSync()
+        DynamicIconManager.syncFromServerAsync(this)
     }
 
     private fun scheduleWidgetBackgroundSync() {
