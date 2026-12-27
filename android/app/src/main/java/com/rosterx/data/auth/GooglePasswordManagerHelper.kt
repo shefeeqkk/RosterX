@@ -12,6 +12,7 @@ import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,6 +70,15 @@ class GooglePasswordManagerHelper @Inject constructor(
         Log.d(TAG, "Google Password Manager: Invalidated credential cache for '${username.trim().lowercase()}'.")
     }
 
+    fun clearAllSavedCredentialHashes() {
+        val hashKeys = prefs.all.keys.filter { it.startsWith("last_saved_hash_") }
+        if (hashKeys.isEmpty()) return
+        val editor = prefs.edit()
+        hashKeys.forEach { editor.remove(it) }
+        editor.apply()
+        Log.i(TAG, "Google Password Manager: Cleared ${hashKeys.size} stale saved-credential cache entries.")
+    }
+
     /**
      * Triggers the native Google Password Manager bottom sheet prompt
      * asking the user: "Save password to Google Password Manager?"
@@ -94,9 +104,8 @@ class GooglePasswordManagerHelper @Inject constructor(
             recordSavedCredentials(username, password)
             true
         } catch (e: CreateCredentialCancellationException) {
-            // User dismissed or tapped "Not now" - mark as handled so we don't nag repeatedly for the same password
-            Log.i(TAG, "Google Password Manager: User dismissed save prompt. Recording cache to respect choice.")
-            recordSavedCredentials(username, password)
+            // Do not cache cancellation so future logins can still offer to save the password
+            Log.i(TAG, "Google Password Manager: User dismissed save prompt.")
             false
         } catch (e: CreateCredentialException) {
             Log.w(TAG, "Google Password Manager: Save failed (${e.type}): ${e.message}", e)
@@ -143,7 +152,15 @@ class GooglePasswordManagerHelper @Inject constructor(
             Log.d(TAG, "Google Password Manager: 1-Tap retrieval dismissed by user.")
             onDismissed()
             false
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "Google Password Manager: No saved credentials found (${e.type}): ${e.message}")
+            clearAllSavedCredentialHashes()
+            onDismissed()
+            false
         } catch (e: GetCredentialException) {
+            if (e.type == "android.credentials.GetCredentialException.TYPE_NO_CREDENTIAL") {
+                clearAllSavedCredentialHashes()
+            }
             Log.w(TAG, "Google Password Manager: getCredential failed (${e.type}): ${e.message}")
             onDismissed()
             false
