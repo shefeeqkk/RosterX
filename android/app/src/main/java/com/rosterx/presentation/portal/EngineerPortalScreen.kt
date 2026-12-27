@@ -6943,6 +6943,51 @@ fun AccountView(
 
                     ProfileDetailRow("Public Edge Gateway", "Render Cloud (api.rosterx.online)")
 
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+                    Surface(
+                        onClick = {
+                            try {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/shefeeqkk/RosterX/releases/latest")
+                                )
+                                context.startActivity(intent)
+                            } catch (_: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    "No browser app available to open GitHub Releases",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = activeAccent.copy(alpha = 0.12f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Latest Release on GitHub",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = activeAccent
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Default.OpenInNew,
+                                contentDescription = "Open GitHub Releases",
+                                tint = activeAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
                 }
 
             }
