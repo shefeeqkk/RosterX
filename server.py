@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.9.2"
-SERVER_BUILD_CODE = 213
+SERVER_VERSION = "2.9.3"
+SERVER_BUILD_CODE = 214
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -4422,6 +4422,8 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
 
         # 0. GET /api/server-info (Public connectivity metadata for discovery)
         if clean_path in ("/api/server-info", "/api/server-info/"):
+            parsed_query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            is_light = str((parsed_query.get("light") or [""])[0]).strip().lower() in ("1", "true", "yes")
             latency_ms = 0
             if ATLAS_CLIENT is not None:
                 try:
@@ -4430,15 +4432,11 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     latency_ms = max(1, round((time.perf_counter() - t0) * 1000))
                 except Exception:
                     latency_ms = 0
-            update_meta = get_app_update_metadata()
-            self.send_json_response({
+            payload = {
                 "success": True,
                 "status": "online",
                 "version": SERVER_VERSION,
                 "build_code": SERVER_BUILD_CODE,
-                "latest_android_version": update_meta["latest_android_version"],
-                "min_supported_version": update_meta["min_supported_version"],
-                "apk_download_url": update_meta["apk_download_url"],
                 "public_url": PUBLIC_SERVER_URL,
                 "api_url": f"{PUBLIC_SERVER_URL}/api" if PUBLIC_SERVER_URL else f"http://{lan_ip}:{SERVER_PORT}/api",
                 "lan_ip": lan_ip,
@@ -4451,7 +4449,13 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 "uptime_seconds": max(0, int(time.time() - SERVER_START_TIME)),
                 "uptime_formatted": format_uptime(max(0, int(time.time() - SERVER_START_TIME))),
                 "timestamp": time.time()
-            })
+            }
+            if not is_light:
+                update_meta = get_app_update_metadata()
+                payload["latest_android_version"] = update_meta["latest_android_version"]
+                payload["min_supported_version"] = update_meta["min_supported_version"]
+                payload["apk_download_url"] = update_meta["apk_download_url"]
+            self.send_json_response(payload)
             return
 
         # 0.1 GET /api/telemetry/users (Live active operational user telemetry)
