@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
 
 /**
  * Syncs the app's launcher icon alias with `GET /api/app-config` `active_theme`.
- * Supports: "default", "christmas", "diwali", and "new_year".
+ * Supports: "default", "onam", "christmas", "diwali", and "new_year".
  */
 object DynamicIconManager {
     private const val TAG = "DynamicIconManager"
@@ -22,6 +22,7 @@ object DynamicIconManager {
 
     private val THEME_ALIASES = mapOf(
         "default" to "com.rosterx.LauncherDefault",
+        "onam" to "com.rosterx.LauncherOnam",
         "christmas" to "com.rosterx.LauncherChristmas",
         "diwali" to "com.rosterx.LauncherDiwali",
         "new_year" to "com.rosterx.LauncherNewYear"

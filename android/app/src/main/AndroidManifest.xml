@@ -111,6 +111,20 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".LauncherOnam"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_onam"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_onam"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Google Password Manager & Digital Asset Links Domain Association -->
         <meta-data
             android:name="asset_statements"

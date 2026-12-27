@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.9.4"
-SERVER_BUILD_CODE = 215
+SERVER_VERSION = "2.9.5"
+SERVER_BUILD_CODE = 216
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -4355,6 +4355,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
         if clean_path in ("/api/app-config", "/api/app-config/"):
             # ±5-day buffer around each festival date (Christmas precedes New Year on overlap)
             festivals = {
+                "onam": {"start": "2027-09-07", "end": "2027-09-17"},
                 "diwali": {"start": "2026-11-03", "end": "2026-11-13"},
                 "christmas": {"start": "2026-12-20", "end": "2026-12-30"},
                 "new_year": {"start": "2026-12-27", "end": "2027-01-06"}
