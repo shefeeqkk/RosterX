@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -206,9 +207,29 @@ fun RosterMatrixSkeleton(
     }
 }
 
+private fun isNoDataMessage(raw: String?): Boolean {
+    if (raw.isNullOrBlank()) return false
+    val lower = raw.lowercase()
+    return lower.contains("not found") ||
+        lower.contains("no roster data") ||
+        lower.contains("no data available") ||
+        lower.contains("404")
+}
+
+private fun sanitizeRosterErrorMessage(raw: String?): String {
+    if (raw.isNullOrBlank()) {
+        return "Unable to load this month's roster right now. Please try again."
+    }
+    val lower = raw.lowercase()
+    if (lower.contains("atlas") || lower.contains("mongodb") || lower.contains("query error") || lower.contains("exception")) {
+        return "Unable to load this month's roster right now. Please try again."
+    }
+    return raw
+}
+
 /**
- * Clean inline error state shown when a requested month fails to load.
- * Never shows previous-month data as a fallback.
+ * Clean empty/error state shown when a requested month has no published roster or fails to load.
+ * Never shows previous-month data as a fallback, and never exposes internal infrastructure terms.
  */
 @Composable
 fun MonthLoadErrorState(
@@ -217,6 +238,8 @@ fun MonthLoadErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isNoData = isNoDataMessage(errorMessage)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -227,38 +250,60 @@ fun MonthLoadErrorState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.CloudOff,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(36.dp)
-            )
-            Text(
-                text = "Couldn't load $monthLabel",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = errorMessage?.takeIf { it.isNotBlank() }
-                    ?: "Previous month data is hidden to prevent misinformation. Please retry.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Button(
-                onClick = onRetry,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(10.dp)
-            ) {
+            if (isNoData) {
                 Icon(
-                    imageVector = Icons.Default.Refresh,
+                    imageVector = Icons.Default.EventBusy,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.size(38.dp)
                 )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Retry", fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "No data available for $monthLabel",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "No roster has been published for this month yet.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.CloudOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(36.dp)
+                )
+                Text(
+                    text = "Couldn't load $monthLabel",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = sanitizeRosterErrorMessage(errorMessage),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Retry", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

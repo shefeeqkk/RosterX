@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.9.9"
-SERVER_BUILD_CODE = 220
+SERVER_VERSION = "2.9.10"
+SERVER_BUILD_CODE = 221
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -5397,13 +5397,14 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 else:
                     self.send_json_response({
                         "success": False,
-                        "message": f"Roster '{month_id}' not found in Atlas",
+                        "message": f"No roster data available for {month_id}.",
                         "document": None
                     }, 404)
             except Exception as e:
+                print(f"  [ROSTER QUERY ERROR] ({month_id}): {e}")
                 self.send_json_response({
                     "success": False,
-                    "message": f"Atlas query error: {e}",
+                    "message": "Unable to load roster data right now. Please try again.",
                     "document": None
                 }, 500)
             return
