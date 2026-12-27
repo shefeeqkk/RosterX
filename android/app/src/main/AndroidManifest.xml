@@ -125,6 +125,48 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".LauncherRamzan"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ramzan"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_ramzan"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherBakrid"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_bakrid"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_bakrid"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherPongal"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pongal"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_pongal"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Google Password Manager & Digital Asset Links Domain Association -->
         <meta-data
             android:name="asset_statements"

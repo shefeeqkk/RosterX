@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.9.5"
-SERVER_BUILD_CODE = 216
+SERVER_VERSION = "2.9.6"
+SERVER_BUILD_CODE = 217
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -4353,12 +4353,15 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
 
         # 0.05 GET /api/app-config (Public App Configuration & Dynamic Festival Theme Engine)
         if clean_path in ("/api/app-config", "/api/app-config/"):
-            # ±5-day buffer around each festival date (Christmas precedes New Year on overlap)
+            # ±5-day buffer around each festival date (Christmas precedes New Year on overlap; Pongal covers Makar Sankranti)
             festivals = {
-                "onam": {"start": "2027-09-07", "end": "2027-09-17"},
-                "diwali": {"start": "2026-11-03", "end": "2026-11-13"},
                 "christmas": {"start": "2026-12-20", "end": "2026-12-30"},
-                "new_year": {"start": "2026-12-27", "end": "2027-01-06"}
+                "new_year": {"start": "2026-12-27", "end": "2027-01-06"},
+                "pongal": {"start": "2027-01-09", "end": "2027-01-20"},
+                "ramzan": {"start": "2027-03-04", "end": "2027-03-15"},
+                "bakrid": {"start": "2027-05-11", "end": "2027-05-22"},
+                "onam": {"start": "2027-09-07", "end": "2027-09-17"},
+                "diwali": {"start": "2026-11-03", "end": "2026-11-13"}
             }
             now_ist = datetime.now(timezone(timedelta(hours=5, minutes=30)))
             today_str = now_ist.strftime("%Y-%m-%d")
