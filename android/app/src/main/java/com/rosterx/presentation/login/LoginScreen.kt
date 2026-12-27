@@ -222,43 +222,24 @@ fun LoginScreen(
         }
     }
 
+    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+
     LaunchedEffect(state.isLoading, state.errorMessage) {
         if (!state.isLoading && state.errorMessage != null) {
             isAutoLoggingIn = false
         }
     }
 
-    LaunchedEffect(identifierInteractionSource) {
-        identifierInteractionSource.interactions.collect { interaction ->
-            if (interaction is PressInteraction.Release) {
-                if (!currentIsImeVisible) {
-                    requestGooglePasswordManager(targetField = TargetField.USERNAME)
-                } else {
-                    keyboardController?.show()
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(passwordInteractionSource) {
-        passwordInteractionSource.interactions.collect { interaction ->
-            if (interaction is PressInteraction.Release) {
-                if (!currentIsImeVisible) {
-                    requestGooglePasswordManager(targetField = TargetField.PASSWORD)
-                } else {
-                    keyboardController?.show()
-                }
-            }
-        }
-    }
-
-    // 1-Tap Google Password Manager sheet prompt on screen launch & state cleanup
-    var hasAttemptedCredentialFetch by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!state.loginSuccess) {
             viewModel.resetLoginState()
         }
-        if (!hasAttemptedCredentialFetch && activity != null && identifier.isBlank()) {
+    }
+
+    // Wait for window focus before launching 1-Tap GPM sheet so it doesn't race splash exit / IME
+    var hasAttemptedCredentialFetch by remember { mutableStateOf(false) }
+    LaunchedEffect(windowInfo.isWindowFocused) {
+        if (windowInfo.isWindowFocused && !hasAttemptedCredentialFetch && activity != null && identifier.isBlank()) {
             hasAttemptedCredentialFetch = true
             requestGooglePasswordManager(targetField = TargetField.NONE, force = true)
         }

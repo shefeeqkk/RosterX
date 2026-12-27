@@ -15,6 +15,7 @@ import androidx.credentials.exceptions.GetCredentialException
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,6 +26,12 @@ class GooglePasswordManagerHelper @Inject constructor(
     private val prefs by lazy {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
+
+    private val credentialManager by lazy {
+        CredentialManager.create(context)
+    }
+
+    private val isRetrievalInFlight = AtomicBoolean(false)
 
     fun isGooglePasswordManagerEnabled(): Boolean {
         return prefs.getBoolean(KEY_GPM_ENABLED, true)
@@ -81,7 +88,6 @@ class GooglePasswordManagerHelper @Inject constructor(
         }
         try {
             Log.i(TAG, "Google Password Manager: Launching CreatePasswordRequest for '$username'...")
-            val credentialManager = CredentialManager.create(activity)
             val request = CreatePasswordRequest(id = username.trim(), password = password)
             val response = credentialManager.createCredential(activity, request)
             Log.i(TAG, "Google Password Manager: Successfully stored credentials for $username! (response=$response)")
@@ -113,8 +119,11 @@ class GooglePasswordManagerHelper @Inject constructor(
             onDismissed()
             return@withContext false
         }
+        if (!isRetrievalInFlight.compareAndSet(false, true)) {
+            Log.d(TAG, "Google Password Manager: Retrieval already in flight, ignoring duplicate trigger.")
+            return@withContext false
+        }
         try {
-            val credentialManager = CredentialManager.create(activity)
             val passwordOption = GetPasswordOption()
             val getCredRequest = GetCredentialRequest(listOf(passwordOption))
             val result = credentialManager.getCredential(activity, getCredRequest)
@@ -135,13 +144,15 @@ class GooglePasswordManagerHelper @Inject constructor(
             onDismissed()
             false
         } catch (e: GetCredentialException) {
-            Log.d(TAG, "Google Password Manager: No saved credentials found or unavailable: ${e.message}")
+            Log.w(TAG, "Google Password Manager: getCredential failed (${e.type}): ${e.message}")
             onDismissed()
             false
         } catch (e: Throwable) {
-            Log.w(TAG, "Google Password Manager: Error during credential retrieval: ${e.message}")
+            Log.w(TAG, "Google Password Manager: Error during credential retrieval (${e.javaClass.simpleName}): ${e.message}")
             onDismissed()
             false
+        } finally {
+            isRetrievalInFlight.set(false)
         }
     }
 
