@@ -1,7 +1,7 @@
 # ⚡ RosterX — Enterprise 24/7 Shift Roster & Workforce Management
 
-[![Release](https://img.shields.io/badge/Release-v2.5.31-2563EB.svg)](../../releases/latest)
-[![Minimum Supported](https://img.shields.io/badge/Min%20Version-v2.5.31-059669.svg)](../../releases/latest)
+[![Release](https://img.shields.io/github/v/release/shefeeqkk/RosterX?label=Release&color=2563EB)](https://github.com/shefeeqkk/RosterX/releases/latest)
+[![Minimum Supported](https://img.shields.io/badge/Min%20Version-v2.5.31-059669.svg)](https://github.com/shefeeqkk/RosterX/releases/latest)
 [![Android](https://img.shields.io/badge/Android-SDK%2035%20%7C%20Jetpack%20Compose-3DDC84.svg?logo=android&logoColor=white)](https://developer.android.com/)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10+-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![MongoDB](https://img.shields.io/badge/Database-MongoDB-47A248.svg?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
@@ -58,6 +58,17 @@
 - **Unified Interactive `@` Mentions**: Cursor-anchored, ultra-compact mention autocomplete (`@name`, `@all`, and `@username`) across **both** Broadcast Title and Message Body.
 - **Per-Recipient Personalization**: Dynamic `@name` / `{name}` resolution across Resend HTML Email, FCM Push, and In-App Notification feeds, plus custom reusable broadcast templates and live read receipts.
 - **Automated Team Celebrations Engine**: Daily Birthday and Work Anniversary detection with colleague cards, direct wishing actions, and automatic midnight IST hard purge of expired celebrations.
+
+### 🎉 8. Dynamic Festive Launcher Icon Schedule (±5-Day Window)
+| Festival | Active Window (IST) | Launcher Alias |
+|---|---|---|
+| **Christmas** | Dec 20 – Dec 30 | `.LauncherChristmas` |
+| **New Year** | Dec 27 – Jan 6 *(takes over after Christmas on Dec 31)* | `.LauncherNewYear` |
+| **Pongal & Sankranti** | Jan 9 – Jan 20 *(shared harvest icon)* | `.LauncherPongal` |
+| **Ramzan (Eid-ul-Fitr)** | Mar 4 – Mar 15 *(lunar, adjust annually)* | `.LauncherRamzan` |
+| **Bakrid (Eid-ul-Adha)** | May 11 – May 22 *(lunar, adjust annually)* | `.LauncherBakrid` |
+| **Onam** | Sep 7 – Sep 17 *(lunar, adjust annually)* | `.LauncherOnam` |
+| **Diwali** | Nov 3 – Nov 13 *(lunar, adjust annually)* | `.LauncherDiwali` |
 
 ---
 
@@ -148,7 +159,7 @@ RosterX includes a ready-to-use [`render.yaml`](./render.yaml) blueprint for zer
 ## 📱 Building the Android App
 
 ### Download Pre-Built APK
-Download the latest official release APK (`v2.5.31+`) from the **GitHub Releases** page.
+Download the latest official release APK (`v2.9.7+`) from the **GitHub Releases** page.
 
 ### Build from Source
 1. Configure your server base URL in `android/app/src/main/assets/server_url.txt` (e.g., `https://your-rosterx-server.example.com/`).
@@ -170,7 +181,7 @@ cd android
 
 | Category | Endpoints |
 |---|---|
-| **Discovery & Health** | `GET /api/server-info`, `GET /api/test-connection`, `GET /.well-known/assetlinks.json`, `GET /open/*` |
+| **Discovery & Health** | `GET /api/server-info` (supports `?light=1`), `GET /api/app-config`, `GET /api/test-connection`, `GET /.well-known/assetlinks.json`, `GET /open/*` |
 | **Authentication & Security** | `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/change-password`, `POST /api/auth/send-otp`, `POST /api/auth/verify-otp` |
 | **Team Directory & Profiles** | `GET /api/engineers`, `POST /api/engineers`, `POST /api/engineers/delete`, `POST /api/users/profile`, `POST /api/users/avatar`, `GET /api/users/{username}/avatar`, `POST /api/users/fcm-token` |
 | **Rosters & Snapshots** | `GET /api/roster/{monthKey}`, `POST /api/roster`, `GET /api/roster-backups/{monthKey}`, `POST /api/roster-backups/restore`, `GET /api/constraints`, `POST /api/constraints` |
@@ -189,6 +200,8 @@ RosterX/
 ├── render.yaml                # Cloud deployment blueprint
 ├── requirements.txt           # Python runtime dependencies
 ├── .env.example               # Environment configuration template
+├── .github/workflows/
+│   └── build-apk.yml          # Automated Debug & Release APK build workflow
 ├── web/                       # Responsive Web Operations Console & iOS PWA Self-Service Portal
 │   ├── index.html             # Admin Control Center, Roster Matrix & AI Copilot
 │   ├── login.html             # Unified Login & Email OTP Recovery
@@ -198,13 +211,13 @@ RosterX/
 └── android/                   # Native Android App (Kotlin, Jetpack Compose, Material 3, Hilt)
     └── app/src/main/
         ├── AndroidManifest.xml
-        ├── res/               # Adaptive icons, launcher shortcuts, splash themes & widgets
+        ├── res/               # Adaptive & festive icons, launcher shortcuts, splash themes & widgets
         └── java/com/rosterx/
             ├── data/          # Retrofit API service, repositories & session manager
             ├── domain/        # Models, shift rules & AI roster service
             ├── presentation/  # Admin, Manager, Engineer screens & Neumorphic components
-            ├── util/          # Biometrics, calendar sync exporter & date utilities
-            ├── widget/        # Resizable home-screen shift widget provider
+            ├── util/          # Biometrics, calendar sync, DynamicIconManager & date utilities
+            ├── widget/        # Shift Coverage, Server Status Monitor & Shift Check-in widgets
             └── worker/        # Background roster sync & FCM messaging service
 ```
 
