@@ -1462,7 +1462,7 @@ fun EngineerPortalScreen(
                                         onDismissUpdateBanner = onDismissUpdateBanner
                                     )
                                     1 -> TeamShiftsView(state, viewModel::previousDay, viewModel::nextDay, onJumpToToday = { viewModel.selectDate(LocalDate.now()) })
-                                    2 -> MonthRosterView(state, viewModel::previousMonth, viewModel::nextMonth, viewModel::updateSearchQuery)
+                                    2 -> MonthRosterView(state, viewModel::previousMonth, viewModel::nextMonth, viewModel::updateSearchQuery, onRetryMonth = viewModel::retryGridLoad)
                                     3 -> NotificationsTab(
                                         state = AdminRosterState(
                                             engineers = state.engineers,
@@ -1524,9 +1524,10 @@ fun EngineerPortalScreen(
                                         onNavigateToTeam = { selectedTab = 1 },
                                         onSyncRecorded = viewModel::recordCalendarSync,
                                         onSyncCleared = viewModel::clearCalendarSync,
-                                        onCalendarAccountsDiscovered = viewModel::syncDeviceCalendarAccounts
+                                        onCalendarAccountsDiscovered = viewModel::syncDeviceCalendarAccounts,
+                                        onRetryMonth = viewModel::retryGridLoad
                                     )
-                                    3 -> MonthRosterView(state, viewModel::previousMonth, viewModel::nextMonth, viewModel::updateSearchQuery)
+                                    3 -> MonthRosterView(state, viewModel::previousMonth, viewModel::nextMonth, viewModel::updateSearchQuery, onRetryMonth = viewModel::retryGridLoad)
                                     4 -> MoreHubView(
                                         state = state,
                                         isAdmin = false,
@@ -4685,14 +4686,18 @@ fun MyCalendarView(
 
     onSyncRecorded: ((month: String, count: Int, target: String) -> Unit)? = null,
     onSyncCleared: ((month: String) -> Unit)? = null,
-    onCalendarAccountsDiscovered: ((List<com.rosterx.util.DeviceCalendar>) -> Unit)? = null
+    onCalendarAccountsDiscovered: ((List<com.rosterx.util.DeviceCalendar>) -> Unit)? = null,
+    onRetryMonth: (() -> Unit)? = null
 ) {
 
     val yearMonth = YearMonth.of(state.gridYear, state.gridMonth)
     val daysInMonth = yearMonth.lengthOfMonth()
     val firstDayOfWeek = yearMonth.atDay(1).dayOfWeek.value
     val engineer = state.loggedInEngineer
-    val roster = getRosterForEngineer(state.gridRoster, engineer)
+    val expectedMonthKey = String.format(Locale.US, "%d-%02d", state.gridYear, state.gridMonth)
+    val isMonthReady = !state.isGridLoading && state.gridRosterMonthKey == expectedMonthKey && state.gridLoadError == null
+    val roster = if (isMonthReady) getRosterForEngineer(state.gridRoster, engineer) else emptyMap()
+    val showCalendarSkeleton = state.isGridLoading || (state.gridLoadError == null && state.gridRosterMonthKey != expectedMonthKey)
 
     val today = LocalDate.now()
     val themeAccent = LocalThemeAccent.current
@@ -4814,7 +4819,22 @@ fun MyCalendarView(
                     val leadingBlanks = currentYM.atDay(1).dayOfWeek.value - 1
                     val totalSlots = leadingBlanks + currentDaysCount
                     val weekCount = ((totalSlots + 6) / 7).coerceAtLeast(1)
+                    val currentYMKey = String.format(Locale.US, "%d-%02d", currentYM.year, currentYM.monthValue)
+                    val cellMonthMatches = isMonthReady && currentYMKey == expectedMonthKey
 
+                    if (state.gridLoadError != null && currentYMKey == expectedMonthKey) {
+                        com.rosterx.presentation.components.MonthLoadErrorState(
+                            monthLabel = "${currentYM.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${currentYM.year}",
+                            errorMessage = state.gridLoadError,
+                            onRetry = { onRetryMonth?.invoke() }
+                        )
+                    } else if (showCalendarSkeleton || !cellMonthMatches) {
+                        com.rosterx.presentation.components.CalendarSkeletonGrid(
+                            daysInMonth = currentDaysCount,
+                            leadingBlanks = leadingBlanks,
+                            rowCount = weekCount
+                        )
+                    } else {
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -4911,6 +4931,7 @@ fun MyCalendarView(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -5113,6 +5134,86 @@ fun MyCalendarView(
 
                 val currentFirstDayOfWeek = currentYM.atDay(1).dayOfWeek.value
 
+                val currentLeadingBlanks = currentFirstDayOfWeek - 1
+
+                val currentYMKey = String.format(Locale.US, "%d-%02d", currentYM.year, currentYM.monthValue)
+
+                val cellMonthMatches = isMonthReady && currentYMKey == expectedMonthKey
+
+                val weekRows = ((currentLeadingBlanks + currentDaysCount + 6) / 7).coerceAtLeast(5)
+
+
+
+                if (state.gridLoadError != null && currentYMKey == expectedMonthKey) {
+
+                    com.rosterx.presentation.components.MonthLoadErrorState(
+
+                        monthLabel = "${currentYM.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${currentYM.year}",
+
+                        errorMessage = state.gridLoadError,
+
+                        onRetry = { onRetryMonth?.invoke() },
+
+                        modifier = Modifier.height(260.dp)
+
+                    )
+
+                } else if (showCalendarSkeleton || !cellMonthMatches) {
+
+                    Column(
+
+                        modifier = Modifier
+
+                            .fillMaxWidth()
+
+                            .height((weekRows * 52).dp),
+
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+
+                    ) {
+
+                        val daysOfWeek = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+                        Row(modifier = Modifier.fillMaxWidth()) {
+
+                            daysOfWeek.forEach { d ->
+
+                                Text(
+
+                                    text = d,
+
+                                    textAlign = TextAlign.Center,
+
+                                    fontWeight = FontWeight.Bold,
+
+                                    color = NeumorphicTokens.TextMuted,
+
+                                    fontSize = 11.sp,
+
+                                    modifier = Modifier.weight(1f)
+
+                                )
+
+                            }
+
+                        }
+
+                        com.rosterx.presentation.components.CalendarSkeletonGrid(
+
+                            daysInMonth = currentDaysCount,
+
+                            leadingBlanks = currentLeadingBlanks,
+
+                            rowCount = weekRows,
+
+                            modifier = Modifier.weight(1f)
+
+                        )
+
+                    }
+
+                } else {
+
 
 
                 LazyVerticalGrid(
@@ -5259,6 +5360,8 @@ fun MyCalendarView(
                             }
                         }
                     }
+
+                }
 
                 }
 
@@ -5410,7 +5513,9 @@ fun MonthRosterView(
 
     onNextMonth: () -> Unit,
 
-    onSearchQueryChanged: (String) -> Unit
+    onSearchQueryChanged: (String) -> Unit,
+
+    onRetryMonth: (() -> Unit)? = null
 
 ) {
 
@@ -5420,9 +5525,13 @@ fun MonthRosterView(
 
     val scrollState = rememberScrollState()
 
+    val expectedMonthKey = String.format(Locale.US, "%d-%02d", state.gridYear, state.gridMonth)
+    val isMonthReady = !state.isGridLoading && state.gridRosterMonthKey == expectedMonthKey && state.gridLoadError == null
+    val showGridSkeleton = state.isGridLoading || (state.gridLoadError == null && state.gridRosterMonthKey != expectedMonthKey)
 
 
-    val filteredEngineers = remember(state.engineers, state.searchQuery, state.gridYear, state.gridMonth, state.gridRoster) {
+
+    val filteredEngineers = remember(state.engineers, state.searchQuery, state.gridYear, state.gridMonth, state.gridRoster, isMonthReady) {
         val nonManagement = state.engineers.filter { !it.isManagementAccount }
         val sorted = sortEngineersByWeekOffs(nonManagement)
         val active = filterEngineersByResignation(sorted, state.gridYear, state.gridMonth, 1, state.gridRoster)
@@ -5600,13 +5709,19 @@ fun MonthRosterView(
 
 
 
-        if (state.isGridLoading) {
+        if (state.gridLoadError != null) {
 
-            Box(modifier = Modifier.fillMaxSize()) {
+            com.rosterx.presentation.components.MonthLoadErrorState(
+                monthLabel = "${yearMonth.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${yearMonth.year}",
+                errorMessage = state.gridLoadError,
+                onRetry = { onRetryMonth?.invoke() }
+            )
 
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+        } else if (showGridSkeleton) {
 
-            }
+            com.rosterx.presentation.components.RosterMatrixSkeleton(
+                compact = isLandscape
+            )
 
         } else {
 

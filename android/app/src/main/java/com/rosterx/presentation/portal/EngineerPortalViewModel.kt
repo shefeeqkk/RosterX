@@ -53,6 +53,8 @@ data class PortalState(
 
     val liveRoster: Map<String, Map<String, ShiftCode>> = emptyMap(),
 
+    val liveRosterMonthKey: String = "",
+
     val yesterdayRoster: Map<String, Map<String, ShiftCode>> = emptyMap(),
 
     val nextMonthRoster: Map<String, Map<String, ShiftCode>> = emptyMap(),
@@ -62,6 +64,10 @@ data class PortalState(
     // Grid Roster (Independently navigated in Month Roster tab)
 
     val gridRoster: Map<String, Map<String, ShiftCode>> = emptyMap(),
+
+    val gridRosterMonthKey: String = "",
+
+    val gridLoadError: String? = null,
 
     val gridYear: Int = LocalDate.now().year,
 
@@ -152,6 +158,8 @@ class EngineerPortalViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(PortalState(currentBaseUrl = sessionManager.getBaseUrl()))
     private val rosterCache = mutableMapOf<String, Map<String, Map<String, ShiftCode>>>()
+    private var gridFetchJob: kotlinx.coroutines.Job? = null
+    private var liveFetchJob: kotlinx.coroutines.Job? = null
 
 
     val state: StateFlow<PortalState> = _state.asStateFlow()
@@ -268,10 +276,15 @@ class EngineerPortalViewModel @Inject constructor(
                 val cachedNext = if (forceRefresh) null else rosterCache[nextMonthKey]
 
                 if (cachedLive != null && _state.value.engineers.isNotEmpty()) {
+                    val gridMatchesLive = gridMonthKey == liveMonthKey
+                    val appliedGrid = if (gridMatchesLive) cachedLive else cachedGrid
+                    val appliedGridKey = if (appliedGrid != null) gridMonthKey else _state.value.gridRosterMonthKey
                     _state.value = _state.value.copy(
                         liveRoster = cachedLive,
+                        liveRosterMonthKey = liveMonthKey,
                         nextMonthRoster = cachedNext ?: emptyMap(),
-                        gridRoster = cachedGrid ?: (if (gridMonthKey == liveMonthKey) cachedLive else emptyMap()),
+                        gridRoster = appliedGrid ?: _state.value.gridRoster,
+                        gridRosterMonthKey = appliedGridKey,
                         isLoading = false
                     )
                 } else if (!silent) {
@@ -365,13 +378,22 @@ class EngineerPortalViewModel @Inject constructor(
             }
 
             // --- PHASE 1 COMPLETE: DISMISS LOADING SPINNER AND SHOW DASHBOARD INSTANTLY ---
+            val activeLiveKey = String.format(Locale.US, "%d-%02d", _state.value.selectedDate.year, _state.value.selectedDate.monthValue)
+            val activeGridKey = String.format(Locale.US, "%d-%02d", _state.value.gridYear, _state.value.gridMonth)
+            val shouldUpdateLive = liveMonthKey == activeLiveKey && liveRosterResult.isSuccess
+            val shouldUpdateGrid = gridMonthKey == activeGridKey && gridMonthKey == liveMonthKey && liveRosterResult.isSuccess
+
             _state.value = _state.value.copy(
                 isLoading = false,
                 engineers = engineers,
-                liveRoster = effectiveLive,
+                liveRoster = if (shouldUpdateLive) effectiveLive else _state.value.liveRoster,
+                liveRosterMonthKey = if (shouldUpdateLive) liveMonthKey else _state.value.liveRosterMonthKey,
                 yesterdayRoster = yesterdayRosterMap,
                 nextMonthRoster = cachedNext ?: emptyMap(),
-                gridRoster = if (gridMonthKey == liveMonthKey) effectiveLive else (rosterCache[gridMonthKey] ?: emptyMap()),
+                gridRoster = if (shouldUpdateGrid) effectiveLive else _state.value.gridRoster,
+                gridRosterMonthKey = if (shouldUpdateGrid) gridMonthKey else _state.value.gridRosterMonthKey,
+                isGridLoading = if (shouldUpdateGrid) false else _state.value.isGridLoading,
+                gridLoadError = if (shouldUpdateGrid) null else _state.value.gridLoadError,
                 isConnected = true,
                 errorMessage = null
             )
@@ -408,7 +430,7 @@ class EngineerPortalViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 // 1. Grid Roster (if different from liveMonthKey)
-                var gridRosterMap = _state.value.gridRoster
+                var fetchedGridRosterMap: Map<String, Map<String, ShiftCode>>? = null
                 if (gridMonthKey != liveMonthKey && !rosterCache.containsKey(gridMonthKey)) {
                     val gridRes = repository.getRoster(gridMonthKey)
                     if (gridRes.isSuccess) {
@@ -422,7 +444,7 @@ class EngineerPortalViewModel @Inject constructor(
                             map[engId] = shiftMap
                         }
                         rosterCache[gridMonthKey] = map
-                        gridRosterMap = map
+                        fetchedGridRosterMap = map
                     }
                 }
 
@@ -497,8 +519,14 @@ class EngineerPortalViewModel @Inject constructor(
                 // 4. Server Diagnostics
                 val diag = repository.getServerDiagnostics()
 
+                val activeGridKeyNow = String.format(Locale.US, "%d-%02d", _state.value.gridYear, _state.value.gridMonth)
+                val shouldApplyPrefetchedGrid = fetchedGridRosterMap != null && gridMonthKey == activeGridKeyNow
+
                 _state.value = _state.value.copy(
-                    gridRoster = gridRosterMap,
+                    gridRoster = if (shouldApplyPrefetchedGrid) fetchedGridRosterMap!! else _state.value.gridRoster,
+                    gridRosterMonthKey = if (shouldApplyPrefetchedGrid) gridMonthKey else _state.value.gridRosterMonthKey,
+                    isGridLoading = if (shouldApplyPrefetchedGrid) false else _state.value.isGridLoading,
+                    gridLoadError = if (shouldApplyPrefetchedGrid) null else _state.value.gridLoadError,
                     yesterdayRoster = resolvedYesterday,
                     nextMonthRoster = resolvedNext,
                     constraints = loadedConstraints,
@@ -734,17 +762,21 @@ class EngineerPortalViewModel @Inject constructor(
     }
 
     fun resetToCurrentDateAndMonth() {
+        gridFetchJob?.cancel()
+        liveFetchJob?.cancel()
         val today = LocalDate.now()
-        val currentKey = String.format(Locale.US, "%d-%02d", today.year, today.monthValue)
-        val cached = rosterCache[currentKey]
         _state.value = _state.value.copy(
             selectedDate = today,
             gridYear = today.year,
             gridMonth = today.monthValue,
-            liveRoster = cached ?: _state.value.liveRoster,
-            gridRoster = cached ?: _state.value.gridRoster
+            liveRoster = emptyMap(),
+            liveRosterMonthKey = "",
+            gridRoster = emptyMap(),
+            gridRosterMonthKey = "",
+            isGridLoading = true,
+            gridLoadError = null
         )
-        loadData(silent = cached != null && _state.value.engineers.isNotEmpty())
+        loadData(silent = false)
     }
 
     fun selectDate(date: LocalDate) {
@@ -752,24 +784,30 @@ class EngineerPortalViewModel @Inject constructor(
         val newKey = String.format(Locale.US, "%d-%02d", date.year, date.monthValue)
         _state.value = _state.value.copy(selectedDate = date)
         analyticsManager.logEvent("team_shifts_date_selected", mapOf("date" to date.toString()))
-        if (oldKey != newKey || _state.value.liveRoster.isEmpty()) {
+        if (oldKey != newKey || _state.value.liveRosterMonthKey != newKey || _state.value.liveRoster.isEmpty()) {
             loadLiveRosterOnly()
         }
     }
 
     private fun loadLiveRosterOnly() {
-        viewModelScope.launch {
+        liveFetchJob?.cancel()
+        liveFetchJob = viewModelScope.launch {
             val selected = _state.value.selectedDate
             val liveMonthKey = String.format(Locale.US, "%d-%02d", selected.year, selected.monthValue)
-            val cached = rosterCache[liveMonthKey]
-            if (cached != null) {
-                _state.value = _state.value.copy(liveRoster = cached)
-            }
+            _state.value = _state.value.copy(
+                liveRoster = emptyMap(),
+                liveRosterMonthKey = ""
+            )
 
             val liveRosterResult = repository.getRoster(liveMonthKey)
-            val liveRosterMap = mutableMapOf<String, Map<String, ShiftCode>>()
+            val activeLiveKey = String.format(Locale.US, "%d-%02d", _state.value.selectedDate.year, _state.value.selectedDate.monthValue)
+            if (liveMonthKey != activeLiveKey) {
+                return@launch
+            }
+
             if (liveRosterResult.isSuccess) {
                 val rawRoster = liveRosterResult.getOrNull() ?: emptyMap()
+                val liveRosterMap = mutableMapOf<String, Map<String, ShiftCode>>()
                 rawRoster.forEach { (engId, daysMap) ->
                     val shiftMap = mutableMapOf<String, ShiftCode>()
                     daysMap.forEach { (day, shiftStr) ->
@@ -778,7 +816,10 @@ class EngineerPortalViewModel @Inject constructor(
                     liveRosterMap[engId] = shiftMap
                 }
                 rosterCache[liveMonthKey] = liveRosterMap
-                _state.value = _state.value.copy(liveRoster = liveRosterMap)
+                _state.value = _state.value.copy(
+                    liveRoster = liveRosterMap,
+                    liveRosterMonthKey = liveMonthKey
+                )
             }
         }
     }
@@ -792,6 +833,7 @@ class EngineerPortalViewModel @Inject constructor(
     }
 
     fun previousMonth() {
+        gridFetchJob?.cancel()
         var newMonth = _state.value.gridMonth - 1
         var newYear = _state.value.gridYear
         if (newMonth < 1) {
@@ -799,18 +841,20 @@ class EngineerPortalViewModel @Inject constructor(
             newYear--
         }
         val gridMonthKey = String.format(Locale.US, "%d-%02d", newYear, newMonth)
-        val cached = rosterCache[gridMonthKey]
         _state.value = _state.value.copy(
-            gridYear = newYear, 
+            gridYear = newYear,
             gridMonth = newMonth,
-            gridRoster = cached ?: emptyMap(),
-            isGridLoading = cached == null
+            gridRoster = emptyMap(),
+            gridRosterMonthKey = "",
+            isGridLoading = true,
+            gridLoadError = null
         )
         analyticsManager.logEvent("month_roster_changed", mapOf("month_key" to gridMonthKey, "direction" to "prev"))
         loadGridRosterOnly()
     }
 
     fun nextMonth() {
+        gridFetchJob?.cancel()
         var newMonth = _state.value.gridMonth + 1
         var newYear = _state.value.gridYear
         if (newMonth > 12) {
@@ -818,38 +862,52 @@ class EngineerPortalViewModel @Inject constructor(
             newYear++
         }
         val gridMonthKey = String.format(Locale.US, "%d-%02d", newYear, newMonth)
-        val cached = rosterCache[gridMonthKey]
         _state.value = _state.value.copy(
-            gridYear = newYear, 
+            gridYear = newYear,
             gridMonth = newMonth,
-            gridRoster = cached ?: emptyMap(),
-            isGridLoading = cached == null
+            gridRoster = emptyMap(),
+            gridRosterMonthKey = "",
+            isGridLoading = true,
+            gridLoadError = null
         )
         analyticsManager.logEvent("month_roster_changed", mapOf("month_key" to gridMonthKey, "direction" to "next"))
         loadGridRosterOnly()
     }
 
+    fun retryGridLoad() {
+        gridFetchJob?.cancel()
+        _state.value = _state.value.copy(
+            gridRoster = emptyMap(),
+            gridRosterMonthKey = "",
+            isGridLoading = true,
+            gridLoadError = null
+        )
+        loadGridRosterOnly()
+    }
+
     private fun loadGridRosterOnly() {
-        viewModelScope.launch {
+        gridFetchJob?.cancel()
+        gridFetchJob = viewModelScope.launch {
             val gridMonthKey = String.format(Locale.US, "%d-%02d", _state.value.gridYear, _state.value.gridMonth)
-            val cached = rosterCache[gridMonthKey]
-            if (cached != null) {
-                _state.value = _state.value.copy(gridRoster = cached, isGridLoading = false)
-            } else {
-                _state.value = _state.value.copy(gridRoster = emptyMap(), isGridLoading = true)
-            }
+            // Always clear and show skeleton until fresh server data for this exact month arrives
+            _state.value = _state.value.copy(
+                gridRoster = emptyMap(),
+                gridRosterMonthKey = "",
+                isGridLoading = true,
+                gridLoadError = null
+            )
 
             val gridRosterResult = repository.getRoster(gridMonthKey)
 
-            // Race condition guard: ignore if user navigated away while network request was in-flight
+            // Strict race condition guard: ignore if user navigated away while network request was in-flight
             val activeKey = String.format(Locale.US, "%d-%02d", _state.value.gridYear, _state.value.gridMonth)
             if (gridMonthKey != activeKey) {
                 return@launch
             }
 
-            val gridRosterMap = mutableMapOf<String, Map<String, ShiftCode>>()
             if (gridRosterResult.isSuccess) {
                 val rawRoster = gridRosterResult.getOrNull() ?: emptyMap()
+                val gridRosterMap = mutableMapOf<String, Map<String, ShiftCode>>()
                 rawRoster.forEach { (engId, daysMap) ->
                     val shiftMap = mutableMapOf<String, ShiftCode>()
                     daysMap.forEach { (day, shiftStr) ->
@@ -860,13 +918,17 @@ class EngineerPortalViewModel @Inject constructor(
                 rosterCache[gridMonthKey] = gridRosterMap
                 _state.value = _state.value.copy(
                     isGridLoading = false,
-                    gridRoster = gridRosterMap
+                    gridRoster = gridRosterMap,
+                    gridRosterMonthKey = gridMonthKey,
+                    gridLoadError = null
                 )
             } else {
                 rosterCache.remove(gridMonthKey)
                 _state.value = _state.value.copy(
                     isGridLoading = false,
-                    gridRoster = emptyMap()
+                    gridRoster = emptyMap(),
+                    gridRosterMonthKey = "",
+                    gridLoadError = gridRosterResult.exceptionOrNull()?.message ?: "Failed to load roster for $gridMonthKey."
                 )
             }
         }

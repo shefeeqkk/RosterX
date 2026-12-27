@@ -49,6 +49,10 @@ data class AdminRosterState(
 
     val roster: Map<String, Map<String, ShiftCode>> = emptyMap(),
 
+    val loadedRosterMonthKey: String = "",
+
+    val rosterLoadError: String? = null,
+
     val currentYear: Int = LocalDate.now().year,
 
     val currentMonth: Int = LocalDate.now().monthValue,
@@ -101,19 +105,22 @@ class AdminRosterViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(AdminRosterState())
     private val rosterCache = mutableMapOf<String, Map<String, Map<String, ShiftCode>>>()
+    private var loadDataJob: kotlinx.coroutines.Job? = null
     val state: StateFlow<AdminRosterState> = _state.asStateFlow()
     val currentUser = sessionManager.currentUser
 
     fun resetToCurrentMonth() {
+        loadDataJob?.cancel()
         val now = LocalDate.now()
-        val monthKey = String.format(Locale.US, "%d-%02d", now.year, now.monthValue)
-        val cached = rosterCache[monthKey]
         _state.value = _state.value.copy(
             currentYear = now.year,
             currentMonth = now.monthValue,
-            roster = cached ?: _state.value.roster
+            roster = emptyMap(),
+            loadedRosterMonthKey = "",
+            rosterLoadError = null,
+            isLoading = true
         )
-        loadData(silent = cached != null && _state.value.engineers.isNotEmpty())
+        loadData(silent = false)
     }
 
     init {
@@ -219,17 +226,18 @@ class AdminRosterViewModel @Inject constructor(
     }
 
     fun loadData(silent: Boolean = false, onComplete: (() -> Unit)? = null) {
-        viewModelScope.launch {
+        loadDataJob?.cancel()
+        loadDataJob = viewModelScope.launch {
             try {
                 val monthKey = String.format(Locale.US, "%d-%02d", _state.value.currentYear, _state.value.currentMonth)
-                val cachedRoster = rosterCache[monthKey]
-                if (cachedRoster != null && _state.value.engineers.isNotEmpty()) {
+                if (!silent) {
                     _state.value = _state.value.copy(
-                        roster = cachedRoster,
-                        isLoading = false
+                        isLoading = true,
+                        roster = emptyMap(),
+                        loadedRosterMonthKey = "",
+                        rosterLoadError = null,
+                        errorMessage = null
                     )
-                } else if (!silent) {
-                    _state.value = _state.value.copy(isLoading = true, errorMessage = null)
                 }
 
                 // --- PHASE 1: PARALLEL CONCURRENT FETCH FOR DASHBOARD ESSENTIALS ---
@@ -268,17 +276,19 @@ class AdminRosterViewModel @Inject constructor(
                     rosterCache.remove(monthKey)
                 }
 
-                // Race condition guard: ignore if user navigated away while network request was in-flight
+                // Strict race condition guard: ignore if user navigated away while network request was in-flight
                 val activeKey = String.format(Locale.US, "%d-%02d", _state.value.currentYear, _state.value.currentMonth)
                 if (monthKey != activeKey) {
                     return@launch
                 }
 
-                // --- PHASE 1 COMPLETE: DISMISS LOADING SPINNER IMMEDIATELY ---
+                // --- PHASE 1 COMPLETE: DISMISS LOADING SKELETON ONLY WHEN VERIFIED ---
                 _state.value = _state.value.copy(
                     isLoading = false,
                     engineers = if (engineers.isNotEmpty()) engineers else _state.value.engineers,
-                    roster = if (rosterResult.isSuccess) rosterMap else emptyMap()
+                    roster = if (rosterResult.isSuccess) rosterMap else emptyMap(),
+                    loadedRosterMonthKey = if (rosterResult.isSuccess) monthKey else "",
+                    rosterLoadError = if (rosterResult.isSuccess) null else (rosterResult.exceptionOrNull()?.message ?: "Failed to load roster for $monthKey.")
                 )
 
                 onComplete?.invoke()
@@ -387,39 +397,52 @@ class AdminRosterViewModel @Inject constructor(
 
 
     fun previousMonth() {
+        loadDataJob?.cancel()
         var newMonth = _state.value.currentMonth - 1
         var newYear = _state.value.currentYear
         if (newMonth < 1) {
             newMonth = 12
             newYear--
         }
-        val monthKey = String.format(Locale.US, "%d-%02d", newYear, newMonth)
-        val cached = rosterCache[monthKey]
         _state.value = _state.value.copy(
-            currentYear = newYear, 
-            currentMonth = newMonth, 
-            roster = cached ?: emptyMap(),
-            isLoading = cached == null
+            currentYear = newYear,
+            currentMonth = newMonth,
+            roster = emptyMap(),
+            loadedRosterMonthKey = "",
+            rosterLoadError = null,
+            isLoading = true
         )
-        loadData()
+        loadData(silent = false)
     }
 
     fun nextMonth() {
+        loadDataJob?.cancel()
         var newMonth = _state.value.currentMonth + 1
         var newYear = _state.value.currentYear
         if (newMonth > 12) {
             newMonth = 1
             newYear++
         }
-        val monthKey = String.format(Locale.US, "%d-%02d", newYear, newMonth)
-        val cached = rosterCache[monthKey]
         _state.value = _state.value.copy(
-            currentYear = newYear, 
-            currentMonth = newMonth, 
-            roster = cached ?: emptyMap(),
-            isLoading = cached == null
+            currentYear = newYear,
+            currentMonth = newMonth,
+            roster = emptyMap(),
+            loadedRosterMonthKey = "",
+            rosterLoadError = null,
+            isLoading = true
         )
-        loadData()
+        loadData(silent = false)
+    }
+
+    fun retryLoad() {
+        loadDataJob?.cancel()
+        _state.value = _state.value.copy(
+            roster = emptyMap(),
+            loadedRosterMonthKey = "",
+            rosterLoadError = null,
+            isLoading = true
+        )
+        loadData(silent = false)
     }
 
 

@@ -245,7 +245,9 @@ fun MonthRostersTab(
 
     initialSearchQuery: String = "",
 
-    isReadOnly: Boolean = false
+    isReadOnly: Boolean = false,
+
+    onRetryMonth: () -> Unit = {}
 
 ) {
 
@@ -254,6 +256,10 @@ fun MonthRostersTab(
     val daysInMonth = yearMonth.lengthOfMonth()
 
     val scrollState = rememberScrollState()
+
+    val expectedMonthKey = String.format(java.util.Locale.US, "%d-%02d", state.currentYear, state.currentMonth)
+    val isMonthReady = !state.isLoading && state.loadedRosterMonthKey == expectedMonthKey && state.rosterLoadError == null
+    val showGridSkeleton = state.isLoading || (state.rosterLoadError == null && state.loadedRosterMonthKey != expectedMonthKey)
 
     // Strict Grid Isolation: Consumes 100% of horizontal delta on table rows even at Day 1 / Day 31.
     // The grid NEVER switches tabs when reaching the end; swiping only switches tabs below the grid!
@@ -274,7 +280,9 @@ fun MonthRostersTab(
 
     var searchQuery by remember(initialSearchQuery) { mutableStateOf(initialSearchQuery) }
 
-    var mutableRoster by remember(state.roster) { mutableStateOf(state.roster) }
+    var mutableRoster by remember(state.loadedRosterMonthKey, state.roster, isMonthReady) {
+        mutableStateOf(if (isMonthReady) state.roster else emptyMap())
+    }
 
     var lockedCells by remember { mutableStateOf(mutableSetOf<Pair<String, String>>()) }
 
@@ -1219,6 +1227,17 @@ fun MonthRostersTab(
 
 
 
+            if (state.rosterLoadError != null) {
+                com.rosterx.presentation.components.MonthLoadErrorState(
+                    monthLabel = "${yearMonth.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${yearMonth.year}",
+                    errorMessage = state.rosterLoadError,
+                    onRetry = onRetryMonth
+                )
+            } else if (showGridSkeleton) {
+                com.rosterx.presentation.components.RosterMatrixSkeleton(
+                    compact = isLandscape
+                )
+            } else {
             Surface(
 
                 modifier = Modifier.fillMaxSize(),
@@ -1630,6 +1649,7 @@ fun MonthRostersTab(
                     }
                 }
             }
+            }
 
         }
 
@@ -1637,7 +1657,7 @@ fun MonthRostersTab(
 
         // Floating Action Button for Publishing (Prominent, floating cleanly on bottom-start above the bottom dock)
 
-        if (!isReadOnly) {
+        if (!isReadOnly && isMonthReady) {
 
             ExtendedFloatingActionButton(
 

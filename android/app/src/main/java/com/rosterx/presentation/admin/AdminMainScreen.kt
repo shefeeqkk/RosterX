@@ -630,7 +630,8 @@ fun AdminMainScreen(
                                             onLoadBackups = viewModel::loadBackups,
                                             onRestoreBackup = viewModel::restoreBackup,
                                             initialSearchQuery = targetEngineerSearch,
-                                            isReadOnly = isManagerReadOnly
+                                            isReadOnly = isManagerReadOnly,
+                                            onRetryMonth = viewModel::retryLoad
                                         )
                                         3 -> NotificationsTab(
                                             state = state,
