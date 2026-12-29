@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.12.0"
-SERVER_BUILD_CODE = 234
+SERVER_VERSION = "2.12.1"
+SERVER_BUILD_CODE = 235
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -1689,7 +1689,7 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
 
         if mode == "excluded" or rule.get("is_excluded") is True or is_appr or user_cap == 0:
             excluded_unames.add(uname)
-        elif is_continuous_mode or (rule.get("fixed_nights") is not None and str(rule.get("fixed_nights")).strip() != ""):
+        elif is_continuous_mode or (mode == "" and rule.get("fixed_nights") is not None and str(rule.get("fixed_nights")).strip() != ""):
             raw_fixed = _parse_int_rule(rule, ("fixed_nights",), user_cap)
             target = user_cap if is_continuous_mode and raw_fixed <= 0 else min(raw_fixed, user_cap)
             # If user is in continuous mode and didn't explicitly constrain below cap, honor variable Cap
@@ -1889,7 +1889,7 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
         elif uname in fixed_unames:
             u_cap = cap_by_uname.get(uname, fixed_unames[uname]["target"])
             already = assigned_ns.count(uname)
-            c = min(u_cap, max(already, already + max(0, fixed_unames[uname]["target"] - already)))
+            c = min(u_cap, already + max(0, fixed_unames[uname]["target"]))
             cand_caps[uname] = c
             total_capacity += c
         else:
@@ -1927,7 +1927,23 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
         if assigned_ns[d] is not None:
             last_night_day[assigned_ns[d]] = d
 
+    # Fast pre-flight check: if any unassigned day has 0 eligible engineers (even pushing default weekly OFF), fail fast!
+    impossible_days = []
+    for d in range(total_days):
+        if assigned_ns[d] is not None:
+            continue
+        if not any(can_work_ns_pushing_default_off(u, d) and ns_counts.get(u, 0) < cand_caps.get(u, 0) for u in grid.keys() if u not in excluded_unames):
+            impossible_days.append(d + 1)
+
+    bt_nodes = [0]
+    BT_MAX_NODES = 30000
+
     def solve_backtracking(day_idx):
+        if impossible_days:
+            return False
+        bt_nodes[0] += 1
+        if bt_nodes[0] > BT_MAX_NODES:
+            return False
         if day_idx >= total_days:
             return True
 
@@ -2012,12 +2028,94 @@ def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leave
         return False
 
     success = solve_backtracking(0)
+
+    # Smart fallback: if backtracking left gap day(s) blocked ONLY by movable default weekly OFFs,
+    # try assigning them to an eligible engineer with remaining cap while pushing that weekly OFF.
+    if (not success or None in assigned_ns) and not baseline_only:
+        fallback_pool = [u for u in grid.keys() if u not in excluded_unames]
+        for d in range(total_days):
+            if assigned_ns[d] is not None:
+                continue
+            candidates = []
+            for cand in fallback_pool:
+                if ns_counts.get(cand, 0) >= cand_caps.get(cand, 0):
+                    continue
+                if not can_work_ns_pushing_default_off(cand, d):
+                    continue
+                # Respect consecutive block limit including both left & right neighbors
+                left_s = 0
+                bd = d - 1
+                while bd >= 0 and assigned_ns[bd] == cand:
+                    left_s += 1
+                    bd -= 1
+                right_s = 0
+                fd = d + 1
+                while fd < total_days and assigned_ns[fd] == cand:
+                    right_s += 1
+                    fd += 1
+                if (left_s + 1 + right_s) > max_block_by_uname.get(cand, 5):
+                    continue
+                needs_push = 1 if d in default_off_days.get(cand, set()) else 0
+                # Rest check against nearest non-adjacent NS
+                too_close = 0
+                if left_s == 0:
+                    for off in range(1, post_night_rest_days + 1):
+                        if d - off >= 0 and assigned_ns[d - off] == cand:
+                            too_close = 1
+                if right_s == 0:
+                    for off in range(1, post_night_rest_days + 1):
+                        if d + off < total_days and assigned_ns[d + off] == cand:
+                            too_close = 1
+                rem_cap = cand_caps.get(cand, 0) - ns_counts.get(cand, 0)
+                candidates.append(((needs_push, too_close, -rem_cap, ns_counts.get(cand, 0)), cand, needs_push))
+            if candidates:
+                candidates.sort(key=lambda x: x[0])
+                _, chosen_u, needs_push = candidates[0]
+                if needs_push:
+                    protected = set(range(max(0, d - 1), min(total_days, d + 1 + post_night_rest_days)))
+                    push_default_off(chosen_u, d, protected, assigned_ns, f"coverage fallback for Day {d + 1}")
+                assigned_ns[d] = chosen_u
+                ns_counts[chosen_u] = ns_counts.get(chosen_u, 0) + 1
+                if d > last_night_day.get(chosen_u, -999):
+                    last_night_day[chosen_u] = d
+                chosen_name = eng_by_uname.get(chosen_u, {}).get("name") or chosen_u
+                solver_warnings.append(f"{chosen_name}: Assigned Day {d + 1} via fallback to maintain 24/7 coverage.")
+        if None not in assigned_ns:
+            success = True
+
     if not success or None in assigned_ns:
         unassigned_days = [d + 1 for d in range(total_days) if assigned_ns[d] is None]
+        diag_parts = []
+        for ud in unassigned_days[:3]:
+            d0 = ud - 1
+            reasons = []
+            for u in grid.keys():
+                if u in excluded_unames:
+                    continue
+                rem = cand_caps.get(u, 0) - ns_counts.get(u, 0)
+                if rem <= 0:
+                    continue
+                u_name = eng_by_uname.get(u, {}).get("name") or u
+                cell = grid[u][d0]
+                if d0 in immovable_days.get(u, set()):
+                    why = f"leave/swap ({cell})"
+                elif u in mandatory_rest_days and d0 in mandatory_rest_days[u]:
+                    why = "post-night rest"
+                elif d0 in default_off_days.get(u, set()):
+                    why = "weekly OFF"
+                elif cell != "":
+                    why = f"blocked ({cell})"
+                else:
+                    why = "block/rest limit"
+                reasons.append(f"{u_name} ({rem} left): {why}")
+            day_label = f"Day {ud} ({day_names[datetime(year, month, ud).weekday()][:3]})"
+            diag_parts.append(f"{day_label} — " + ("; ".join(reasons) if reasons else "all eligible engineers reached monthly cap"))
+        detail_str = " | ".join(diag_parts)
         return {
             "success": False,
             "unassigned_days": unassigned_days,
-            "message": f"Could not satisfy 24/7 night coverage with strict caps and rest constraints. Days unassigned: {unassigned_days}. Please adjust constraints or allow an extra night."
+            "diagnostics": diag_parts,
+            "message": f"Could not satisfy 24/7 night coverage with strict caps and rest constraints. Days unassigned: {unassigned_days}. {detail_str}"
         }
 
     # Strict post-solver capping verification: never permit exceeding configured cap under any circumstance

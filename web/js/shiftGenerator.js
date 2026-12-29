@@ -429,6 +429,10 @@ export class ShiftGeneratorController {
       if (safeCap > (this.engineerRules[uname].max_consecutive_nights || 5)) {
         this.engineerRules[uname].max_consecutive_nights = safeCap;
       }
+    } else {
+      // Clear stale Continuous fields so Flexible / Excluded engineers are never treated as fixed blocks
+      delete this.engineerRules[uname].fixed_nights;
+      delete this.engineerRules[uname].preferred_start_day;
     }
 
     const row = this.dom.engineersListContainer.querySelector(`[data-uname="${uname}"]`);
@@ -483,6 +487,8 @@ export class ShiftGeneratorController {
         } else {
           startWrap.classList.add('hidden');
           startWrap.classList.remove('flex');
+          const startInp = startWrap.querySelector('.sg-start-input');
+          if (startInp) startInp.value = '';
         }
       }
     }
@@ -498,13 +504,18 @@ export class ShiftGeneratorController {
       return;
     }
 
-    // Flush live DOM inputs so typing Start day and immediately clicking Generate never uses stale state
+    // Flush live DOM inputs and sanitize stale Continuous fields before sending request
     if (this.dom.engineersListContainer) {
       this.dom.engineersListContainer.querySelectorAll('.sg-start-input').forEach(inp => {
         const u = inp.dataset.uname;
-        const val = parseInt(inp.value, 10);
-        if (!this.engineerRules[u]) this.engineerRules[u] = { mode: 'continuous_5' };
-        this.engineerRules[u].preferred_start_day = (!isNaN(val) && val >= 1 && val <= 31) ? val : null;
+        if (!this.engineerRules[u]) return;
+        const m = this.engineerRules[u].mode;
+        if (m === 'continuous_5' || m === 'fixed_5' || m === 'continuous') {
+          const val = parseInt(inp.value, 10);
+          this.engineerRules[u].preferred_start_day = (!isNaN(val) && val >= 1 && val <= 31) ? val : null;
+        } else {
+          delete this.engineerRules[u].preferred_start_day;
+        }
       });
       this.dom.engineersListContainer.querySelectorAll('.sg-cap-select').forEach(sel => {
         const u = sel.dataset.uname;
@@ -515,6 +526,9 @@ export class ShiftGeneratorController {
         const m = this.engineerRules[u].mode;
         if (m === 'continuous_5' || m === 'fixed_5' || m === 'continuous') {
           this.engineerRules[u].fixed_nights = capVal;
+        } else {
+          delete this.engineerRules[u].fixed_nights;
+          delete this.engineerRules[u].preferred_start_day;
         }
       });
     }
