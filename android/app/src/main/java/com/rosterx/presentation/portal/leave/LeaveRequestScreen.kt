@@ -952,7 +952,7 @@ fun LeaveRequestScreen(
     if (showSubmitConfirmation) {
         val sortedDates = selectedDates.sorted()
         AlertDialog(
-            onDismissRequest = { showSubmitConfirmation = false },
+            onDismissRequest = { if (!isSubmitting) showSubmitConfirmation = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = NeumorphicTokens.AccentSalmon)
@@ -969,9 +969,12 @@ fun LeaveRequestScreen(
                 )
             },
             confirmButton = {
-                Button(
+                com.rosterx.presentation.components.LoadingButton(
+                    isLoading = isSubmitting,
+                    text = "Yes, Submit",
+                    loadingText = "Submitting...",
+                    colors = ButtonDefaults.buttonColors(containerColor = NeumorphicTokens.AccentSalmon),
                     onClick = {
-                        showSubmitConfirmation = false
                         isSubmitting = true
                         val formattedDates = sortedDates.map { it.format(DateTimeFormatter.ISO_LOCAL_DATE) }
                         onSubmitLeave(
@@ -980,6 +983,7 @@ fun LeaveRequestScreen(
                             preferredPartner,
                             { msg ->
                                 isSubmitting = false
+                                showSubmitConfirmation = false
                                 snackbarMessage = msg
                                 isErrorMessage = false
                                 selectedDates.clear()
@@ -993,14 +997,14 @@ fun LeaveRequestScreen(
                                 isErrorMessage = true
                             }
                         )
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeumorphicTokens.AccentSalmon)
-                ) {
-                    Text("Yes, Submit", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showSubmitConfirmation = false }) {
+                TextButton(
+                    enabled = !isSubmitting,
+                    onClick = { if (!isSubmitting) showSubmitConfirmation = false }
+                ) {
                     Text("Cancel", color = NeumorphicTokens.TextMuted)
                 }
             }
@@ -1009,8 +1013,10 @@ fun LeaveRequestScreen(
 
     // Confirmation Dialog for Cancellation
     cancelTarget?.let { target ->
+        var isCancelling by remember(target.requestId) { mutableStateOf(false) }
+        var cancelError by remember(target.requestId) { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { cancelTarget = null },
+            onDismissRequest = { if (!isCancelling) cancelTarget = null },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFEF4444))
@@ -1018,32 +1024,48 @@ fun LeaveRequestScreen(
                 }
             },
             text = {
-                Text(
-                    "Are you sure you want to cancel your leave request for ${formatDatesListCompact(target.dates)}? This action cannot be undone.",
-                    fontSize = 13.sp,
-                    color = NeumorphicTokens.TextMain
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Are you sure you want to cancel your leave request for ${formatDatesListCompact(target.dates)}? This action cannot be undone.",
+                        fontSize = 13.sp,
+                        color = NeumorphicTokens.TextMain
+                    )
+                    if (!cancelError.isNullOrBlank()) {
+                        Text(cancelError!!, fontSize = 12.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    }
+                }
             },
             confirmButton = {
-                Button(
+                com.rosterx.presentation.components.LoadingButton(
+                    isLoading = isCancelling,
+                    text = "Yes, Cancel",
+                    loadingText = "Cancelling...",
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
                     onClick = {
-                        val req = target
-                        cancelTarget = null
-                        onCancelRequest?.invoke(req.requestId, { msg ->
+                        isCancelling = true
+                        cancelError = null
+                        onCancelRequest?.invoke(target.requestId, { msg ->
+                            isCancelling = false
+                            cancelTarget = null
                             snackbarMessage = msg
                             isErrorMessage = false
                         }, { err ->
+                            isCancelling = false
+                            cancelError = err
                             snackbarMessage = err
                             isErrorMessage = true
-                        })
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
-                ) {
-                    Text("Yes, Cancel", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                        }) ?: run {
+                            isCancelling = false
+                            cancelTarget = null
+                        }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { cancelTarget = null }) {
+                TextButton(
+                    enabled = !isCancelling,
+                    onClick = { if (!isCancelling) cancelTarget = null }
+                ) {
                     Text("Keep Request", color = NeumorphicTokens.TextMuted)
                 }
             }

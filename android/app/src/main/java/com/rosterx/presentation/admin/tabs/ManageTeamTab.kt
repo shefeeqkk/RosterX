@@ -1028,8 +1028,9 @@ fun ManageTeamTab(
     // Delete Confirmation Dialog
     if (showDeleteConfirmDialog && editingEngineer != null) {
         val targetEng = editingEngineer!!
+        var isDeleting by remember(targetEng.id, targetEng.username) { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
+            onDismissRequest = { if (!isDeleting) showDeleteConfirmDialog = false },
             containerColor = NeumorphicTokens.Canvas,
             shape = RoundedCornerShape(20.dp),
             title = {
@@ -1049,9 +1050,16 @@ fun ManageTeamTab(
                 )
             },
             confirmButton = {
-                Button(
+                com.rosterx.presentation.components.LoadingButton(
+                    isLoading = isDeleting,
+                    text = "Delete Permanently",
+                    loadingText = "Deleting...",
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     onClick = {
+                        isDeleting = true
                         onDeleteEngineer?.invoke(targetEng) { success, message ->
+                            isDeleting = false
                             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                             if (success) {
                                 localEngineersList = localEngineersList.filter { it.id != targetEng.id && it.username != targetEng.username }
@@ -1059,18 +1067,12 @@ fun ManageTeamTab(
                                 showEditDialog = false
                                 editingEngineer = null
                             }
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Delete Permanently", fontWeight = FontWeight.Bold)
-                }
+                        } ?: run { isDeleting = false }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                TextButton(enabled = !isDeleting, onClick = { if (!isDeleting) showDeleteConfirmDialog = false }) {
                     Text("Cancel", color = NeumorphicTokens.TextMuted)
                 }
             }

@@ -11,6 +11,7 @@
  */
 
 import { escapeHtml, getAuthHeaders, getApiBase } from './pwaHelper.js';
+import { withButtonLoading } from './loadingButton.js';
 
 function getIstNow() {
   const d = new Date();
@@ -600,22 +601,24 @@ export class LeaveController {
       btn.addEventListener('click', async () => {
         const reqId = btn.getAttribute('data-req-id');
         if (!confirm(`Are you sure you want to cancel leave request ${reqId}?`)) return;
-        try {
-          const resp = await fetch('/api/leave/cancel', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-            body: JSON.stringify({ request_id: reqId })
-          });
-          const data = await resp.json();
-          if (data.success) {
-            this.onToast('Leave request cancelled successfully', 'success');
-            await this.load();
-          } else {
-            this.onToast(data.message || 'Failed cancelling request', 'error');
+        await withButtonLoading(btn, async () => {
+          try {
+            const resp = await fetch('/api/leave/cancel', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+              body: JSON.stringify({ request_id: reqId })
+            });
+            const data = await resp.json();
+            if (data.success) {
+              this.onToast('Leave request cancelled successfully', 'success');
+              await this.load();
+            } else {
+              this.onToast(data.message || 'Failed cancelling request', 'error');
+            }
+          } catch (e) {
+            this.onToast('Network error cancelling request', 'error');
           }
-        } catch (e) {
-          this.onToast('Network error cancelling request', 'error');
-        }
+        }, 'Cancelling...');
       });
     });
   }
@@ -698,11 +701,14 @@ export class LeaveApprovalsController {
         this.onToast(data.message || `Request ${requestId} ${actionLabel} successfully.`, 'success');
         this.onRosterMutated();
         await this.load();
+        return true;
       } else {
         this.onToast((data && data.message) || 'Action failed', 'error');
+        return false;
       }
     } catch (e) {
       this.onToast('Network error taking action', 'error');
+      return false;
     }
   }
 
@@ -1041,34 +1047,35 @@ export class LeaveApprovalsController {
       }
     });
 
-    this.container.querySelector('#btnSaveLeaveSettings')?.addEventListener('click', () => {
+    this.container.querySelector('#btnSaveLeaveSettings')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
       const chk = this.container.querySelector('#chkCappingEnabled');
       const inputQuota = this.container.querySelector('#inputAnnualQuota');
       const capping = chk ? chk.checked : true;
       const quota = inputQuota ? parseInt(inputQuota.value, 10) || 14 : 14;
 
       if (!confirm('Are you sure you want to update the global leave policy settings?')) return;
-      this.savePolicySettings(capping, quota);
+      await withButtonLoading(btn, () => this.savePolicySettings(capping, quota), 'Saving...');
     });
 
     // Approve Leave
     this.container.querySelectorAll('.btn-action-approve').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const reqId = btn.getAttribute('data-req-id');
         const applicant = btn.getAttribute('data-applicant') || 'this engineer';
         if (!confirm(`Are you sure you want to approve leave for ${applicant} (Request ${reqId})?`)) return;
-        this.takeAction(reqId, 'leave');
+        await withButtonLoading(btn, () => this.takeAction(reqId, 'leave'), 'Approving...');
       });
     });
 
     // Reject Leave
     this.container.querySelectorAll('.btn-action-reject').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const reqId = btn.getAttribute('data-req-id');
         const applicant = btn.getAttribute('data-applicant') || 'this engineer';
         const note = prompt(`Reject leave request ${reqId} for ${applicant}?\n\nEnter reason / review comment (optional):`, '');
         if (note === null) return;
-        this.takeAction(reqId, 'reject', note.trim());
+        await withButtonLoading(btn, () => this.takeAction(reqId, 'reject', note.trim()), 'Rejecting...');
       });
     });
 
@@ -1083,12 +1090,14 @@ export class LeaveApprovalsController {
         // Pre-select only when there is a single day; keep multi-day unchecked to prevent accidental full revoke
         this.revokeSelectedDates = new Set(tDates.length === 1 ? tDates : []);
         this.revokeNote = '';
+        this.isRevoking = false;
         this.render();
       });
     });
 
     // Partial / Full Revoke Modal listeners
     const closeRevokeModal = () => {
+      if (this.isRevoking) return;
       this.revokeTarget = null;
       this.revokeSelectedDates = new Set();
       this.revokeNote = '';
@@ -1097,7 +1106,7 @@ export class LeaveApprovalsController {
     const revokeBackdrop = this.container.querySelector('#revokeLeaveModalBackdrop');
     if (revokeBackdrop) {
       revokeBackdrop.addEventListener('click', (e) => {
-        if (e.target === revokeBackdrop) closeRevokeModal();
+        if (e.target === revokeBackdrop && !this.isRevoking) closeRevokeModal();
       });
     }
     this.container.querySelector('#btnCloseRevokeModal')?.addEventListener('click', closeRevokeModal);
@@ -1108,6 +1117,7 @@ export class LeaveApprovalsController {
     });
 
     this.container.querySelector('#btnToggleSelectAllRevoke')?.addEventListener('click', () => {
+      if (this.isRevoking) return;
       const tDates = Array.isArray(this.revokeTarget?.dates) ? this.revokeTarget.dates : [];
       if (this.revokeSelectedDates.size === tDates.length) {
         this.revokeSelectedDates = new Set();
@@ -1119,6 +1129,7 @@ export class LeaveApprovalsController {
 
     this.container.querySelectorAll('.revoke-date-checkbox').forEach((cb) => {
       cb.addEventListener('change', (e) => {
+        if (this.isRevoking) return;
         const d = e.target.value;
         if (e.target.checked) {
           this.revokeSelectedDates.add(d);
@@ -1129,13 +1140,31 @@ export class LeaveApprovalsController {
       });
     });
 
-    this.container.querySelector('#btnConfirmRevokeModal')?.addEventListener('click', async () => {
-      if (!this.revokeTarget || this.revokeSelectedDates.size === 0) return;
+    this.container.querySelector('#btnConfirmRevokeModal')?.addEventListener('click', async (e) => {
+      if (!this.revokeTarget || this.revokeSelectedDates.size === 0 || this.isRevoking) return;
+      const btn = e.currentTarget;
+      const cancelBtn = this.container.querySelector('#btnCancelRevokeModal');
+      const closeBtn = this.container.querySelector('#btnCloseRevokeModal');
       const reqId = this.revokeTarget.request_id;
       const selectedDates = Array.from(this.revokeSelectedDates).sort();
       const note = (this.revokeNote || '').trim();
-      closeRevokeModal();
-      await this.takeAction(reqId, 'revoke', note, selectedDates);
+      this.isRevoking = true;
+      if (cancelBtn) cancelBtn.disabled = true;
+      if (closeBtn) closeBtn.disabled = true;
+      let ok = false;
+      await withButtonLoading(btn, async () => {
+        ok = await this.takeAction(reqId, 'revoke', note, selectedDates);
+      }, 'Revoking...');
+      this.isRevoking = false;
+      if (ok) {
+        this.revokeTarget = null;
+        this.revokeSelectedDates = new Set();
+        this.revokeNote = '';
+        this.render();
+      } else {
+        if (cancelBtn) cancelBtn.disabled = false;
+        if (closeBtn) closeBtn.disabled = false;
+      }
     });
   }
 }

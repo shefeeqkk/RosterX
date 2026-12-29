@@ -320,13 +320,19 @@ fun LeaveApprovalsScreen(
 
     // 1. Swap Approval Dialog
     swapRequestTarget?.let { req ->
+        var isSubmitting by remember(req.requestId) { mutableStateOf(false) }
+        var dialogError by remember(req.requestId) { mutableStateOf<String?>(null) }
         SwapApprovalDialog(
             request = req,
             eligiblePartners = state.eligibleLeavePartners,
             isLoadingPartners = state.isLoadingPartners,
-            onDismiss = { swapRequestTarget = null },
+            isSubmitting = isSubmitting,
+            errorMessage = dialogError,
+            onDismiss = { if (!isSubmitting) swapRequestTarget = null },
             onFetchPartners = onFetchPartnersForDate,
             onConfirm = { partner, swapCode, note ->
+                isSubmitting = true
+                dialogError = null
                 onSubmitAction(
                     req.requestId,
                     "swap",
@@ -335,11 +341,14 @@ fun LeaveApprovalsScreen(
                     note,
                     null,
                     {
+                        isSubmitting = false
                         swapRequestTarget = null
                         snackbarMessage = "Shift swap approved with $partner ($swapCode)!"
                         isErrorMessage = false
                     },
                     { err ->
+                        isSubmitting = false
+                        dialogError = err
                         snackbarMessage = err
                         isErrorMessage = true
                     }
@@ -350,10 +359,16 @@ fun LeaveApprovalsScreen(
 
     // 2. Direct Leave Approval Dialog
     leaveRequestTarget?.let { req ->
+        var isSubmitting by remember(req.requestId) { mutableStateOf(false) }
+        var dialogError by remember(req.requestId) { mutableStateOf<String?>(null) }
         LeaveApprovalConfirmDialog(
             request = req,
-            onDismiss = { leaveRequestTarget = null },
+            isSubmitting = isSubmitting,
+            errorMessage = dialogError,
+            onDismiss = { if (!isSubmitting) leaveRequestTarget = null },
             onConfirm = { note ->
+                isSubmitting = true
+                dialogError = null
                 onSubmitAction(
                     req.requestId,
                     "leave",
@@ -362,11 +377,14 @@ fun LeaveApprovalsScreen(
                     note,
                     null,
                     {
+                        isSubmitting = false
                         leaveRequestTarget = null
                         snackbarMessage = "Approved as Annual Leave for ${req.engineerName}!"
                         isErrorMessage = false
                     },
                     { err ->
+                        isSubmitting = false
+                        dialogError = err
                         snackbarMessage = err
                         isErrorMessage = true
                     }
@@ -377,10 +395,16 @@ fun LeaveApprovalsScreen(
 
     // 3. Reject Dialog
     rejectRequestTarget?.let { req ->
+        var isSubmitting by remember(req.requestId) { mutableStateOf(false) }
+        var dialogError by remember(req.requestId) { mutableStateOf<String?>(null) }
         RejectApprovalDialog(
             request = req,
-            onDismiss = { rejectRequestTarget = null },
+            isSubmitting = isSubmitting,
+            errorMessage = dialogError,
+            onDismiss = { if (!isSubmitting) rejectRequestTarget = null },
             onConfirm = { note ->
+                isSubmitting = true
+                dialogError = null
                 onSubmitAction(
                     req.requestId,
                     "reject",
@@ -389,11 +413,14 @@ fun LeaveApprovalsScreen(
                     note,
                     null,
                     {
+                        isSubmitting = false
                         rejectRequestTarget = null
                         snackbarMessage = "Request rejected."
                         isErrorMessage = false
                     },
                     { err ->
+                        isSubmitting = false
+                        dialogError = err
                         snackbarMessage = err
                         isErrorMessage = true
                     }
@@ -408,11 +435,13 @@ fun LeaveApprovalsScreen(
             mutableStateOf(if (req.dates.size == 1) req.dates.toSet() else emptySet())
         }
         var revokeNote by remember(req.requestId) { mutableStateOf("") }
+        var isRevoking by remember(req.requestId) { mutableStateOf(false) }
+        var revokeError by remember(req.requestId) { mutableStateOf<String?>(null) }
         val allSelected = req.dates.isNotEmpty() && selectedDates.size == req.dates.size
         val selectedCount = selectedDates.size
 
         AlertDialog(
-            onDismissRequest = { revokeRequestTarget = null },
+            onDismissRequest = { if (!isRevoking) revokeRequestTarget = null },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFEF4444))
@@ -435,6 +464,7 @@ fun LeaveApprovalsScreen(
                         Text("Select day(s) to revoke:", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = NeumorphicTokens.TextMain)
                         if (req.dates.size > 1) {
                             TextButton(
+                                enabled = !isRevoking,
                                 onClick = {
                                     selectedDates = if (allSelected) emptySet() else req.dates.toSet()
                                 },
@@ -464,7 +494,7 @@ fun LeaveApprovalsScreen(
                                 border = if (isChecked) BorderStroke(1.dp, Color(0xFFEF4444)) else null,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
+                                    .clickable(enabled = !isRevoking) {
                                         selectedDates = if (isChecked) selectedDates - dStr else selectedDates + dStr
                                     }
                             ) {
@@ -476,6 +506,7 @@ fun LeaveApprovalsScreen(
                                 ) {
                                     Checkbox(
                                         checked = isChecked,
+                                        enabled = !isRevoking,
                                         onCheckedChange = { checked ->
                                             selectedDates = if (checked) selectedDates + dStr else selectedDates - dStr
                                         },
@@ -494,12 +525,17 @@ fun LeaveApprovalsScreen(
 
                     OutlinedTextField(
                         value = revokeNote,
+                        enabled = !isRevoking,
                         onValueChange = { revokeNote = it },
                         label = { Text("Reason / note (optional)", fontSize = 12.sp) },
                         singleLine = false,
                         maxLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (!revokeError.isNullOrBlank()) {
+                        Text(revokeError!!, fontSize = 12.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    }
 
                     Text(
                         text = "Only selected day(s) will be restored on the roster and refunded to quota. Unselected day(s) stay approved.",
@@ -514,14 +550,19 @@ fun LeaveApprovalsScreen(
                     allSelected && req.dates.size > 1 -> "Revoke All ($selectedCount)"
                     else -> "Revoke $selectedCount Day${if (selectedCount == 1) "" else "s"}"
                 }
-                Button(
+                com.rosterx.presentation.components.LoadingButton(
+                    isLoading = isRevoking,
                     enabled = selectedCount > 0,
+                    text = btnLabel,
+                    loadingText = "Revoking...",
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
                     onClick = {
                         val target = req
                         val datesToRevoke = selectedDates.sorted()
                         val noteToSend = revokeNote.trim().ifBlank { "Revoked by manager" }
                         val isPartial = datesToRevoke.size < target.dates.size
-                        revokeRequestTarget = null
+                        isRevoking = true
+                        revokeError = null
                         onSubmitAction(
                             target.requestId,
                             "revoke",
@@ -530,6 +571,8 @@ fun LeaveApprovalsScreen(
                             noteToSend,
                             datesToRevoke,
                             {
+                                isRevoking = false
+                                revokeRequestTarget = null
                                 snackbarMessage = if (isPartial) {
                                     "Revoked ${datesToRevoke.size} day(s). Remaining day(s) stay approved."
                                 } else {
@@ -538,18 +581,20 @@ fun LeaveApprovalsScreen(
                                 isErrorMessage = false
                             },
                             { err ->
+                                isRevoking = false
+                                revokeError = err
                                 snackbarMessage = err
                                 isErrorMessage = true
                             }
                         )
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
-                ) {
-                    Text(btnLabel, color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { revokeRequestTarget = null }) {
+                TextButton(
+                    enabled = !isRevoking,
+                    onClick = { if (!isRevoking) revokeRequestTarget = null }
+                ) {
                     Text("Cancel", color = NeumorphicTokens.TextMuted)
                 }
             }
@@ -558,19 +603,31 @@ fun LeaveApprovalsScreen(
 
     // 5. Leave Policy Settings Dialog
     if (showSettingsDialog) {
+        var isSavingPolicy by remember { mutableStateOf(false) }
+        var policyError by remember { mutableStateOf<String?>(null) }
         LeaveSettingsDialog(
             initialCapping = state.leaveCappingEnabled,
             initialQuota = state.leaveAnnualQuota,
-            onDismiss = { showSettingsDialog = false },
+            isSaving = isSavingPolicy,
+            errorMessage = policyError,
+            onDismiss = { if (!isSavingPolicy) showSettingsDialog = false },
             onSave = { cappingEnabled, annualQuota ->
-                showSettingsDialog = false
+                isSavingPolicy = true
+                policyError = null
                 onSaveSettings?.invoke(cappingEnabled, annualQuota, {
+                    isSavingPolicy = false
+                    showSettingsDialog = false
                     snackbarMessage = "Leave policy updated: ${if (cappingEnabled) "$annualQuota days/year" else "Uncapped (Unlimited)"}"
                     isErrorMessage = false
                 }, { err ->
+                    isSavingPolicy = false
+                    policyError = err
                     snackbarMessage = err
                     isErrorMessage = true
-                })
+                }) ?: run {
+                    isSavingPolicy = false
+                    showSettingsDialog = false
+                }
             }
         )
     }
@@ -1040,6 +1097,8 @@ private fun SwapApprovalDialog(
     request: LeaveRequestDto,
     eligiblePartners: List<EligibleSwapPartner>,
     isLoadingPartners: Boolean,
+    isSubmitting: Boolean = false,
+    errorMessage: String? = null,
     onDismiss: () -> Unit,
     onFetchPartners: (String) -> Unit,
     onConfirm: (partner: String, swapCode: String, note: String) -> Unit
@@ -1188,6 +1247,7 @@ private fun SwapApprovalDialog(
                     onValueChange = { adminNote = it },
                     label = { Text("Manager Note (optional)", fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = !isSubmitting,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = NeumorphicTokens.Accent,
                         unfocusedBorderColor = NeumorphicTokens.TextMuted.copy(alpha = 0.3f)
@@ -1195,22 +1255,24 @@ private fun SwapApprovalDialog(
                     shape = RoundedCornerShape(12.dp),
                     maxLines = 2
                 )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(errorMessage, fontSize = 12.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    onConfirm(selectedPartner, swapCode.ifBlank { "SW-A" }, adminNote)
-                },
+            com.rosterx.presentation.components.LoadingButton(
+                isLoading = isSubmitting,
                 enabled = selectedPartner.isNotBlank(),
+                text = "Confirm Swap",
+                loadingText = "Approving...",
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Confirm Swap", fontWeight = FontWeight.Bold)
-            }
+                shape = RoundedCornerShape(12.dp),
+                onClick = { onConfirm(selectedPartner, swapCode.ifBlank { "SW-A" }, adminNote) }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !isSubmitting, onClick = onDismiss) {
                 Text("Cancel", color = NeumorphicTokens.TextMuted)
             }
         },
@@ -1222,13 +1284,15 @@ private fun SwapApprovalDialog(
 @Composable
 private fun LeaveApprovalConfirmDialog(
     request: LeaveRequestDto,
+    isSubmitting: Boolean = false,
+    errorMessage: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (note: String) -> Unit
 ) {
     var adminNote by remember { mutableStateOf("") }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = {
             Text(
                 text = "Approve as Annual Leave",
@@ -1251,6 +1315,7 @@ private fun LeaveApprovalConfirmDialog(
 
                 OutlinedTextField(
                     value = adminNote,
+                    enabled = !isSubmitting,
                     onValueChange = { adminNote = it },
                     label = { Text("Manager Note (optional)", fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth(),
@@ -1261,19 +1326,23 @@ private fun LeaveApprovalConfirmDialog(
                     shape = RoundedCornerShape(12.dp),
                     maxLines = 2
                 )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(errorMessage, fontSize = 12.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(adminNote) },
+            com.rosterx.presentation.components.LoadingButton(
+                isLoading = isSubmitting,
+                text = "Confirm Leave",
+                loadingText = "Approving...",
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Confirm Leave", fontWeight = FontWeight.Bold)
-            }
+                shape = RoundedCornerShape(12.dp),
+                onClick = { onConfirm(adminNote) }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !isSubmitting, onClick = onDismiss) {
                 Text("Cancel", color = NeumorphicTokens.TextMuted)
             }
         },
@@ -1285,13 +1354,15 @@ private fun LeaveApprovalConfirmDialog(
 @Composable
 private fun RejectApprovalDialog(
     request: LeaveRequestDto,
+    isSubmitting: Boolean = false,
+    errorMessage: String? = null,
     onDismiss: () -> Unit,
     onConfirm: (note: String) -> Unit
 ) {
     var rejectReason by remember { mutableStateOf("") }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = {
             Text(
                 text = "Reject Request",
@@ -1314,6 +1385,7 @@ private fun RejectApprovalDialog(
 
                 OutlinedTextField(
                     value = rejectReason,
+                    enabled = !isSubmitting,
                     onValueChange = { rejectReason = it },
                     label = { Text("Reason for Rejection", fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth(),
@@ -1324,19 +1396,23 @@ private fun RejectApprovalDialog(
                     shape = RoundedCornerShape(12.dp),
                     maxLines = 2
                 )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(errorMessage, fontSize = 12.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(rejectReason) },
+            com.rosterx.presentation.components.LoadingButton(
+                isLoading = isSubmitting,
+                text = "Reject Request",
+                loadingText = "Rejecting...",
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Reject Request", fontWeight = FontWeight.Bold)
-            }
+                shape = RoundedCornerShape(12.dp),
+                onClick = { onConfirm(rejectReason) }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !isSubmitting, onClick = onDismiss) {
                 Text("Cancel", color = NeumorphicTokens.TextMuted)
             }
         },
@@ -1349,6 +1425,8 @@ private fun RejectApprovalDialog(
 fun LeaveSettingsDialog(
     initialCapping: Boolean,
     initialQuota: Int,
+    isSaving: Boolean = false,
+    errorMessage: String? = null,
     onDismiss: () -> Unit,
     onSave: (cappingEnabled: Boolean, annualQuota: Int) -> Unit
 ) {
@@ -1358,33 +1436,36 @@ fun LeaveSettingsDialog(
 
     if (showConfirmSave) {
         AlertDialog(
-            onDismissRequest = { showConfirmSave = false },
+            onDismissRequest = { if (!isSaving) showConfirmSave = false },
             title = {
                 Text("Confirm Policy Changes", fontWeight = FontWeight.Bold, fontSize = 16.sp)
             },
             text = {
-                Text(
-                    if (cappingEnabled)
-                        "Enable annual quota capping at $quota days per calendar year for all engineers?"
-                    else
-                        "Disable annual leave capping completely? Engineers will be able to apply for unlimited leave days without quota restrictions.",
-                    fontSize = 13.sp,
-                    color = NeumorphicTokens.TextMain
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showConfirmSave = false
-                        onSave(cappingEnabled, quota)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeumorphicTokens.AccentSalmon)
-                ) {
-                    Text("Yes, Save", color = Color.White, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (cappingEnabled)
+                            "Enable annual quota capping at $quota days per calendar year for all engineers?"
+                        else
+                            "Disable annual leave capping completely? Engineers will be able to apply for unlimited leave days without quota restrictions.",
+                        fontSize = 13.sp,
+                        color = NeumorphicTokens.TextMain
+                    )
+                    if (!errorMessage.isNullOrBlank()) {
+                        Text(errorMessage, fontSize = 12.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    }
                 }
             },
+            confirmButton = {
+                com.rosterx.presentation.components.LoadingButton(
+                    isLoading = isSaving,
+                    text = "Yes, Save",
+                    loadingText = "Saving...",
+                    colors = ButtonDefaults.buttonColors(containerColor = NeumorphicTokens.AccentSalmon),
+                    onClick = { onSave(cappingEnabled, quota) }
+                )
+            },
             dismissButton = {
-                TextButton(onClick = { showConfirmSave = false }) {
+                TextButton(enabled = !isSaving, onClick = { if (!isSaving) showConfirmSave = false }) {
                     Text("Cancel", color = NeumorphicTokens.TextMuted)
                 }
             }

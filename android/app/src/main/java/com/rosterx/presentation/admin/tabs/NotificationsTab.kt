@@ -1360,18 +1360,25 @@ fun NotificationsTab(
                 }
             },
             confirmButton = {
-                Button(
+                var isSavingTpl by remember { mutableStateOf(false) }
+                com.rosterx.presentation.components.LoadingButton(
+                    isLoading = isSavingTpl,
+                    text = "Save Template",
+                    loadingText = "Saving...",
+                    colors = ButtonDefaults.buttonColors(containerColor = NeumorphicTokens.Accent),
                     onClick = {
                         val name = templateNameInput.trim().ifBlank { notificationTitle.takeIf { it.isNotBlank() } ?: "Custom Template" }
+                        isSavingTpl = true
                         onSaveTemplate?.invoke(name, notificationTitle, notificationMessage, selectedPriority.key) { success, msg ->
+                            isSavingTpl = false
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            if (success) showSaveTemplateDialog = false
+                        } ?: run {
+                            isSavingTpl = false
+                            showSaveTemplateDialog = false
                         }
-                        showSaveTemplateDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeumorphicTokens.Accent)
-                ) {
-                    Text("Save Template", color = Color.White)
-                }
+                    }
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showSaveTemplateDialog = false }) {
@@ -1384,27 +1391,34 @@ fun NotificationsTab(
     // --- Delete Template Confirmation Dialog ---
     if (templateToDelete != null) {
         val tpl = templateToDelete!!
+        var isDeletingTpl by remember(tpl.id) { mutableStateOf(false) }
         AlertDialog(
-            onDismissRequest = { templateToDelete = null },
+            onDismissRequest = { if (!isDeletingTpl) templateToDelete = null },
             title = { Text("Delete Template?", fontWeight = FontWeight.Bold) },
             text = {
                 Text("Are you sure you want to delete template '${tpl.name ?: tpl.title}'? This action cannot be undone.")
             },
             confirmButton = {
-                Button(
+                com.rosterx.presentation.components.LoadingButton(
+                    isLoading = isDeletingTpl,
+                    text = "Delete",
+                    loadingText = "Deleting...",
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
                     onClick = {
+                        isDeletingTpl = true
                         onDeleteTemplate?.invoke(tpl.id) { success, msg ->
+                            isDeletingTpl = false
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            if (success) templateToDelete = null
+                        } ?: run {
+                            isDeletingTpl = false
+                            templateToDelete = null
                         }
-                        templateToDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
-                ) {
-                    Text("Delete", color = Color.White)
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { templateToDelete = null }) {
+                TextButton(enabled = !isDeletingTpl, onClick = { if (!isDeletingTpl) templateToDelete = null }) {
                     Text("Cancel")
                 }
             }

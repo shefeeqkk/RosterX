@@ -10,6 +10,7 @@
  */
 
 import { escapeHtml, getAuthHeaders, openNeumorphicDialog, closeNeumorphicDialog } from './pwaHelper.js';
+import { withButtonLoading } from './loadingButton.js';
 
 function formatCredDate(iso) {
   if (!iso) return '—';
@@ -376,21 +377,23 @@ export class CredentialTrackerController {
         const tracker = this.trackers.find((t) => String(t.id || t._id) === id);
         if (!tracker) return;
         if (!window.confirm(`Delete credential tracker for ${tracker.server_name} (${tracker.username})?`)) return;
-        try {
-          const resp = await fetch(`/api/credentials/${encodeURIComponent(id)}`, {
-            method: 'DELETE',
-            headers: getAuthHeaders()
-          });
-          const data = await resp.json();
-          if (resp.ok && data.success) {
-            this.onToast('Credential tracker deleted', 'success');
-            await this.load();
-          } else {
-            this.onToast(data.message || 'Delete failed', 'error');
+        await withButtonLoading(btn, async () => {
+          try {
+            const resp = await fetch(`/api/credentials/${encodeURIComponent(id)}`, {
+              method: 'DELETE',
+              headers: getAuthHeaders()
+            });
+            const data = await resp.json();
+            if (resp.ok && data.success) {
+              this.onToast('Credential tracker deleted', 'success');
+              await this.load();
+            } else {
+              this.onToast(data.message || 'Delete failed', 'error');
+            }
+          } catch (err) {
+            this.onToast(err.message, 'error');
           }
-        } catch (err) {
-          this.onToast(err.message, 'error');
-        }
+        }, 'Deleting...');
       });
     });
   }
@@ -435,23 +438,26 @@ export class CredentialTrackerController {
         this.onToast('Renewal date cannot be in the future.', 'error');
         return;
       }
-      try {
-        const resp = await fetch(`/api/credentials/${encodeURIComponent(id)}`, {
-          method: 'PUT',
-          headers: getAuthHeaders(),
-          body: JSON.stringify({ last_updated: dt, last_updated_date: dt })
-        });
-        const data = await resp.json();
-        if (resp.ok && data.success) {
-          this.onToast('Password rotation date updated!', 'success');
-          closeNeumorphicDialog(dialog);
-          await this.load();
-        } else {
-          this.onToast(data.message || 'Renewal failed', 'error');
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      await withButtonLoading(submitBtn, async () => {
+        try {
+          const resp = await fetch(`/api/credentials/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ last_updated: dt, last_updated_date: dt })
+          });
+          const data = await resp.json();
+          if (resp.ok && data.success) {
+            this.onToast('Password rotation date updated!', 'success');
+            closeNeumorphicDialog(dialog);
+            await this.load();
+          } else {
+            this.onToast(data.message || 'Renewal failed', 'error');
+          }
+        } catch (err) {
+          this.onToast(err.message, 'error');
         }
-      } catch (err) {
-        this.onToast(err.message, 'error');
-      }
+      }, 'Saving...');
     });
     openNeumorphicDialog(dialog);
   }
@@ -520,23 +526,26 @@ export class CredentialTrackerController {
         spokesperson_emails: f.emails.value.split(',').map((s) => s.trim()).filter(Boolean)
       };
       const url = isEdit ? `/api/credentials/${encodeURIComponent(tracker.id || tracker._id)}` : '/api/credentials';
-      try {
-        const resp = await fetch(url, {
-          method: isEdit ? 'PUT' : 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify(payload)
-        });
-        const data = await resp.json();
-        if (resp.ok && data.success) {
-          this.onToast(isEdit ? 'Tracker updated!' : 'Tracker created!', 'success');
-          closeNeumorphicDialog(dialog);
-          await this.load();
-        } else {
-          this.onToast(data.message || 'Save failed', 'error');
+      const submitBtn = f.querySelector('button[type="submit"]');
+      await withButtonLoading(submitBtn, async () => {
+        try {
+          const resp = await fetch(url, {
+            method: isEdit ? 'PUT' : 'POST',
+            headers: getAuthHeaders(),
+            body: JSON.stringify(payload)
+          });
+          const data = await resp.json();
+          if (resp.ok && data.success) {
+            this.onToast(isEdit ? 'Tracker updated!' : 'Tracker created!', 'success');
+            closeNeumorphicDialog(dialog);
+            await this.load();
+          } else {
+            this.onToast(data.message || 'Save failed', 'error');
+          }
+        } catch (err) {
+          this.onToast(err.message, 'error');
         }
-      } catch (err) {
-        this.onToast(err.message, 'error');
-      }
+      }, 'Saving...');
     });
     openNeumorphicDialog(dialog);
   }

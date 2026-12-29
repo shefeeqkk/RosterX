@@ -667,46 +667,54 @@ fun CredentialTrackerScreen(
 
     // Add / Edit Dialog
     if (showAddEditDialog) {
+        var isSavingTracker by remember(trackerToEdit?.id) { mutableStateOf(false) }
         AddEditCredentialTrackerDialog(
             existingTracker = trackerToEdit,
             allTrackers = state.credentialTrackers,
             rosterEngineers = state.engineers,
             isManagerOrAdmin = isManagerOrAdmin,
-            onDismiss = { showAddEditDialog = false },
+            onDismiss = { if (!isSavingTracker) showAddEditDialog = false },
             onSave = { serverName, username, lastUpdatedDate, validityDays, spokespersons, alertThresholdDays ->
-                if (trackerToEdit == null) {
-                    viewModel.createCredentialTracker(
-                        serverName = serverName,
-                        username = username,
-                        lastUpdatedDate = lastUpdatedDate,
-                        validityDays = validityDays,
-                        spokespersonEmails = spokespersons,
-                        alertThresholdDays = alertThresholdDays,
-                        onSuccess = {
-                            showAddEditDialog = false
-                            Toast.makeText(context, "Tracker added for $serverName", Toast.LENGTH_SHORT).show()
-                        },
-                        onError = { err ->
-                            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-                        }
-                    )
-                } else {
-                    viewModel.updateCredentialTracker(
-                        id = trackerToEdit!!.id,
-                        serverName = serverName,
-                        username = username,
-                        lastUpdatedDate = lastUpdatedDate,
-                        validityDays = validityDays,
-                        spokespersonEmails = spokespersons,
-                        alertThresholdDays = alertThresholdDays,
-                        onSuccess = {
-                            showAddEditDialog = false
-                            Toast.makeText(context, "Tracker updated for $serverName", Toast.LENGTH_SHORT).show()
-                        },
-                        onError = { err ->
-                            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-                        }
-                    )
+                if (!isSavingTracker) {
+                    isSavingTracker = true
+                    if (trackerToEdit == null) {
+                        viewModel.createCredentialTracker(
+                            serverName = serverName,
+                            username = username,
+                            lastUpdatedDate = lastUpdatedDate,
+                            validityDays = validityDays,
+                            spokespersonEmails = spokespersons,
+                            alertThresholdDays = alertThresholdDays,
+                            onSuccess = {
+                                isSavingTracker = false
+                                showAddEditDialog = false
+                                Toast.makeText(context, "Tracker added for $serverName", Toast.LENGTH_SHORT).show()
+                            },
+                            onError = { err ->
+                                isSavingTracker = false
+                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    } else {
+                        viewModel.updateCredentialTracker(
+                            id = trackerToEdit!!.id,
+                            serverName = serverName,
+                            username = username,
+                            lastUpdatedDate = lastUpdatedDate,
+                            validityDays = validityDays,
+                            spokespersonEmails = spokespersons,
+                            alertThresholdDays = alertThresholdDays,
+                            onSuccess = {
+                                isSavingTracker = false
+                                showAddEditDialog = false
+                                Toast.makeText(context, "Tracker updated for $serverName", Toast.LENGTH_SHORT).show()
+                            },
+                            onError = { err ->
+                                isSavingTracker = false
+                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
                 }
             }
         )
@@ -715,40 +723,52 @@ fun CredentialTrackerScreen(
     // Delete Confirmation Dialog
     if (trackerToDelete != null) {
         val tracker = trackerToDelete!!
+        var isDeleting by remember(tracker.id) { mutableStateOf(false) }
+        var deleteError by remember(tracker.id) { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { trackerToDelete = null },
+            onDismissRequest = { if (!isDeleting) trackerToDelete = null },
             icon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = Color(0xFFDC2626)) },
             title = { Text("Delete Credential Tracker", fontWeight = FontWeight.Bold) },
             text = {
-                Text(
-                    "Are you sure you want to stop tracking credentials for '${tracker.serverName}' (${tracker.username})?\n\nAutomated expiry email alerts will be disabled for this server.",
-                    fontSize = 13.sp,
-                    color = NeumorphicTokens.TextMuted
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Are you sure you want to stop tracking credentials for '${tracker.serverName}' (${tracker.username})?\n\nAutomated expiry email alerts will be disabled for this server.",
+                        fontSize = 13.sp,
+                        color = NeumorphicTokens.TextMuted
+                    )
+                    if (!deleteError.isNullOrBlank()) {
+                        Text(deleteError!!, fontSize = 12.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    }
+                }
             },
             confirmButton = {
-                Button(
+                com.rosterx.presentation.components.LoadingButton(
+                    isLoading = isDeleting,
+                    text = "Delete",
+                    loadingText = "Deleting...",
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
                     onClick = {
-                        val tId = tracker.id
-                        trackerToDelete = null
+                        isDeleting = true
+                        deleteError = null
                         viewModel.deleteCredentialTracker(
-                            id = tId,
+                            id = tracker.id,
                             onSuccess = {
+                                isDeleting = false
+                                trackerToDelete = null
                                 Toast.makeText(context, "Deleted tracker for ${tracker.serverName}", Toast.LENGTH_SHORT).show()
                             },
                             onError = { err ->
+                                isDeleting = false
+                                deleteError = err
                                 Toast.makeText(context, err, Toast.LENGTH_LONG).show()
                             }
                         )
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
-                ) {
-                    Text("Delete", fontWeight = FontWeight.Bold)
-                }
+                    }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { trackerToDelete = null }) {
+                TextButton(enabled = !isDeleting, onClick = { if (!isDeleting) trackerToDelete = null }) {
                     Text("Cancel")
                 }
             }

@@ -823,15 +823,28 @@ export class BroadcastController {
       target_default: this.audienceMode
     };
 
-    const res = await this.atlasService.saveBroadcastTemplate(payload);
-    if (res && res.success) {
-      this.showToast(`Template '${name}' saved to cloud database!`, 'success');
-      this.closeSaveTemplateModal();
-      await this.loadTemplates();
-      if (this.dom.templateSelect) this.dom.templateSelect.value = payload.id;
-      this.updateTemplateActionButtons();
-    } else {
-      this.showToast(res?.message || 'Failed to save template', 'error');
+    const saveBtn = this.dom.btnSaveTemplateConfirm || document.getElementById('btnSaveTemplateConfirm');
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.dataset.origHtml = saveBtn.dataset.origHtml || saveBtn.innerHTML;
+      saveBtn.innerHTML = '<i class="ph ph-spinner animate-spin"></i> Saving...';
+    }
+    try {
+      const res = await this.atlasService.saveBroadcastTemplate(payload);
+      if (res && res.success) {
+        this.showToast(`Template '${name}' saved to cloud database!`, 'success');
+        this.closeSaveTemplateModal();
+        await this.loadTemplates();
+        if (this.dom.templateSelect) this.dom.templateSelect.value = payload.id;
+        this.updateTemplateActionButtons();
+      } else {
+        this.showToast(res?.message || 'Failed to save template', 'error');
+      }
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        if (saveBtn.dataset.origHtml) saveBtn.innerHTML = saveBtn.dataset.origHtml;
+      }
     }
   }
 
@@ -841,12 +854,25 @@ export class BroadcastController {
 
     if (!confirm('Are you sure you want to delete this custom template?')) return;
 
-    const res = await this.atlasService.deleteBroadcastTemplate(tplId);
-    if (res && res.success) {
-      this.showToast('Template deleted successfully', 'success');
-      await this.loadTemplates();
-    } else {
-      this.showToast(res?.message || 'Failed to delete template', 'error');
+    const delBtn = this.dom.btnDeleteTemplate || document.getElementById('btnDeleteTemplate');
+    if (delBtn) {
+      delBtn.disabled = true;
+      delBtn.dataset.origHtml = delBtn.dataset.origHtml || delBtn.innerHTML;
+      delBtn.innerHTML = '<i class="ph ph-spinner animate-spin"></i> Deleting...';
+    }
+    try {
+      const res = await this.atlasService.deleteBroadcastTemplate(tplId);
+      if (res && res.success) {
+        this.showToast('Template deleted successfully', 'success');
+        await this.loadTemplates();
+      } else {
+        this.showToast(res?.message || 'Failed to delete template', 'error');
+      }
+    } finally {
+      if (delBtn) {
+        delBtn.disabled = false;
+        if (delBtn.dataset.origHtml) delBtn.innerHTML = delBtn.dataset.origHtml;
+      }
     }
   }
 
@@ -1121,8 +1147,18 @@ export class BroadcastController {
         this.cloneToComposer(notif);
       });
 
-      card.querySelector('.btn-retract-broadcast')?.addEventListener('click', () => {
-        this.retractBroadcast(notif.id);
+      card.querySelector('.btn-retract-broadcast')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        if (btn.disabled) return;
+        const orig = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="ph ph-spinner animate-spin"></i> Retracting...';
+        try {
+          await this.retractBroadcast(notif.id);
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = orig;
+        }
       });
 
       list.appendChild(card);
