@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.10.6"
-SERVER_BUILD_CODE = 231
+SERVER_VERSION = "2.11.0"
+SERVER_BUILD_CODE = 232
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -1008,6 +1008,104 @@ def _count_non_empty_shifts(row: dict) -> int:
     if isinstance(shifts, dict):
         return sum(1 for v in shifts.values() if v is not None and str(v).strip() != "")
     return 0
+
+MAX_ROSTER_BACKUPS_PER_MONTH = 5
+
+def normalize_backup_metadata(doc: dict) -> dict:
+    """Ensure every backup document returned by the API has consistent date fields."""
+    if not isinstance(doc, dict):
+        return {}
+    out = dict(doc)
+    out.pop("_id", None)
+    epoch = out.get("created_at_epoch")
+    created_at = out.get("created_at")
+    ts_str = out.get("timestamp")
+
+    epoch_float = None
+    try:
+        if epoch is not None:
+            epoch_float = float(epoch)
+    except (TypeError, ValueError):
+        epoch_float = None
+
+    if epoch_float is None and ts_str:
+        try:
+            dt = datetime.strptime(str(ts_str).replace(" UTC", "").strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            epoch_float = dt.timestamp()
+        except Exception:
+            epoch_float = None
+
+    if epoch_float is not None:
+        dt_utc = datetime.fromtimestamp(epoch_float, tz=timezone.utc)
+        out["created_at_epoch"] = epoch_float
+        if not created_at:
+            out["created_at"] = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+        if not ts_str:
+            out["timestamp"] = dt_utc.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    if not out.get("published_by"):
+        out["published_by"] = "Admin"
+    if not out.get("reason"):
+        out["reason"] = "Auto-saved before overwrite"
+    if out.get("total_engineers") is None:
+        roster_payload = out.get("roster") if isinstance(out.get("roster"), dict) else {}
+        out["total_engineers"] = len(roster_payload.get("engineers") or roster_payload.get("roster") or [])
+    return out
+
+def prune_roster_backups(month_id: str, keep: int = MAX_ROSTER_BACKUPS_PER_MONTH) -> int:
+    """Keep only the newest `keep` recovery snapshots for a given month_id."""
+    if ATLAS_DB is None or not month_id:
+        return 0
+    try:
+        docs = list(
+            ATLAS_DB.roster_backups.find(
+                {"month_id": month_id},
+                {"_id": 1, "created_at_epoch": 1}
+            ).sort("created_at_epoch", -1)
+        )
+        if len(docs) <= keep:
+            return 0
+        stale_ids = [d["_id"] for d in docs[keep:]]
+        if stale_ids:
+            result = ATLAS_DB.roster_backups.delete_many({"_id": {"$in": stale_ids}})
+            return int(result.deleted_count)
+    except Exception as prune_err:
+        print(f"  [BACKUP PRUNE WARNING] {prune_err}")
+    return 0
+
+def save_roster_backup_snapshot(month_id: str, existing_roster: dict, published_by: str = "Admin", reason: str = "Auto-saved before overwrite") -> None:
+    """Save a recovery snapshot for `month_id` and prune older snapshots beyond the last 5."""
+    if ATLAS_DB is None or not month_id or not isinstance(existing_roster, dict):
+        return
+    if not (existing_roster.get("roster") or existing_roster.get("engineers")):
+        return
+    try:
+        b_timestamp_epoch = time.time()
+        dt_utc = datetime.fromtimestamp(b_timestamp_epoch, tz=timezone.utc)
+        b_id = f"b_{month_id}_{int(b_timestamp_epoch * 1000)}"
+        b_time_str = dt_utc.strftime("%Y-%m-%d %H:%M:%S UTC")
+        b_iso_str = dt_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        snapshot_data = dict(existing_roster)
+        if "_id" in snapshot_data:
+            snapshot_data["original_id"] = str(snapshot_data.pop("_id"))
+
+        rows = snapshot_data.get("roster") if isinstance(snapshot_data.get("roster"), list) else snapshot_data.get("engineers", [])
+        backup_doc = {
+            "backup_id": b_id,
+            "month_id": month_id,
+            "timestamp": b_time_str,
+            "created_at": b_iso_str,
+            "created_at_epoch": b_timestamp_epoch,
+            "published_by": published_by or "Admin",
+            "reason": reason or "Auto-saved before overwrite",
+            "total_engineers": len(rows) if isinstance(rows, list) else 0,
+            "roster": snapshot_data
+        }
+        ATLAS_DB.roster_backups.insert_one(backup_doc)
+        prune_roster_backups(month_id, keep=MAX_ROSTER_BACKUPS_PER_MONTH)
+    except Exception as b_err:
+        print(f"  [BACKUP WARNING] {b_err}")
 
 def build_engineer_meta_map(eng_docs=None) -> dict:
     """
@@ -5531,22 +5629,51 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 }, 500)
             return
 
-        # 4. GET /api/roster-backups/<monthId> (ADMIN ONLY)
+        # 4. GET /api/roster-backups/<monthId>[/<backupId>] (ADMIN/MANAGER)
         if clean_path.startswith("/api/roster-backups/"):
             claims = self.require_auth(["admin", "manager"])
             if not claims:
                 return
 
-            month_id = clean_path[len("/api/roster-backups/"):].strip("/")
-            if not month_id:
+            suffix = clean_path[len("/api/roster-backups/"):].strip("/")
+            parts = [p for p in suffix.split("/") if p]
+            if not parts:
                 self.send_json_response({"success": False, "message": "Month ID is required"}, 400)
                 return
 
+            month_id = parts[0]
+
+            # 4b. Detail fetch for Preview & Excel Export: GET /api/roster-backups/<monthId>/<backupId>
+            if len(parts) >= 2:
+                backup_id = parts[1]
+                if ATLAS_DB is None:
+                    self.send_json_response({"success": False, "message": "Database is not connected"}, 503)
+                    return
+                try:
+                    backup_doc = ATLAS_DB.roster_backups.find_one({"backup_id": backup_id, "month_id": month_id}, {"_id": 0})
+                    if not backup_doc:
+                        backup_doc = ATLAS_DB.roster_backups.find_one({"backup_id": backup_id}, {"_id": 0})
+                    if not backup_doc:
+                        self.send_json_response({"success": False, "message": f"Backup '{backup_id}' not found"}, 404)
+                        return
+                    self.send_json_response({
+                        "success": True,
+                        "month_id": month_id,
+                        "backup": normalize_backup_metadata(backup_doc)
+                    })
+                except Exception as e:
+                    self.send_json_response({"success": False, "message": f"Failed to fetch backup detail: {e}"}, 500)
+                return
+
+            # 4a. List last 5 recovery snapshots for month_id
             backups = []
             if ATLAS_DB is not None:
                 try:
-                    cursor = ATLAS_DB.roster_backups.find({"month_id": month_id}, {"_id": 0, "roster": 0}).sort("created_at_epoch", -1).limit(25)
-                    backups = list(cursor)
+                    cursor = ATLAS_DB.roster_backups.find(
+                        {"month_id": month_id},
+                        {"_id": 0, "roster": 0}
+                    ).sort("created_at_epoch", -1).limit(MAX_ROSTER_BACKUPS_PER_MONTH)
+                    backups = [normalize_backup_metadata(b) for b in cursor]
                 except Exception as e:
                     print(f"  [BACKUP QUERY ERROR] {e}")
 
@@ -5554,8 +5681,9 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             self.send_json_response({
                 "success": True,
                 "month_id": month_id,
-                "backups": backups,
-                "count": len(backups)
+                "backups": backups[:MAX_ROSTER_BACKUPS_PER_MONTH],
+                "count": len(backups[:MAX_ROSTER_BACKUPS_PER_MONTH]),
+                "max_retained": MAX_ROSTER_BACKUPS_PER_MONTH
             })
             return
 
@@ -6673,30 +6801,15 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     return
 
             try:
-                # Automatic recovery snapshot before overwrite
+                # Automatic recovery snapshot before overwrite (retains last 5 per month)
                 existing_roster = ATLAS_DB.rosters.find_one({"_id": doc_id})
                 if existing_roster and (existing_roster.get("roster") or existing_roster.get("engineers")):
-                    b_timestamp_epoch = time.time()
-                    b_id = f"b_{doc_id}_{int(b_timestamp_epoch)}"
-                    b_time_str = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(b_timestamp_epoch))
-                    
-                    snapshot_data = dict(existing_roster)
-                    if "_id" in snapshot_data:
-                        snapshot_data["original_id"] = str(snapshot_data.pop("_id"))
-                    
-                    backup_doc = {
-                        "backup_id": b_id,
-                        "month_id": doc_id,
-                        "timestamp": b_time_str,
-                        "created_at_epoch": b_timestamp_epoch,
-                        "published_by": claims.get("name") or "Admin",
-                        "total_engineers": len(existing_roster.get("roster", existing_roster.get("engineers", []))),
-                        "roster": snapshot_data
-                    }
-                    try:
-                        ATLAS_DB.roster_backups.insert_one(backup_doc)
-                    except Exception as b_err:
-                        print(f"  [BACKUP WARNING] {b_err}")
+                    save_roster_backup_snapshot(
+                        doc_id,
+                        existing_roster,
+                        published_by=claims.get("name") or "Admin",
+                        reason="Auto-saved before overwrite"
+                    )
 
                 # Ensure admin, manager, and future resigned accounts are never scheduled
                 eng_meta_by_key = build_engineer_meta_map()
@@ -6752,6 +6865,16 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 if not target_month:
                     self.send_json_response({"success": False, "message": "Unable to determine month ID for restore"}, 400)
                     return
+
+                # Save a pre-restore safety snapshot before overwriting live roster (retains last 5 per month)
+                current_live = ATLAS_DB.rosters.find_one({"_id": target_month})
+                if current_live and (current_live.get("roster") or current_live.get("engineers")):
+                    save_roster_backup_snapshot(
+                        target_month,
+                        current_live,
+                        published_by=claims.get("name") or "Admin",
+                        reason="Auto-saved before restore"
+                    )
 
                 restored_roster["_id"] = target_month
                 restored_roster["restored_from"] = backup_id

@@ -3810,70 +3810,76 @@
 
 
   <!-- MODAL: Project Recovery Snapshots -->
-
   <div id="recoveryModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs">
-
-    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl p-6 m-4 max-h-[85vh] flex flex-col animate-scale-in">
-
-      <div class="flex items-center justify-between pb-3 border-b border-slate-200">
-
+    <div id="recoveryModalDialog" class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-2xl p-6 m-4 max-h-[88vh] flex flex-col animate-scale-in transition-all">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700">
         <div class="flex items-center gap-2.5">
-
-          <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center text-lg">
-
+          <div class="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 flex items-center justify-center text-lg">
             <i class="ph ph-clock-counter-clockwise font-bold"></i>
-
           </div>
-
           <div>
-
-            <h3 class="font-black text-slate-900 text-base">Roster Recovery Snapshots</h3>
-
-            <p id="recoveryModalPeriodLabel" class="text-xs text-slate-500">Auto-saved recovery points for active month</p>
-
+            <h3 id="recoveryModalTitle" class="font-black text-slate-900 dark:text-white text-base">Roster Recovery Snapshots</h3>
+            <p id="recoveryModalPeriodLabel" class="text-xs text-slate-500 dark:text-slate-400">Last 5 auto-saved recovery points for active month</p>
           </div>
-
         </div>
-
-        <button id="btnCloseRecoveryModal" type="button" class="text-slate-400 hover:text-slate-600 text-lg p-1.5 rounded-lg cursor-pointer">✕</button>
-
+        <button id="btnCloseRecoveryModal" type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg p-1.5 rounded-lg cursor-pointer">✕</button>
       </div>
 
-
-
-      <div class="py-3 flex-1 overflow-y-auto min-h-[160px]">
-
-        <div id="recoverySnapshotsLoading" class="hidden py-8 text-center text-xs text-slate-500">
-
+      <!-- List View -->
+      <div id="recoveryListView" class="py-3 flex-1 overflow-y-auto min-h-[160px]">
+        <div id="recoverySnapshotsLoading" class="hidden py-8 text-center text-xs text-slate-500 dark:text-slate-400">
           <i class="ph ph-spinner animate-spin text-2xl text-amber-600 mb-2 inline-block"></i>
-
-          <p>Fetching recovery snapshots from Database...</p>
-
+          <p>Fetching last 5 recovery snapshots from Database...</p>
         </div>
-
-        <div id="recoverySnapshotsEmpty" class="hidden py-8 text-center text-xs text-slate-500">
-
-          <i class="ph ph-archive text-3xl text-slate-300 mb-2 inline-block"></i>
-
+        <div id="recoverySnapshotsEmpty" class="hidden py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+          <i class="ph ph-archive text-3xl text-slate-300 dark:text-slate-600 mb-2 inline-block"></i>
           <p>No snapshots found for this period yet. Snapshots are auto-created each time a roster is published.</p>
-
         </div>
-
         <div id="recoverySnapshotsList" class="space-y-2.5">
-
           <!-- Dynamically populated snapshot rows -->
-
         </div>
-
       </div>
 
+      <!-- Preview View -->
+      <div id="recoveryPreviewPanel" class="hidden py-3 flex-1 flex flex-col min-h-0 overflow-hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+          <button id="btnBackToRecoveryList" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition cursor-pointer">
+            <i class="ph ph-arrow-left font-bold"></i> Back to Snapshots
+          </button>
+          <div id="recoveryPreviewMeta" class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300"></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 pb-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded border border-amber-500 bg-amber-100 inline-block"></span> Changed vs live grid</span>
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded border border-emerald-500 bg-emerald-100 inline-block"></span> Only in snapshot</span>
+          <span class="inline-flex items-center gap-1"><span class="w-3 h-3 rounded border border-rose-500 bg-rose-100 inline-block"></span> Only in live grid</span>
+          <span class="text-[10px] italic">(Hover changed cells to compare live vs snapshot)</span>
+        </div>
+        <div id="recoveryPreviewLoading" class="hidden py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+          <i class="ph ph-spinner animate-spin text-2xl text-indigo-600 mb-2 inline-block"></i>
+          <p>Loading snapshot preview...</p>
+        </div>
+        <div id="recoveryPreviewTableContainer" class="flex-1 overflow-auto border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950 min-h-[200px]">
+          <!-- Dynamically populated read-only shift matrix -->
+        </div>
+      </div>
 
-
-      <div class="pt-3 border-t border-slate-200 flex justify-between items-center text-xs text-slate-500">
-        <span>Restoring safely replaces active grid with historical snapshot.</span>
-        <button id="btnCloseRecoveryModalFooter" type="button" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 transition cursor-pointer">
+      <div id="recoveryListFooter" class="pt-3 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center text-xs text-slate-500 dark:text-slate-400">
+        <span>Only the last 5 snapshots per month are retained. Restoring safely saves a backup first.</span>
+        <button id="btnCloseRecoveryModalFooter" type="button" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer">
           Close
         </button>
+      </div>
+
+      <div id="recoveryPreviewFooter" class="hidden pt-3 border-t border-slate-200 dark:border-slate-700 flex flex-wrap justify-between items-center gap-2 text-xs">
+        <span class="text-slate-500 dark:text-slate-400">Read-only preview — no changes are applied until you click Restore.</span>
+        <div class="flex items-center gap-2">
+          <button id="btnExportPreviewSnapshot" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+            <i class="ph ph-file-xls"></i> Export Excel
+          </button>
+          <button id="btnRestorePreviewSnapshot" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+            <i class="ph ph-arrow-counter-clockwise"></i> Restore This Snapshot
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -4500,7 +4506,7 @@
   <!-- Adaptive 5-Tab Fluid Neumorphic Bottom Dock (Mobile Portrait) & Left Rail (Mobile Landscape) mounted dynamically by MobileNavShell -->
 
   <!-- Master Application Script (ES Module) -->
-  <script type="module" src="js/app.js?v=2.10.6"></script>
+  <script type="module" src="js/app.js?v=2.11.0"></script>
 
 </body>
 

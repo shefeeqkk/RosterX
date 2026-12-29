@@ -469,9 +469,9 @@ export class ExcelService {
   /**
    * Export the active roster grid with full cell color-coding and statistics
    */
-  static async exportRosterToExcel(gridRoster, year, month, totalDays, constraints = {}) {
+  static async exportRosterToExcel(gridRoster, year, month, totalDays, constraints = {}, customFileName = null) {
     const periodLabel = monthLabel(`${year}-${String(month).padStart(2, '0')}`, 'code');
-    const fileName = `NOC_Shift_Roster_${periodLabel}.xlsx`;
+    const fileName = customFileName || `NOC_Shift_Roster_${periodLabel}.xlsx`;
 
     const wb = await ExcelService.buildStyledWorkbook({
       periodLabel,

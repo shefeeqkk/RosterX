@@ -55,8 +55,8 @@ import {
 import { RosterAiEngine } from './rosterAiEngine.js';
 
 import { RosterAiAssistant } from './rosterAiAssistant.js?v=2.3.2';
-import { AtlasService } from './atlasService.js';
-import { ExcelService } from './excelService.js?v=3.2';
+import { AtlasService } from './atlasService.js?v=2.11.0';
+import { ExcelService } from './excelService.js?v=2.11.0';
 import { 
   currentPeriodKey, 
   parsePeriodKey, 
@@ -75,7 +75,7 @@ import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
 import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
 import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
-import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.6';
+import { ShiftGeneratorController } from './shiftGenerator.js?v=2.11.0';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -2008,16 +2008,24 @@ class RosterXApp {
 
 
     // Recovery & Publish Confirmation Modals
-
     this.dom.btnOpenRecoveryModal = document.getElementById('btnOpenRecoveryModal');
-
     this.dom.recoveryModal = document.getElementById('recoveryModal');
-
+    this.dom.recoveryModalDialog = document.getElementById('recoveryModalDialog');
+    this.dom.recoveryModalTitle = document.getElementById('recoveryModalTitle');
     this.dom.recoveryModalPeriodLabel = document.getElementById('recoveryModalPeriodLabel');
-
     this.dom.btnCloseRecoveryModal = document.getElementById('btnCloseRecoveryModal');
     this.dom.btnCloseRecoveryModalFooter = document.getElementById('btnCloseRecoveryModalFooter');
+    this.dom.recoveryListView = document.getElementById('recoveryListView');
+    this.dom.recoveryListFooter = document.getElementById('recoveryListFooter');
     this.dom.recoverySnapshotsLoading = document.getElementById('recoverySnapshotsLoading');
+    this.dom.recoveryPreviewPanel = document.getElementById('recoveryPreviewPanel');
+    this.dom.recoveryPreviewFooter = document.getElementById('recoveryPreviewFooter');
+    this.dom.recoveryPreviewMeta = document.getElementById('recoveryPreviewMeta');
+    this.dom.recoveryPreviewLoading = document.getElementById('recoveryPreviewLoading');
+    this.dom.recoveryPreviewTableContainer = document.getElementById('recoveryPreviewTableContainer');
+    this.dom.btnBackToRecoveryList = document.getElementById('btnBackToRecoveryList');
+    this.dom.btnExportPreviewSnapshot = document.getElementById('btnExportPreviewSnapshot');
+    this.dom.btnRestorePreviewSnapshot = document.getElementById('btnRestorePreviewSnapshot');
 
     // Live Server Logs Terminal Modal
     this.dom.btnOpenLogsModal = document.getElementById('btnOpenLogsModal');
@@ -2037,7 +2045,6 @@ class RosterXApp {
     this.dom.logsServerVersionBadge = document.getElementById('logsServerVersionBadge');
 
     this.dom.recoverySnapshotsEmpty = document.getElementById('recoverySnapshotsEmpty');
-
     this.dom.recoverySnapshotsList = document.getElementById('recoverySnapshotsList');
 
 
@@ -3118,6 +3125,26 @@ class RosterXApp {
     if (this.dom.btnCloseRecoveryModalFooter) {
       this.dom.btnCloseRecoveryModalFooter.addEventListener('click', () => {
         if (this.dom.recoveryModal) this.dom.recoveryModal.classList.add('hidden');
+      });
+    }
+
+    if (this.dom.btnBackToRecoveryList) {
+      this.dom.btnBackToRecoveryList.addEventListener('click', () => this.showRecoveryListView());
+    }
+
+    if (this.dom.btnExportPreviewSnapshot) {
+      this.dom.btnExportPreviewSnapshot.addEventListener('click', async () => {
+        const ctx = this._activeRecoveryPreview;
+        if (!ctx) return;
+        await this.exportRecoverySnapshotToExcel(ctx.monthId, ctx.backupMeta, ctx.fullBackup, this.dom.btnExportPreviewSnapshot);
+      });
+    }
+
+    if (this.dom.btnRestorePreviewSnapshot) {
+      this.dom.btnRestorePreviewSnapshot.addEventListener('click', async () => {
+        const ctx = this._activeRecoveryPreview;
+        if (!ctx) return;
+        await this.executeRestoreRecoverySnapshot(ctx.monthId, ctx.backupMeta.backup_id, ctx.formattedDate);
       });
     }
 
@@ -7813,123 +7840,432 @@ class RosterXApp {
 
   // --- Project Recovery Snapshots Modal ---
 
-  async openRecoveryModal() {
+  formatBackupTimestamp(backup) {
+    let dateObj = null;
+    if (backup && backup.created_at_epoch !== undefined && backup.created_at_epoch !== null) {
+      const ep = Number(backup.created_at_epoch);
+      if (Number.isFinite(ep) && ep > 0) dateObj = new Date(ep < 1e12 ? ep * 1000 : ep);
+    }
+    if (!dateObj && backup && backup.created_at) {
+      const d = new Date(backup.created_at);
+      if (!Number.isNaN(d.getTime())) dateObj = d;
+    }
+    if (!dateObj && backup && backup.timestamp) {
+      const normalized = String(backup.timestamp).replace(' UTC', 'Z').replace(' ', 'T');
+      const d = new Date(normalized);
+      if (!Number.isNaN(d.getTime())) dateObj = d;
+    }
 
+    if (!dateObj) {
+      return {
+        formatted: 'Date unavailable',
+        relative: '',
+        fileStamp: 'snapshot'
+      };
+    }
+
+    const formatted = dateObj.toLocaleString(undefined, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    });
+
+    const diffSec = Math.max(0, Math.floor((Date.now() - dateObj.getTime()) / 1000));
+    let relative = 'Just now';
+    if (diffSec >= 86400) relative = `${Math.floor(diffSec / 86400)}d ago`;
+    else if (diffSec >= 3600) relative = `${Math.floor(diffSec / 3600)}h ago`;
+    else if (diffSec >= 60) relative = `${Math.floor(diffSec / 60)}m ago`;
+
+    const pad = (n) => String(n).padStart(2, '0');
+    const fileStamp = `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}_${pad(dateObj.getHours())}${pad(dateObj.getMinutes())}`;
+
+    return { formatted, relative, fileStamp };
+  }
+
+  showRecoveryListView() {
+    this._activeRecoveryPreview = null;
+    if (this.dom.recoveryModalDialog) {
+      this.dom.recoveryModalDialog.classList.remove('max-w-5xl');
+      this.dom.recoveryModalDialog.classList.add('max-w-2xl');
+    }
+    if (this.dom.recoveryModalTitle) {
+      this.dom.recoveryModalTitle.textContent = 'Roster Recovery Snapshots';
+    }
+    if (this.dom.recoveryListView) this.dom.recoveryListView.classList.remove('hidden');
+    if (this.dom.recoveryListFooter) this.dom.recoveryListFooter.classList.remove('hidden');
+    if (this.dom.recoveryPreviewPanel) this.dom.recoveryPreviewPanel.classList.add('hidden');
+    if (this.dom.recoveryPreviewFooter) this.dom.recoveryPreviewFooter.classList.add('hidden');
+  }
+
+  async fetchRecoverySnapshotDetail(monthId, backupId) {
+    if (!this._recoveryDetailCache) this._recoveryDetailCache = new Map();
+    const cacheKey = `${monthId}::${backupId}`;
+    if (this._recoveryDetailCache.has(cacheKey)) {
+      return { success: true, backup: this._recoveryDetailCache.get(cacheKey) };
+    }
+    const res = await this.atlasService.getRosterBackupDetail(monthId, backupId);
+    if (res.success && res.backup) {
+      this._recoveryDetailCache.set(cacheKey, res.backup);
+    }
+    return res;
+  }
+
+  normalizeSnapshotRoster(fullBackup, totalDays) {
+    const rosterObj = (fullBackup && fullBackup.roster && typeof fullBackup.roster === 'object') ? fullBackup.roster : {};
+    const rawRows = Array.isArray(rosterObj.engineers)
+      ? rosterObj.engineers
+      : (Array.isArray(rosterObj.roster) ? rosterObj.roster : []);
+
+    return rawRows.map((row) => {
+      let shifts = row && row.shifts;
+      if (shifts && !Array.isArray(shifts) && typeof shifts === 'object') {
+        shifts = shiftsMapToArray(shifts, totalDays);
+      }
+      const normShifts = new Array(totalDays).fill('');
+      if (Array.isArray(shifts)) {
+        for (let i = 0; i < totalDays; i++) {
+          normShifts[i] = String(shifts[i] ?? '').trim().toUpperCase();
+        }
+      }
+      const uname = String((row && row.username) || '').trim().toLowerCase();
+      const name = String((row && (row.name || row.full_name)) || uname || 'Unknown').trim();
+      return {
+        username: uname,
+        name: toProperCase(name),
+        shifts: normShifts,
+        role: (row && row.role) || 'engineer',
+        status: (row && row.status) || 'Active',
+        default_weekly_offs: (row && Array.isArray(row.default_weekly_offs)) ? row.default_weekly_offs : ['Saturday', 'Sunday']
+      };
+    });
+  }
+
+  getRecoveryShiftBadgeStyle(shiftCode) {
+    const code = String(shiftCode || '').trim().toUpperCase();
+    if (!code) return 'background:#f8fafc;color:#94a3b8;';
+    if (SHIFTS[code]) {
+      return `background:${SHIFTS[code].bg};color:${SHIFTS[code].text};`;
+    }
+    if (isSwapShift(code)) {
+      return `background:${SHIFTS.SW.bg};color:${SHIFTS.SW.text};`;
+    }
+    return 'background:#e2e8f0;color:#1e293b;';
+  }
+
+  renderRecoveryPreviewDiff(monthId, backupMeta, fullBackup) {
+    const parsed = parsePeriodKey(monthId);
+    const year = parsed ? parsed.year : this.state.currentYear;
+    const month = parsed ? parsed.month : this.state.currentMonth;
+    const totalDays = daysInMonth(year, month);
+    const snapRows = this.normalizeSnapshotRoster(fullBackup, totalDays);
+    const liveRows = (Array.isArray(this.state.gridRoster) && this.state.currentYear === year && this.state.currentMonth === month)
+      ? this.state.gridRoster
+      : [];
+
+    const liveKey = (r) => String(r?.username || '').trim().toLowerCase() || String(r?.name || '').trim().toLowerCase();
+    const liveMap = new Map();
+    liveRows.forEach((r) => liveMap.set(liveKey(r), r));
+    const snapKeys = new Set(snapRows.map((r) => liveKey(r)));
+    const liveOnlyRows = liveRows.filter((r) => !snapKeys.has(liveKey(r)));
+
+    const dayShortNames = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+    let changedCells = 0;
+    let snapshotOnlyCount = 0;
+
+    const headDays = [];
+    for (let d = 1; d <= totalDays; d++) {
+      const dow = new Date(year, month - 1, d).getDay();
+      const isWknd = dow === 0 || dow === 6;
+      headDays.push(`<th class="px-1 py-1.5 text-[10px] font-bold border-b border-r border-slate-200 dark:border-slate-700 min-w-[34px] text-center ${isWknd ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300' : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${d}<div class="text-[9px] font-semibold opacity-75">${dayShortNames[dow]}</div></th>`);
+    }
+
+    const bodyRowsHtml = snapRows.map((row) => {
+      const key = liveKey(row);
+      const liveRow = liveMap.get(key) || null;
+      const isSnapOnly = liveRows.length > 0 && !liveRow;
+      if (isSnapOnly) snapshotOnlyCount++;
+
+      const cells = [];
+      for (let i = 0; i < totalDays; i++) {
+        const snapVal = row.shifts[i] || '';
+        const liveVal = liveRow && Array.isArray(liveRow.shifts) ? String(liveRow.shifts[i] ?? '').trim().toUpperCase() : '';
+        const isChanged = Boolean(liveRow) && snapVal !== liveVal;
+        if (isChanged) changedCells++;
+
+        const title = isChanged
+          ? `Day ${i + 1}: Live "${liveVal || '—'}" → Snapshot "${snapVal || '—'}"`
+          : `Day ${i + 1}: ${snapVal || 'Blank'}`;
+        const ringClass = isChanged ? 'ring-2 ring-inset ring-amber-500 font-black' : 'font-semibold';
+        cells.push(
+          `<td class="px-0.5 py-1 text-[10px] text-center border-b border-r border-slate-200 dark:border-slate-700 whitespace-nowrap ${ringClass}" style="${this.getRecoveryShiftBadgeStyle(snapVal)}" title="${escapeHtml(title)}">${escapeHtml(snapVal || '·')}</td>`
+        );
+      }
+
+      const nameBg = isSnapOnly
+        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
+        : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100';
+      return `
+        <tr>
+          <td class="sticky left-0 z-10 px-2.5 py-1.5 text-xs font-bold border-b border-r border-slate-300 dark:border-slate-700 whitespace-nowrap ${nameBg}">
+            <div class="flex items-center justify-between gap-1.5">
+              <span>${escapeHtml(row.name)}</span>
+              ${isSnapOnly ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-200/80 text-emerald-900 font-extrabold uppercase">Only in snapshot</span>' : ''}
+            </div>
+          </td>
+          ${cells.join('')}
+        </tr>
+      `;
+    }).join('');
+
+    const liveOnlyHtml = liveOnlyRows.map((row) => {
+      const cells = [];
+      for (let i = 0; i < totalDays; i++) {
+        const liveVal = Array.isArray(row.shifts) ? String(row.shifts[i] ?? '').trim().toUpperCase() : '';
+        cells.push(`<td class="px-0.5 py-1 text-[10px] text-center border-b border-r border-slate-200 dark:border-slate-700 opacity-50 line-through text-rose-700 dark:text-rose-300">${escapeHtml(liveVal || '·')}</td>`);
+      }
+      return `
+        <tr class="bg-rose-50/40 dark:bg-rose-950/20">
+          <td class="sticky left-0 z-10 px-2.5 py-1.5 text-xs font-bold border-b border-r border-slate-300 dark:border-slate-700 whitespace-nowrap bg-rose-50 dark:bg-rose-950/50 text-rose-900 dark:text-rose-200">
+            <div class="flex items-center justify-between gap-1.5">
+              <span>${escapeHtml(toProperCase(row.name || row.username || 'Unknown'))}</span>
+              <span class="text-[9px] px-1.5 py-0.5 rounded bg-rose-200/80 text-rose-900 font-extrabold uppercase">Only in live</span>
+            </div>
+          </td>
+          ${cells.join('')}
+        </tr>
+      `;
+    }).join('');
+
+    const ts = this.formatBackupTimestamp(fullBackup || backupMeta);
+    const publisher = (fullBackup && fullBackup.published_by) || (backupMeta && backupMeta.published_by) || 'Admin';
+    const diffBadge = liveRows.length > 0
+      ? `<span class="px-2 py-0.5 rounded-full font-bold ${changedCells > 0 || snapshotOnlyCount > 0 || liveOnlyRows.length > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'}">${changedCells} cell${changedCells === 1 ? '' : 's'} changed${snapshotOnlyCount ? ` • +${snapshotOnlyCount} row` : ''}${liveOnlyRows.length ? ` • -${liveOnlyRows.length} row` : ''}</span>`
+      : '';
+
+    if (this.dom.recoveryPreviewMeta) {
+      this.dom.recoveryPreviewMeta.innerHTML = `
+        <span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(ts.formatted)}</span>
+        ${ts.relative ? `<span class="text-slate-400">(${escapeHtml(ts.relative)})</span>` : ''}
+        <span>• By <span class="font-semibold">${escapeHtml(publisher)}</span></span>
+        <span>• <span class="font-semibold">${snapRows.length} Engineers</span></span>
+        ${diffBadge}
+      `;
+    }
+
+    if (this.dom.recoveryPreviewTableContainer) {
+      if (snapRows.length === 0) {
+        this.dom.recoveryPreviewTableContainer.innerHTML = `<div class="p-8 text-center text-xs text-slate-500">This snapshot contains no engineer rows.</div>`;
+      } else {
+        this.dom.recoveryPreviewTableContainer.innerHTML = `
+          <table class="border-collapse w-full text-left">
+            <thead class="sticky top-0 z-20">
+              <tr>
+                <th class="sticky left-0 z-30 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-b border-r border-slate-300 dark:border-slate-700 min-w-[160px]">Engineer</th>
+                ${headDays.join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${bodyRowsHtml}
+              ${liveOnlyHtml}
+            </tbody>
+          </table>
+        `;
+      }
+    }
+
+    this._activeRecoveryPreview = {
+      monthId,
+      backupMeta,
+      fullBackup,
+      formattedDate: ts.formatted
+    };
+  }
+
+  async openRecoveryPreview(monthId, backupMeta) {
+    if (this.dom.recoveryModalDialog) {
+      this.dom.recoveryModalDialog.classList.remove('max-w-2xl');
+      this.dom.recoveryModalDialog.classList.add('max-w-5xl');
+    }
+    if (this.dom.recoveryModalTitle) {
+      this.dom.recoveryModalTitle.textContent = 'Snapshot Preview (Read-Only)';
+    }
+    if (this.dom.recoveryListView) this.dom.recoveryListView.classList.add('hidden');
+    if (this.dom.recoveryListFooter) this.dom.recoveryListFooter.classList.add('hidden');
+    if (this.dom.recoveryPreviewPanel) this.dom.recoveryPreviewPanel.classList.remove('hidden');
+    if (this.dom.recoveryPreviewFooter) this.dom.recoveryPreviewFooter.classList.remove('hidden');
+    if (this.dom.recoveryPreviewLoading) this.dom.recoveryPreviewLoading.classList.remove('hidden');
+    if (this.dom.recoveryPreviewTableContainer) this.dom.recoveryPreviewTableContainer.innerHTML = '';
+    if (this.dom.recoveryPreviewMeta) this.dom.recoveryPreviewMeta.innerHTML = '';
+
+    const detailRes = await this.fetchRecoverySnapshotDetail(monthId, backupMeta.backup_id);
+    if (this.dom.recoveryPreviewLoading) this.dom.recoveryPreviewLoading.classList.add('hidden');
+
+    if (!detailRes.success || !detailRes.backup) {
+      if (this.dom.recoveryPreviewTableContainer) {
+        this.dom.recoveryPreviewTableContainer.innerHTML = `<div class="p-8 text-center text-xs text-rose-600 font-semibold">${escapeHtml(detailRes.message || 'Could not load snapshot preview.')}</div>`;
+      }
+      return;
+    }
+
+    this.renderRecoveryPreviewDiff(monthId, backupMeta, detailRes.backup);
+  }
+
+  async exportRecoverySnapshotToExcel(monthId, backupMeta, fullBackup = null, triggerBtn = null) {
+    const origHtml = triggerBtn ? triggerBtn.innerHTML : null;
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.innerHTML = `<i class="ph ph-spinner animate-spin"></i> Exporting...`;
+    }
+    try {
+      let resolved = fullBackup;
+      if (!resolved) {
+        const detailRes = await this.fetchRecoverySnapshotDetail(monthId, backupMeta.backup_id);
+        if (!detailRes.success || !detailRes.backup) {
+          this.showToast(detailRes.message || 'Failed to load snapshot for Excel export.', 'error');
+          return;
+        }
+        resolved = detailRes.backup;
+      }
+
+      const parsed = parsePeriodKey(monthId);
+      const year = parsed ? parsed.year : this.state.currentYear;
+      const month = parsed ? parsed.month : this.state.currentMonth;
+      const totalDays = daysInMonth(year, month);
+      const snapRows = this.normalizeSnapshotRoster(resolved, totalDays);
+      if (snapRows.length === 0) {
+        this.showToast('Snapshot has no engineer rows to export.', 'error');
+        return;
+      }
+
+      const ts = this.formatBackupTimestamp(resolved || backupMeta);
+      const code = monthLabel(`${year}-${String(month).padStart(2, '0')}`, 'code');
+      const customFileName = `NOC_Shift_Roster_${code}_Recovery_${ts.fileStamp}.xlsx`;
+      await ExcelService.exportRosterToExcel(
+        snapRows,
+        year,
+        month,
+        totalDays,
+        this.state.constraints || {},
+        customFileName
+      );
+      this.showToast(`Exported ${customFileName}`);
+    } catch (err) {
+      console.error('Recovery Excel export error:', err);
+      this.showToast(`Excel export failed: ${err.message || err}`, 'error');
+    } finally {
+      if (triggerBtn && origHtml !== null) {
+        triggerBtn.disabled = false;
+        triggerBtn.innerHTML = origHtml;
+      }
+    }
+  }
+
+  async executeRestoreRecoverySnapshot(monthId, backupId, formattedDate) {
+    if (!confirm(`Restore snapshot from ${formattedDate}?\n\nYour current live grid will be auto-saved as a backup before restoring.`)) {
+      return;
+    }
+    const res = await this.atlasService.restoreRosterBackup(backupId, monthId);
+    if (res.success) {
+      await this.loadGridRosterForPeriod(this.state.currentYear, this.state.currentMonth);
+      this.renderHeaders();
+      this.renderRoster();
+      this.renderDailyCoverage();
+      this.runRuleAudit();
+      if (this.dom.recoveryModal) this.dom.recoveryModal.classList.add('hidden');
+      this.showToast(`Restored snapshot from ${formattedDate}`);
+    } else {
+      alert(res.message || 'Failed to restore snapshot.');
+    }
+  }
+
+  async openRecoveryModal() {
     if (!this.dom.recoveryModal) return;
 
+    this._recoveryDetailCache = new Map();
+    this.showRecoveryListView();
+
     const val = this.dom.monthSelect ? this.dom.monthSelect.value : `${this.state.currentYear}-${String(this.state.currentMonth).padStart(2, '0')}`;
-
     const selectedOption = this.dom.monthSelect?.options[this.dom.monthSelect.selectedIndex];
-
     const monthText = selectedOption ? selectedOption.text : val;
 
     if (this.dom.recoveryModalPeriodLabel) {
-
-      this.dom.recoveryModalPeriodLabel.textContent = `Auto-saved recovery points for ${monthText}`;
-
+      this.dom.recoveryModalPeriodLabel.textContent = `Last 5 auto-saved recovery points for ${monthText}`;
     }
 
-
-
     this.dom.recoveryModal.classList.remove('hidden');
-
     if (this.dom.recoverySnapshotsLoading) this.dom.recoverySnapshotsLoading.classList.remove('hidden');
-
     if (this.dom.recoverySnapshotsEmpty) this.dom.recoverySnapshotsEmpty.classList.add('hidden');
-
     if (this.dom.recoverySnapshotsList) this.dom.recoverySnapshotsList.innerHTML = '';
 
-
-
-    const backups = await this.atlasService.getRosterBackups(val);
+    const rawBackups = await this.atlasService.getRosterBackups(val);
+    const backups = Array.isArray(rawBackups) ? rawBackups.slice(0, 5) : [];
 
     if (this.dom.recoverySnapshotsLoading) this.dom.recoverySnapshotsLoading.classList.add('hidden');
 
-
-
-    if (!backups || backups.length === 0) {
-
+    if (backups.length === 0) {
       if (this.dom.recoverySnapshotsEmpty) this.dom.recoverySnapshotsEmpty.classList.remove('hidden');
-
       return;
-
     }
 
-
-
     if (this.dom.recoverySnapshotsList) {
-
-      this.dom.recoverySnapshotsList.innerHTML = backups.map(b => {
-
-        const dateStr = b.created_at ? new Date(b.created_at).toLocaleString() : 'Recent Snapshot';
-
+      this.dom.recoverySnapshotsList.innerHTML = backups.map((b, idx) => {
+        const ts = this.formatBackupTimestamp(b);
         const engCount = b.total_engineers || (b.document?.engineers?.length || 0);
-
         const reason = b.reason || 'Auto-saved before overwrite';
-
+        const publisher = b.published_by || 'Admin';
         return `
-
-          <div class="flex items-center justify-between p-3.5 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-200 transition">
-
-            <div class="flex items-center gap-3">
-
-              <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-sm">
-
+          <div class="flex flex-wrap items-center justify-between gap-2.5 p-3.5 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100/90 dark:hover:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 transition">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 flex items-center justify-center font-bold text-sm shrink-0">
                 <i class="ph ph-clock-counter-clockwise"></i>
-
               </div>
-
-              <div>
-
-                <p class="text-xs font-bold text-slate-800">${dateStr}</p>
-
-                <p class="text-[11px] text-slate-500">${reason} • <span class="font-semibold text-slate-700">${engCount} Engineers</span></p>
-
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <p class="text-xs font-extrabold text-slate-900 dark:text-white">${escapeHtml(ts.formatted)}</p>
+                  ${ts.relative ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">${escapeHtml(ts.relative)}</span>` : ''}
+                  ${idx === 0 ? `<span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-200/80 text-amber-900">Latest</span>` : ''}
+                </div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(reason)} • By <span class="font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(publisher)}</span> • <span class="font-semibold text-slate-700 dark:text-slate-200">${engCount} Engineers</span></p>
               </div>
-
             </div>
-
-            <button type="button" data-backup-id="${b.backup_id}" class="btn-restore-snapshot px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 shadow-sm transition cursor-pointer">
-
-              <i class="ph ph-arrow-counter-clockwise"></i> Restore
-
-            </button>
-
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" data-backup-idx="${idx}" class="btn-preview-snapshot px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-100 border border-slate-300 dark:border-slate-600 text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer" title="Preview shifts and diff vs current live grid">
+                <i class="ph ph-eye"></i> Preview
+              </button>
+              <button type="button" data-backup-idx="${idx}" class="btn-export-snapshot px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold flex items-center gap-1 shadow-xs transition cursor-pointer" title="Export this snapshot to styled Excel (.xlsx)">
+                <i class="ph ph-file-xls"></i> Excel
+              </button>
+              <button type="button" data-backup-idx="${idx}" class="btn-restore-snapshot px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 shadow-sm transition cursor-pointer">
+                <i class="ph ph-arrow-counter-clockwise"></i> Restore
+              </button>
+            </div>
           </div>
-
         `;
-
       }).join('');
 
+      this.dom.recoverySnapshotsList.querySelectorAll('.btn-preview-snapshot').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const b = backups[Number(btn.dataset.backupIdx)];
+          if (b) this.openRecoveryPreview(val, b);
+        });
+      });
 
+      this.dom.recoverySnapshotsList.querySelectorAll('.btn-export-snapshot').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const b = backups[Number(btn.dataset.backupIdx)];
+          if (b) await this.exportRecoverySnapshotToExcel(val, b, null, btn);
+        });
+      });
 
       this.dom.recoverySnapshotsList.querySelectorAll('.btn-restore-snapshot').forEach(btn => {
-
         btn.addEventListener('click', async () => {
-
-          const backupId = btn.dataset.backupId;
-
-          if (confirm(`Restore snapshot from ${backupId}? This will replace current grid changes.`)) {
-
-            const res = await this.atlasService.restoreRosterBackup(backupId, val);
-
-            if (res.success) {
-
-              await this.loadGridRosterForPeriod(this.state.currentYear, this.state.currentMonth);
-
-              this.renderHeaders();
-
-              this.renderRoster();
-
-              this.renderDailyCoverage();
-
-              this.runRuleAudit();
-              this.dom.recoveryModal.classList.add('hidden');
-              this.showToast('✅ Snapshot restored successfully!');
-            } else {
-              alert(res.message || 'Failed to restore snapshot.');
-            }
-          }
+          const b = backups[Number(btn.dataset.backupIdx)];
+          if (!b) return;
+          const ts = this.formatBackupTimestamp(b);
+          await this.executeRestoreRecoverySnapshot(val, b.backup_id, ts.formatted);
         });
       });
     }

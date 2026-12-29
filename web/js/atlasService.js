@@ -403,7 +403,7 @@ export class AtlasService {
   async getRosterBackups(monthId) {
     const base = this.getApiBase();
     try {
-      const res = await this.fetchWithTimeout(`${base}/roster-backups/${monthId}`, {
+      const res = await this.fetchWithTimeout(`${base}/roster-backups/${encodeURIComponent(monthId)}`, {
         method: 'GET',
         headers: this.getAuthHeaders()
       }, 7000);
@@ -415,6 +415,26 @@ export class AtlasService {
       console.warn('Failed to fetch roster backups:', err);
     }
     return [];
+  }
+
+  /**
+   * Fetch a single full recovery snapshot (including roster matrix) for preview or Excel export
+   */
+  async getRosterBackupDetail(monthId, backupId) {
+    const base = this.getApiBase();
+    try {
+      const res = await this.fetchWithTimeout(`${base}/roster-backups/${encodeURIComponent(monthId)}/${encodeURIComponent(backupId)}`, {
+        method: 'GET',
+        headers: this.getAuthHeaders()
+      }, 10000);
+      const data = await res.json();
+      if (res.ok && data.success && data.backup) {
+        return { success: true, backup: data.backup };
+      }
+      return { success: false, message: data.message || `Failed to load snapshot (HTTP ${res.status})` };
+    } catch (err) {
+      return { success: false, message: `Snapshot fetch error: ${err.message}` };
+    }
   }
 
   /**
