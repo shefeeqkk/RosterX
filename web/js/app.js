@@ -75,7 +75,7 @@ import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
 import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
 import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
-import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.3';
+import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.4';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -356,26 +356,151 @@ class RosterXApp {
     return monthKey > currentMonthKey;
   }
 
+  findLiveEngineerMatch(eng) {
+    if (!eng || !this.state || !Array.isArray(this.state.engineersList) || this.state.engineersList.length === 0) {
+      return null;
+    }
+    const engUname = String(eng.username || '').trim().toLowerCase();
+    const engNameLower = String(eng.name || eng.full_name || '').trim().toLowerCase();
+    return this.state.engineersList.find(x => {
+      const xu = String(x.username || '').trim().toLowerCase();
+      if (engUname && xu) return xu === engUname;
+      if (!engUname && engNameLower) {
+        const xn = String(x.name || '').trim().toLowerCase();
+        const xf = String(x.full_name || '').trim().toLowerCase();
+        if (xn === engNameLower || xf === engNameLower) return true;
+        if (Array.isArray(x.previous_names) && x.previous_names.some(p => String(p || '').trim().toLowerCase() === engNameLower)) {
+          return true;
+        }
+      }
+      return false;
+    }) || null;
+  }
+
+  openLinkLegacyRowModal(legacyName) {
+    const cleanLegacy = String(legacyName || '').trim();
+    if (!cleanLegacy) return;
+    const existing = document.getElementById('linkLegacyRowModal');
+    if (existing) existing.remove();
+
+    const activeAccounts = (this.state.engineersList || [])
+      .filter(e => e && e.username && !this.isLeadershipAccount(e))
+      .sort((a, b) => String(a.name || a.username).localeCompare(String(b.name || b.username)));
+
+    const optionsHtml = activeAccounts.map(e => {
+      const u = String(e.username).trim().toLowerCase();
+      const label = `${toProperCase(e.name || u)} (@${u})`;
+      return `<option value="${u}">${label}</option>`;
+    }).join('');
+
+    const modal = document.createElement('div');
+    modal.id = 'linkLegacyRowModal';
+    modal.className = 'fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4';
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Link Legacy Roster Row</h3>
+            <p class="text-xs text-slate-500 mt-1">
+              Assign <span class="font-semibold text-amber-700">"${toProperCase(cleanLegacy)}"</span> to its live account across all stored months. Duplicate rows are merged keeping populated shifts, and the old name is remembered for future restores.
+            </p>
+          </div>
+          <button id="btnCloseLinkLegacy" type="button" class="text-slate-400 hover:text-slate-700 text-lg leading-none px-1">&times;</button>
+        </div>
+        <div class="space-y-1.5">
+          <label for="linkLegacyAccountSelect" class="block text-xs font-semibold text-slate-700">Target Account (@username)</label>
+          <select id="linkLegacyAccountSelect" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">-- Select account --</option>
+            ${optionsHtml}
+          </select>
+        </div>
+        <p id="linkLegacyError" class="hidden text-xs text-rose-600 font-medium"></p>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button id="btnCancelLinkLegacy" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Cancel</button>
+          <button id="btnSubmitLinkLegacy" type="button" class="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 flex items-center gap-1.5">
+            <span>Link & Merge All Months</span>
+          </button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const closeModal = () => modal.remove();
+    modal.querySelector('#btnCloseLinkLegacy').addEventListener('click', closeModal);
+    modal.querySelector('#btnCancelLinkLegacy').addEventListener('click', closeModal);
+    modal.addEventListener('click', (ev) => { if (ev.target === modal) closeModal(); });
+
+    const submitBtn = modal.querySelector('#btnSubmitLinkLegacy');
+    const selectEl = modal.querySelector('#linkLegacyAccountSelect');
+    const errEl = modal.querySelector('#linkLegacyError');
+
+    submitBtn.addEventListener('click', async () => {
+      const targetUsername = String(selectEl.value || '').trim().toLowerCase();
+      if (!targetUsername) {
+        errEl.textContent = 'Please select a target account.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+      const origHtml = submitBtn.innerHTML;
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = `<i class="ph ph-spinner animate-spin"></i> <span>Linking...</span>`;
+
+      try {
+        const token = (typeof localStorage !== 'undefined' && (localStorage.getItem('rosterx_auth_token') || localStorage.getItem('rosterx_token'))) ||
+          (window.authService && typeof window.authService.getToken === 'function' ? window.authService.getToken() : '');
+        const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const baseUrl = (this.atlasService && this.atlasService.baseUrl) ? this.atlasService.baseUrl.replace(/\/$/, '') : '';
+        const res = await fetch(`${baseUrl}/api/roster/link-legacy-row`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ legacy_name: cleanLegacy, username: targetUsername })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'Failed to link legacy row.');
+        }
+
+        // Refresh engineers directory & clear stale grid caches so all months reload cleanly
+        try {
+          if (typeof localStorage !== 'undefined') {
+            Object.keys(localStorage).forEach(k => {
+              if (k.startsWith(STORAGE_KEYS.GRID_ROSTER_PREFIX)) localStorage.removeItem(k);
+            });
+          }
+        } catch (_) {}
+
+        if (this.atlasService && typeof this.atlasService.getEngineers === 'function') {
+          const freshEngs = await this.atlasService.getEngineers();
+          if (Array.isArray(freshEngs) && freshEngs.length > 0) {
+            this.state.engineersList = freshEngs;
+            this.saveEngineersList();
+          }
+        }
+        await this.loadGridRosterForPeriod(this.state.currentYear, this.state.currentMonth);
+        this.renderRoster();
+        this.renderDailyCoverage();
+        this.runRuleAudit();
+        this.updatePeriodIndicator();
+        if (typeof this.showToast === 'function') {
+          this.showToast(data.message || `Linked "${cleanLegacy}" to @${targetUsername}.`);
+        }
+        closeModal();
+      } catch (err) {
+        errEl.textContent = err.message || 'Request failed.';
+        errEl.classList.remove('hidden');
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = origHtml;
+      }
+    });
+  }
+
   filterGridEngineersForPeriod(engineers, year, month) {
     if (!Array.isArray(engineers)) return [];
-    const hasDirectory = Boolean(this.state && Array.isArray(this.state.engineersList) && this.state.engineersList.length > 0);
     return engineers.filter(eng => {
       if (!eng) return false;
-      const engUname = String(eng.username || '').trim().toLowerCase();
-      const engNameLower = String(eng.name || '').trim().toLowerCase();
-      const matchedDef = hasDirectory
-        ? this.state.engineersList.find(x => {
-            const xu = String(x.username || '').trim().toLowerCase();
-            if (engUname && xu) return xu === engUname;
-            if (!engUname) {
-              const xn = String(x.name || '').trim().toLowerCase();
-              const xf = String(x.full_name || '').trim().toLowerCase();
-              return engNameLower && (xn === engNameLower || xf === engNameLower);
-            }
-            return false;
-          })
-        : null;
-
+      const matchedDef = this.findLiveEngineerMatch(eng);
       const def = matchedDef || {};
 
       // 1. Strict Exclusion: Admin and Manager accounts NEVER appear on the Roster Matrix
@@ -3260,14 +3385,7 @@ class RosterXApp {
       if (!fallbackBlank && shifts && !Array.isArray(shifts) && typeof shifts === 'object') {
         shifts = shiftsMapToArray(shifts, this.state.totalDays);
       }
-      const rowUname = String(e.username || '').trim().toLowerCase();
-      const rowNameLower = String(e.name || '').trim().toLowerCase();
-      const defEng = this.state.engineersList.find(x => {
-        const xu = String(x.username || '').trim().toLowerCase();
-        const xn = String(x.name || '').trim().toLowerCase();
-        if (rowUname && xu) return xu === rowUname;
-        return rowNameLower && xn === rowNameLower;
-      }) || {};
+      const defEng = this.findLiveEngineerMatch(e) || {};
       const resolvedUsername = String(defEng.username || e.username || '').trim().toLowerCase();
       const resolvedName = defEng.name || e.name || resolvedUsername;
       return {
@@ -3985,15 +4103,28 @@ class RosterXApp {
 
       const nameTd = document.createElement('td');
 
-      nameTd.className = 'name-col sticky left-0 z-20 border-r border-b border-slate-300 px-3 py-2 text-left font-bold tracking-wide flex items-center justify-between text-sm nm-table-sticky-col';
+      nameTd.className = 'name-col sticky left-0 z-20 border-r border-b border-slate-300 px-3 py-2 text-left font-bold tracking-wide flex items-center justify-between gap-1 text-sm nm-table-sticky-col';
+
+      const activeAuthUser = window.authService ? window.authService.getCurrentUser() : null;
+      const isRowAdmin = Boolean(activeAuthUser && (activeAuthUser.role === 'admin' || activeAuthUser.role === 'administrator' || activeAuthUser.username === 'admin'));
+      const hasDirectory = Array.isArray(this.state.engineersList) && this.state.engineersList.length > 0;
+      const isUnmatchedLegacyRow = hasDirectory && !this.findLiveEngineerMatch(eng);
+      const properRowName = toProperCase(eng.name);
 
       nameTd.innerHTML = `
-
-        <span class="truncate font-bold text-slate-900 text-sm" title="${toProperCase(eng.name)}">${toProperCase(eng.name)}</span>
-
-        <span class="text-[11px] text-slate-400 font-mono font-semibold">#${actualIndex + 1}</span>
-
+        <span class="truncate font-bold ${isUnmatchedLegacyRow ? 'text-amber-700' : 'text-slate-900'} text-sm" title="${properRowName}">${properRowName}</span>
+        <span class="flex items-center gap-1 shrink-0">
+          ${isRowAdmin && isUnmatchedLegacyRow ? `<button type="button" data-link-legacy="${properRowName.replace(/"/g, '&quot;')}" class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 text-[10px] font-bold leading-none transition-colors" title="Link this legacy row to a live @username">Link</button>` : ''}
+          <span class="text-[11px] text-slate-400 font-mono font-semibold">#${actualIndex + 1}</span>
+        </span>
       `;
+      const linkBtn = nameTd.querySelector('[data-link-legacy]');
+      if (linkBtn) {
+        linkBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.openLinkLegacyRowModal(linkBtn.getAttribute('data-link-legacy'));
+        });
+      }
 
       tr.appendChild(nameTd);
 

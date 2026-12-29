@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.10.3"
-SERVER_BUILD_CODE = 228
+SERVER_VERSION = "2.10.4"
+SERVER_BUILD_CODE = 229
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -1008,6 +1008,33 @@ def _count_non_empty_shifts(row: dict) -> int:
     if isinstance(shifts, dict):
         return sum(1 for v in shifts.values() if v is not None and str(v).strip() != "")
     return 0
+
+def build_engineer_meta_map(eng_docs=None) -> dict:
+    """
+    Builds a lookup map keyed by username (canonical), current name/full_name,
+    and any DB-stored previous_names aliases (zero hardcoded PII).
+    """
+    eng_meta_by_key = {}
+    try:
+        docs = eng_docs if eng_docs is not None else (
+            list(ATLAS_DB.engineers.find({}, {"password": 0})) if ATLAS_DB is not None else []
+        )
+        for eng_doc in docs:
+            if not isinstance(eng_doc, dict):
+                continue
+            for field in ("username", "name", "full_name"):
+                val = str(eng_doc.get(field) or "").strip().lower()
+                if val:
+                    eng_meta_by_key[val] = eng_doc
+            prev_names = eng_doc.get("previous_names")
+            if isinstance(prev_names, list):
+                for alias in prev_names:
+                    a_val = str(alias or "").strip().lower()
+                    if a_val and a_val not in eng_meta_by_key:
+                        eng_meta_by_key[a_val] = eng_doc
+    except Exception:
+        pass
+    return eng_meta_by_key
 
 def enrich_roster_row_from_meta(row: dict, eng_meta_by_key: dict = None) -> None:
     """
@@ -5471,16 +5498,8 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             try:
                 doc = ATLAS_DB.rosters.find_one({"_id": month_id})
                 if doc:
-                    # Load all engineer metadata for accurate role, status, resignation, and include_in_roster checks
-                    eng_meta_by_key = {}
-                    try:
-                        for eng_doc in ATLAS_DB.engineers.find({}, {"password": 0}):
-                            for field in ("username", "name", "full_name", "id", "engineer_id"):
-                                val = str(eng_doc.get(field) or "").strip().lower()
-                                if val:
-                                    eng_meta_by_key[val] = eng_doc
-                    except Exception:
-                        pass
+                    # Load all engineer metadata (including DB-stored previous_names aliases)
+                    eng_meta_by_key = build_engineer_meta_map()
 
                     if "engineers" in doc and isinstance(doc["engineers"], list):
                         doc["engineers"] = [e for e in doc["engineers"] if is_eligible_roster_row(e, month_id, eng_meta_by_key)]
@@ -6680,15 +6699,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                         print(f"  [BACKUP WARNING] {b_err}")
 
                 # Ensure admin, manager, and future resigned accounts are never scheduled
-                eng_meta_by_key = {}
-                try:
-                    for eng_doc in ATLAS_DB.engineers.find({}, {"password": 0}):
-                        for field in ("username", "name", "full_name", "id", "engineer_id"):
-                            val = str(eng_doc.get(field) or "").strip().lower()
-                            if val:
-                                eng_meta_by_key[val] = eng_doc
-                except Exception:
-                    pass
+                eng_meta_by_key = build_engineer_meta_map()
 
                 if "engineers" in body and isinstance(body["engineers"], list):
                     body["engineers"] = [e for e in body["engineers"] if is_eligible_roster_row(e, doc_id, eng_meta_by_key)]
@@ -6756,6 +6767,79 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 })
             except Exception as e:
                 self.send_json_response({"success": False, "message": f"Restore failed: {e}"}, 500)
+            return
+
+        # 3.22 POST /api/roster/link-legacy-row (Admin-only: Link Legacy Unmatched Name to Canonical Username Across All Months)
+        if clean_path in ("/api/roster/link-legacy-row", "/api/roster/link-legacy-row/"):
+            claims = self.require_auth(["admin"])
+            if not claims:
+                return
+
+            if ATLAS_DB is None:
+                self.send_json_response({"success": False, "message": "Database is not connected"}, 503)
+                return
+
+            legacy_name = str(body.get("legacy_name") or body.get("old_name") or "").strip()
+            target_username = str(body.get("username") or "").strip().lower()
+            if not legacy_name or not target_username:
+                self.send_json_response({"success": False, "message": "Both 'legacy_name' and 'username' are required."}, 400)
+                return
+
+            try:
+                target_eng = ATLAS_DB.engineers.find_one({"username": target_username}, {"password": 0})
+                if not target_eng:
+                    self.send_json_response({"success": False, "message": f"Account '@{target_username}' not found."}, 404)
+                    return
+
+                canonical_name = to_proper_name(str(target_eng.get("name") or target_eng.get("full_name") or target_username).strip())
+                legacy_key = legacy_name.lower()
+
+                # Persist alias in DB so future recovery restores & imports auto-resolve (zero hardcoded PII)
+                ATLAS_DB.engineers.update_one(
+                    {"username": target_username},
+                    {"$addToSet": {"previous_names": legacy_name}}
+                )
+
+                updated_months = []
+                for rdoc in ATLAS_DB.rosters.find({}, {"engineers": 1, "roster": 1}):
+                    doc_changed = False
+                    update_set = {}
+                    for arr_key in ("engineers", "roster"):
+                        arr = rdoc.get(arr_key)
+                        if not isinstance(arr, list):
+                            continue
+                        arr_changed = False
+                        for row in arr:
+                            if not isinstance(row, dict):
+                                continue
+                            r_name = str(row.get("name") or row.get("full_name") or "").strip().lower()
+                            r_uname = str(row.get("username") or "").strip().lower()
+                            if r_name == legacy_key or r_uname == target_username:
+                                if r_uname != target_username or row.get("name") != canonical_name or "id" in row or "engineer_id" in row:
+                                    row["username"] = target_username
+                                    row["name"] = canonical_name
+                                    row.pop("id", None)
+                                    row.pop("engineer_id", None)
+                                    arr_changed = True
+                        if arr_changed:
+                            deduped = dedupe_roster_rows_by_username(arr)
+                            update_set[arr_key] = deduped
+                            doc_changed = True
+                    if doc_changed:
+                        update_set["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                        ATLAS_DB.rosters.update_one({"_id": rdoc["_id"]}, {"$set": update_set})
+                        updated_months.append(str(rdoc["_id"]))
+
+                self.send_json_response({
+                    "success": True,
+                    "message": f"Linked '{legacy_name}' to {canonical_name} (@{target_username}) across {len(updated_months)} roster(s).",
+                    "username": target_username,
+                    "name": canonical_name,
+                    "legacy_name": legacy_name,
+                    "updated_months": updated_months
+                })
+            except Exception as link_err:
+                self.send_json_response({"success": False, "message": f"Failed to link legacy row: {link_err}"}, 500)
             return
 
         # 3.25 POST /api/roster/generate-night-shifts (Deterministic 24/7 Night Shift Solver)
