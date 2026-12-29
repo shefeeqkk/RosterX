@@ -55,8 +55,8 @@ import {
 import { RosterAiEngine } from './rosterAiEngine.js';
 
 import { RosterAiAssistant } from './rosterAiAssistant.js?v=2.3.2';
-import { AtlasService } from './atlasService.js?v=2.11.1';
-import { ExcelService } from './excelService.js?v=2.11.1';
+import { AtlasService } from './atlasService.js?v=2.12.0';
+import { ExcelService } from './excelService.js?v=2.12.0';
 import { 
   currentPeriodKey, 
   parsePeriodKey, 
@@ -75,7 +75,7 @@ import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
 import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
 import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
-import { ShiftGeneratorController } from './shiftGenerator.js?v=2.11.1';
+import { ShiftGeneratorController } from './shiftGenerator.js?v=2.12.0';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -873,7 +873,8 @@ class RosterXApp {
     if (activeAuthUser && activeAuthUser.role === 'manager') {
       document.body.classList.add('manager-readonly');
       const writeButtonIds = [
-        'btnSaveAtlasDirect', 'btnOpenImportModal', 'btnOpenTeamModal', 
+        'btnSaveAtlasDirect', 'btnSaveDraftDirect', 'btnToolbarClearGrid',
+        'btnOpenImportModal', 'btnOpenTeamModal', 
         'btnOpenConstraintsModal', 'btnOpenSwapsModal', 'btnOpenRecoveryModal',
         'btnQuickEditRules'
       ];
@@ -2002,6 +2003,15 @@ class RosterXApp {
     this.dom.btnOpenImportModal = document.getElementById('btnOpenImportModal');
 
     this.dom.btnSaveAtlasDirect = document.getElementById('btnSaveAtlasDirect');
+    this.dom.btnSaveDraftDirect = document.getElementById('btnSaveDraftDirect');
+    this.dom.btnToolbarClearGrid = document.getElementById('btnToolbarClearGrid');
+    this.dom.rosterStatusBadge = document.getElementById('rosterStatusBadge');
+    this.dom.clearGridConfirmModal = document.getElementById('clearGridConfirmModal');
+    this.dom.clearGridPeriodLabel = document.getElementById('clearGridPeriodLabel');
+    this.dom.clearGridStatsLabel = document.getElementById('clearGridStatsLabel');
+    this.dom.btnCancelClearGrid = document.getElementById('btnCancelClearGrid');
+    this.dom.btnCancelClearGridX = document.getElementById('btnCancelClearGridX');
+    this.dom.btnConfirmClearGrid = document.getElementById('btnConfirmClearGrid');
 
     this.dom.btnQuickEditRules = document.getElementById('btnQuickEditRules');
 
@@ -3078,9 +3088,35 @@ class RosterXApp {
 
 
     if (this.dom.btnSaveAtlasDirect) {
-
       this.dom.btnSaveAtlasDirect.addEventListener('click', () => this.openPublishConfirmation());
+    }
 
+    if (this.dom.btnSaveDraftDirect) {
+      this.dom.btnSaveDraftDirect.addEventListener('click', () => this.saveDraftToAtlas());
+    }
+
+    if (this.dom.btnToolbarClearGrid) {
+      this.dom.btnToolbarClearGrid.addEventListener('click', () => this.openClearGridModal());
+    }
+
+    if (this.dom.btnCancelClearGrid) {
+      this.dom.btnCancelClearGrid.addEventListener('click', () => {
+        if (this.dom.clearGridConfirmModal) this.dom.clearGridConfirmModal.classList.add('hidden');
+      });
+    }
+
+    if (this.dom.btnCancelClearGridX) {
+      this.dom.btnCancelClearGridX.addEventListener('click', () => {
+        if (this.dom.clearGridConfirmModal) this.dom.clearGridConfirmModal.classList.add('hidden');
+      });
+    }
+
+    if (this.dom.btnConfirmClearGrid) {
+      this.dom.btnConfirmClearGrid.addEventListener('click', () => {
+        const selected = document.querySelector('input[name="clearGridMode"]:checked');
+        const mode = selected ? selected.value : 'keep_locked';
+        this.executeClearGrid(mode !== 'clear_all');
+      });
     }
 
     if (this.dom.btnCancelPublishConfirm) {
@@ -3477,8 +3513,10 @@ class RosterXApp {
 
         let filteredRemote = this.filterGridEngineersForPeriod(remoteEngineers, year, month);
         this.state.gridRoster = this.sortGridRosterByWeekOffs(filteredRemote);
+        this.state.currentRosterStatus = String(remoteDoc.status || 'published').trim().toLowerCase();
+        if (typeof this.updateRosterStatusBadge === 'function') this.updateRosterStatusBadge();
         this.saveCurrentGridRoster();
-        this.atlasService.notifyStatusChange('synced');
+        this.atlasService.notifyStatusChange(this.state.currentRosterStatus === 'draft' ? 'draft' : 'synced');
         return;
       }
     } catch (err) {
@@ -7753,68 +7791,166 @@ class RosterXApp {
 
   // --- MongoDB Atlas Direct Save & Publish ---
 
-  async saveAndPublishToAtlas() {
+  updateRosterStatusBadge() {
+    const badge = this.dom.rosterStatusBadge;
+    if (!badge) return;
+    const status = String(this.state.currentRosterStatus || '').trim().toLowerCase();
+    if (status === 'draft') {
+      badge.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border bg-amber-100 text-amber-900 border-amber-400 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700';
+      badge.innerHTML = `<i class="ph-fill ph-pencil-simple"></i> Draft`;
+      badge.title = 'Saved as Draft — hidden from engineers until published';
+    } else if (status === 'published') {
+      badge.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700';
+      badge.innerHTML = `<i class="ph-fill ph-check-circle"></i> Published`;
+      badge.title = 'Live & visible to all engineers';
+    } else {
+      badge.className = 'hidden';
+    }
+  }
 
+  openClearGridModal() {
+    if (!this.dom.clearGridConfirmModal) return;
+    const val = this.dom.monthSelect ? this.dom.monthSelect.value : `${this.state.currentYear}-${String(this.state.currentMonth).padStart(2, '0')}`;
+    const selectedOption = this.dom.monthSelect?.options[this.dom.monthSelect.selectedIndex];
+    const monthText = selectedOption ? selectedOption.text : val;
+
+    let populatedCount = 0;
+    let lockedCount = 0;
+    const prefix = `${this.state.currentYear}-${this.state.currentMonth}-`;
+    (this.state.gridRoster || []).forEach((eng) => {
+      const shifts = Array.isArray(eng.shifts) ? eng.shifts : [];
+      shifts.forEach((s, dayIdx) => {
+        if (s && String(s).trim() !== '') populatedCount++;
+        const lockKey = `${prefix}${eng.name}-${dayIdx}`;
+        const altLockKey = `${this.state.currentYear}-${this.state.currentMonth}-${eng.username || eng.name}-${dayIdx}`;
+        if ((this.state.lockedCells && (this.state.lockedCells[lockKey] || this.state.lockedCells[altLockKey]))) {
+          lockedCount++;
+        }
+      });
+    });
+
+    if (this.dom.clearGridPeriodLabel) {
+      this.dom.clearGridPeriodLabel.textContent = monthText;
+    }
+    if (this.dom.clearGridStatsLabel) {
+      this.dom.clearGridStatsLabel.textContent = `This will clear up to ${populatedCount} assigned shift cell(s)${lockedCount > 0 ? ` (${lockedCount} locked)` : ''} from ${monthText}.`;
+    }
+
+    const defaultRadio = document.querySelector('input[name="clearGridMode"][value="keep_locked"]');
+    if (defaultRadio) defaultRadio.checked = true;
+
+    this.dom.clearGridConfirmModal.classList.remove('hidden');
+  }
+
+  executeClearGrid(keepLockedAndApproved = true) {
+    if (!Array.isArray(this.state.gridRoster)) return;
+    this.recordHistorySnapshot(keepLockedAndApproved ? 'Clear Grid (Kept Locked)' : 'Clear Grid (All)');
+
+    let clearedCount = 0;
+    let preservedCount = 0;
+    const prefix = `${this.state.currentYear}-${this.state.currentMonth}-`;
+
+    this.state.gridRoster.forEach((eng) => {
+      if (!Array.isArray(eng.shifts)) eng.shifts = new Array(this.state.totalDays).fill('');
+      for (let i = 0; i < this.state.totalDays; i++) {
+        const cur = String(eng.shifts[i] ?? '').trim();
+        const lockKey1 = `${prefix}${eng.name}-${i}`;
+        const lockKey2 = `${prefix}${eng.username || eng.name}-${i}`;
+        const lockKey3 = `${this.state.currentYear}-${this.state.currentMonth}_${eng.name}_${i}`;
+        const isLocked = Boolean(
+          this.state.lockedCells && (this.state.lockedCells[lockKey1] || this.state.lockedCells[lockKey2] || this.state.lockedCells[lockKey3])
+        );
+        const upper = cur.toUpperCase();
+        const isApproved = upper === 'L' || isSwapShift(upper);
+
+        if (keepLockedAndApproved && (isLocked || isApproved)) {
+          if (cur) preservedCount++;
+          continue;
+        }
+        if (cur) clearedCount++;
+        eng.shifts[i] = '';
+        if (!keepLockedAndApproved && this.state.lockedCells) {
+          delete this.state.lockedCells[lockKey1];
+          delete this.state.lockedCells[lockKey2];
+          delete this.state.lockedCells[lockKey3];
+        }
+      }
+    });
+
+    if (this.dom.clearGridConfirmModal) this.dom.clearGridConfirmModal.classList.add('hidden');
+    this.saveCurrentGridRoster();
+    this.saveLockedCells();
+    this.renderRoster();
+    if (typeof this.renderDailyCoverage === 'function') this.renderDailyCoverage();
+    if (typeof this.runRuleAudit === 'function') this.runRuleAudit();
+    this.atlasService.notifyStatusChange('unsaved');
+    this.showToast(
+      `Cleared ${clearedCount} cell(s)${preservedCount > 0 ? ` (kept ${preservedCount} locked/approved)` : ''} — press Undo (Ctrl+Z) to revert.`
+    );
+  }
+
+  async saveDraftToAtlas() {
+    await this.saveRosterToAtlas('draft');
+  }
+
+  async saveAndPublishToAtlas() {
+    await this.saveRosterToAtlas('published');
+  }
+
+  async saveRosterToAtlas(status = 'published') {
+    const normalizedStatus = status === 'draft' ? 'draft' : 'published';
     const val = this.dom.monthSelect.value;
 
     this.markMonthAsImportedOrGenerated(val);
 
     const mongoDoc = {
-
       _id: val,
-
       month: this.state.currentMonth,
-
       year: this.state.currentYear,
-
-      status: 'published',
-
+      status: normalizedStatus,
       engineers: this.state.gridRoster.map(e => ({
-
-        engineer_id: e.id || `eng_${e.name.toLowerCase().replace(/[\s\W]+/g, '')}`,
-
+        username: String(e.username || '').trim().toLowerCase(),
+        engineer_id: e.id || e.username || `eng_${e.name.toLowerCase().replace(/[\s\W]+/g, '')}`,
         name: e.name,
-
         status: e.status || 'Active',
-
         role: e.role || 'engineer',
-
+        default_weekly_offs: Array.isArray(e.default_weekly_offs) ? e.default_weekly_offs : undefined,
         shifts: shiftsArrayToMap(e.shifts)
-
       })),
-
       metadata: {
-
         generated_by: this.state.generatedDraft ? 'gemini_ai_engine' : 'admin_manual_editor',
-
         updated_at: new Date().toISOString(),
-
         total_engineers: this.state.gridRoster.length,
-
         compliance_score: (this.state.auditState || {}).score || 100,
-
         constraints_snapshot: this.state.constraints
-
       }
-
     };
 
-
-
-    this.showToast(`Publishing ${val} to MongoDB Atlas...`);
-
-    const res = await this.atlasService.saveRoster(mongoDoc);
-
-    await this.atlasService.saveEngineers(this.state.engineersList);
-
-    if (res.success) {
-
-      this.atlasService.notifyStatusChange('synced');
-
+    const btn = normalizedStatus === 'draft' ? this.dom.btnSaveDraftDirect : this.dom.btnSaveAtlasDirect;
+    const origHtml = btn ? btn.innerHTML : null;
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `<i class="ph ph-spinner animate-spin"></i> ${normalizedStatus === 'draft' ? 'Saving...' : 'Publishing...'}`;
     }
 
-    this.showToast(res.message || 'Synced to Database');
-
+    try {
+      this.showToast(normalizedStatus === 'draft' ? `Saving ${val} as DRAFT...` : `Publishing ${val} to MongoDB Atlas...`);
+      const res = await this.atlasService.saveRoster(mongoDoc);
+      if (normalizedStatus === 'published') {
+        await this.atlasService.saveEngineers(this.state.engineersList);
+      }
+      if (res.success) {
+        this.state.currentRosterStatus = normalizedStatus;
+        this.updateRosterStatusBadge();
+        this.atlasService.notifyStatusChange(normalizedStatus === 'draft' ? 'draft' : 'synced');
+      }
+      this.showToast(res.message || (normalizedStatus === 'draft' ? 'Saved as DRAFT' : 'Synced to Database'));
+    } finally {
+      if (btn && origHtml !== null) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    }
   }
 
 

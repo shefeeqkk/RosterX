@@ -174,10 +174,11 @@ export class ShiftGeneratorController {
 
       const currentRule = this.engineerRules[uname] || { mode: 'flexible' };
       const isFlex = currentRule.mode === 'flexible' || !currentRule.mode;
-      const isFixed5 = currentRule.mode === 'continuous_5' || currentRule.mode === 'fixed_5';
+      const isFixed5 = currentRule.mode === 'continuous_5' || currentRule.mode === 'fixed_5' || currentRule.mode === 'continuous';
       const isExcluded = currentRule.mode === 'excluded';
-      const maxBlock = currentRule.max_consecutive_nights || 5;
-      const monthlyCap = parseInt(currentRule.max_monthly_nights || currentRule.monthly_cap || 5, 10);
+      const monthlyCap = parseInt(currentRule.max_monthly_nights ?? currentRule.monthly_cap ?? 5, 10);
+      const safeCap = (!isNaN(monthlyCap) && monthlyCap >= 1 && monthlyCap <= 7) ? monthlyCap : 5;
+      const maxBlock = parseInt(currentRule.max_consecutive_nights || Math.max(5, safeCap), 10);
 
       return `
         <div class="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition" data-uname="${uname}">
@@ -203,8 +204,8 @@ export class ShiftGeneratorController {
               <button type="button" class="sg-mode-btn px-2.5 py-1 rounded-lg font-bold transition ${isFlex ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'}" data-uname="${uname}" data-mode="flexible">
                 Flexible
               </button>
-              <button type="button" class="sg-mode-btn px-2.5 py-1 rounded-lg font-bold transition ${isFixed5 ? 'bg-amber-500 text-slate-950 shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'}" data-uname="${uname}" data-mode="continuous_5" title="Guaranteed 5 continuous nights allocation">
-                ⭐ Continuous 5
+              <button type="button" class="sg-mode-btn px-2.5 py-1 rounded-lg font-bold transition ${isFixed5 ? 'bg-amber-500 text-slate-950 shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'}" data-uname="${uname}" data-mode="continuous_5" title="Guaranteed continuous nights matching Cap (pushes default weekly OFF if Start day overlaps)">
+                ⭐ Continuous${isFixed5 ? ` (${safeCap})` : ''}
               </button>
               <button type="button" class="sg-mode-btn px-2.5 py-1 rounded-lg font-bold transition ${isExcluded ? 'bg-red-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'}" data-uname="${uname}" data-mode="excluded" title="Zero night shifts assigned">
                 🚫 Excluded
@@ -215,7 +216,10 @@ export class ShiftGeneratorController {
             <div class="sg-block-wrap ${isExcluded ? 'hidden' : 'flex'} items-center gap-1" id="sgBlockWrap_${uname}">
               <span class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Block:</span>
               <select class="sg-block-select text-[11px] font-bold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-slate-800 dark:text-slate-200 shadow-2xs" data-uname="${uname}" title="Max consecutive nights / split preference">
+                <option value="7" ${maxBlock === 7 ? 'selected' : ''}>1–7 Nights</option>
+                <option value="6" ${maxBlock === 6 ? 'selected' : ''}>1–6 Nights</option>
                 <option value="5" ${maxBlock === 5 ? 'selected' : ''}>1–5 Nights (Normal)</option>
+                <option value="4" ${maxBlock === 4 ? 'selected' : ''}>Max 4</option>
                 <option value="3" ${maxBlock === 3 ? 'selected' : ''}>Max 3 (Split)</option>
                 <option value="2" ${maxBlock === 2 ? 'selected' : ''}>Max 2 (Split)</option>
                 <option value="1" ${maxBlock === 1 ? 'selected' : ''}>Single (1 Night Only)</option>
@@ -225,20 +229,21 @@ export class ShiftGeneratorController {
             <!-- Monthly Cap Selector -->
             <div class="sg-cap-wrap ${isExcluded ? 'hidden' : 'flex'} items-center gap-1" id="sgCapWrap_${uname}">
               <span class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Cap:</span>
-              <select class="sg-cap-select text-[11px] font-bold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-slate-800 dark:text-slate-200 shadow-2xs" data-uname="${uname}" title="Monthly maximum night shift cap">
-                <option value="5" ${monthlyCap === 5 ? 'selected' : ''}>5 Nights (Std)</option>
-                <option value="6" ${monthlyCap === 6 ? 'selected' : ''}>6 Nights (+1 Extra)</option>
-                <option value="4" ${monthlyCap === 4 ? 'selected' : ''}>4 Nights</option>
-                <option value="3" ${monthlyCap === 3 ? 'selected' : ''}>3 Nights</option>
-                <option value="2" ${monthlyCap === 2 ? 'selected' : ''}>2 Nights</option>
-                <option value="1" ${monthlyCap === 1 ? 'selected' : ''}>1 Night</option>
+              <select class="sg-cap-select text-[11px] font-bold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1 text-slate-800 dark:text-slate-200 shadow-2xs" data-uname="${uname}" title="Monthly maximum night shift cap (also sets Continuous night count)">
+                <option value="7" ${safeCap === 7 ? 'selected' : ''}>7 Nights (+2 Extra)</option>
+                <option value="6" ${safeCap === 6 ? 'selected' : ''}>6 Nights (+1 Extra)</option>
+                <option value="5" ${safeCap === 5 ? 'selected' : ''}>5 Nights (Std)</option>
+                <option value="4" ${safeCap === 4 ? 'selected' : ''}>4 Nights</option>
+                <option value="3" ${safeCap === 3 ? 'selected' : ''}>3 Nights</option>
+                <option value="2" ${safeCap === 2 ? 'selected' : ''}>2 Nights</option>
+                <option value="1" ${safeCap === 1 ? 'selected' : ''}>1 Night</option>
               </select>
             </div>
 
-            <!-- Optional preferred start day for continuous_5 -->
+            <!-- Optional preferred start day for Continuous -->
             <div class="sg-start-day-wrap ${isFixed5 ? 'flex' : 'hidden'} items-center gap-1" id="sgStartWrap_${uname}">
               <span class="text-[10px] text-slate-500 font-bold">Start:</span>
-              <input type="number" min="1" max="31" placeholder="Auto" value="${currentRule.preferred_start_day || ''}" class="sg-start-input w-12 px-1.5 py-1 text-[11px] font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-center" data-uname="${uname}" title="Preferred starting day (1-31, optional)" />
+              <input type="number" min="1" max="31" placeholder="Auto" value="${currentRule.preferred_start_day || ''}" class="sg-start-input w-14 px-1.5 py-1 text-[11px] font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-center" data-uname="${uname}" title="Exact starting day (1-31). Overlapped default weekly OFFs are pushed to the nearest free day." />
             </div>
           </div>
         </div>
@@ -247,7 +252,7 @@ export class ShiftGeneratorController {
 
     // Attach event listeners to mode buttons
     this.dom.engineersListContainer.querySelectorAll('.sg-mode-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', () => {
         const uname = btn.dataset.uname;
         const mode = btn.dataset.mode;
         this.setEngineerMode(uname, mode);
@@ -256,19 +261,19 @@ export class ShiftGeneratorController {
 
     // Attach event listeners to block select dropdowns
     this.dom.engineersListContainer.querySelectorAll('.sg-block-select').forEach(sel => {
-      sel.addEventListener('change', (e) => {
+      sel.addEventListener('change', () => {
         const uname = sel.dataset.uname;
         const val = parseInt(sel.value, 10);
         if (!this.engineerRules[uname]) {
           this.engineerRules[uname] = { mode: 'flexible' };
         }
-        this.engineerRules[uname].max_consecutive_nights = (!isNaN(val) && val >= 1 && val <= 5) ? val : 5;
+        this.engineerRules[uname].max_consecutive_nights = (!isNaN(val) && val >= 1 && val <= 10) ? val : 5;
       });
     });
 
     // Attach event listeners to monthly cap select dropdowns
     this.dom.engineersListContainer.querySelectorAll('.sg-cap-select').forEach(sel => {
-      sel.addEventListener('change', (e) => {
+      sel.addEventListener('change', () => {
         const uname = sel.dataset.uname;
         const val = parseInt(sel.value, 10);
         if (!this.engineerRules[uname]) {
@@ -276,22 +281,35 @@ export class ShiftGeneratorController {
         }
         const capVal = (!isNaN(val) && val >= 1 && val <= 10) ? val : 5;
         this.engineerRules[uname].max_monthly_nights = capVal;
-        if (this.engineerRules[uname].fixed_nights) {
+        const curMode = this.engineerRules[uname].mode;
+        if (curMode === 'continuous_5' || curMode === 'fixed_5' || curMode === 'continuous') {
+          this.engineerRules[uname].fixed_nights = capVal;
+          // Auto-align Block ceiling when raising Cap in Continuous mode
+          if ((this.engineerRules[uname].max_consecutive_nights || 5) >= 5 || capVal > (this.engineerRules[uname].max_consecutive_nights || 5)) {
+            this.engineerRules[uname].max_consecutive_nights = Math.max(capVal, 5);
+            const blockSel = this.dom.engineersListContainer.querySelector(`.sg-block-select[data-uname="${uname}"]`);
+            if (blockSel && capVal >= 5) blockSel.value = String(capVal);
+          }
+          const contBtn = this.dom.engineersListContainer.querySelector(`.sg-mode-btn[data-uname="${uname}"][data-mode="continuous_5"]`);
+          if (contBtn) contBtn.textContent = `⭐ Continuous (${capVal})`;
+        } else if (this.engineerRules[uname].fixed_nights) {
           this.engineerRules[uname].fixed_nights = Math.min(this.engineerRules[uname].fixed_nights, capVal);
         }
         this.updateCapacityIndicator();
       });
     });
 
+    const syncStartInput = (inp) => {
+      const uname = inp.dataset.uname;
+      const val = parseInt(inp.value, 10);
+      if (!this.engineerRules[uname]) {
+        this.engineerRules[uname] = { mode: 'continuous_5' };
+      }
+      this.engineerRules[uname].preferred_start_day = (!isNaN(val) && val >= 1 && val <= 31) ? val : null;
+    };
     this.dom.engineersListContainer.querySelectorAll('.sg-start-input').forEach(inp => {
-      inp.addEventListener('change', (e) => {
-        const uname = inp.dataset.uname;
-        const val = parseInt(inp.value, 10);
-        if (!this.engineerRules[uname]) {
-          this.engineerRules[uname] = { mode: 'continuous_5' };
-        }
-        this.engineerRules[uname].preferred_start_day = (!isNaN(val) && val >= 1 && val <= 31) ? val : null;
-      });
+      inp.addEventListener('input', () => syncStartInput(inp));
+      inp.addEventListener('change', () => syncStartInput(inp));
     });
 
     this.updateCapacityIndicator();
@@ -320,11 +338,12 @@ export class ShiftGeneratorController {
       const mode = rule.mode || 'flexible';
       if (mode === 'excluded') {
         excludedList.push({ uname, name });
-      } else if (mode === 'continuous_5' || mode === 'fixed_5') {
-        const c = parseInt(rule.fixed_nights || 5, 10);
+      } else if (mode === 'continuous_5' || mode === 'fixed_5' || mode === 'continuous') {
+        const capVal = parseInt(rule.max_monthly_nights ?? rule.monthly_cap ?? rule.fixed_nights ?? 5, 10);
+        const c = (!isNaN(capVal) && capVal >= 1) ? capVal : 5;
         totalCapacity += c;
       } else {
-        const c = parseInt(rule.max_monthly_nights || rule.monthly_cap || 5, 10);
+        const c = parseInt(rule.max_monthly_nights ?? rule.monthly_cap ?? 5, 10);
         totalCapacity += c;
         flexList.push({ uname, name, cap: c });
       }
@@ -344,10 +363,10 @@ export class ShiftGeneratorController {
                 Capacity Shortfall: ${totalDays} Nights Required • Current: ${totalCapacity} Nights (Deficit: ${effDeficit} Night${effDeficit > 1 ? 's' : ''})
               </span>
             </div>
-            <span class="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-900 dark:text-amber-200 font-bold border border-amber-500/30">Strict 5-Night Cap Enforced</span>
+            <span class="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-900 dark:text-amber-200 font-bold border border-amber-500/30">Strict Cap Enforced</span>
           </div>
           <p class="mt-1.5 text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
-            With ${activeCount} active engineers capped at 5 nights, 24/7 coverage cannot be completed without exceeding constraints. The solver strictly blocks assigning 6 nights unless you explicitly permit it.
+            With ${activeCount} active engineers under current caps, 24/7 coverage cannot be completed without exceeding constraints. Adjust a Cap or include an excluded engineer below.
           </p>
           <div class="mt-2.5 pt-2 border-t border-amber-500/20 flex flex-wrap items-center gap-2">
             <span class="font-bold text-[11px] text-slate-800 dark:text-slate-200">Quick Resolve Options:</span>
@@ -403,9 +422,13 @@ export class ShiftGeneratorController {
       this.engineerRules[uname] = {};
     }
     this.engineerRules[uname].mode = mode;
-    if (mode === 'continuous_5' || mode === 'fixed_5') {
-      const userCap = parseInt(this.engineerRules[uname]?.max_monthly_nights || this.engineerRules[uname]?.monthly_cap || 5, 10);
-      this.engineerRules[uname].fixed_nights = Math.min(5, userCap);
+    const userCap = parseInt(this.engineerRules[uname]?.max_monthly_nights ?? this.engineerRules[uname]?.monthly_cap ?? 5, 10);
+    const safeCap = (!isNaN(userCap) && userCap >= 1) ? userCap : 5;
+    if (mode === 'continuous_5' || mode === 'fixed_5' || mode === 'continuous') {
+      this.engineerRules[uname].fixed_nights = safeCap;
+      if (safeCap > (this.engineerRules[uname].max_consecutive_nights || 5)) {
+        this.engineerRules[uname].max_consecutive_nights = safeCap;
+      }
     }
 
     const row = this.dom.engineersListContainer.querySelector(`[data-uname="${uname}"]`);
@@ -413,11 +436,14 @@ export class ShiftGeneratorController {
       row.querySelectorAll('.sg-mode-btn').forEach(b => {
         const bMode = b.dataset.mode;
         const isSelected = (bMode === mode) ||
-          ((mode === 'continuous_5' || mode === 'fixed_5') && (bMode === 'continuous_5' || bMode === 'fixed_5'));
+          ((mode === 'continuous_5' || mode === 'fixed_5' || mode === 'continuous') && (bMode === 'continuous_5' || bMode === 'fixed_5' || bMode === 'continuous'));
+        if (bMode === 'continuous_5' || bMode === 'fixed_5' || bMode === 'continuous') {
+          b.textContent = isSelected ? `⭐ Continuous (${safeCap})` : '⭐ Continuous';
+        }
         if (isSelected) {
           if (bMode === 'flexible') {
             b.className = 'sg-mode-btn px-2.5 py-1 rounded-lg font-bold transition bg-indigo-600 text-white shadow-xs';
-          } else if (bMode === 'continuous_5' || bMode === 'fixed_5') {
+          } else if (bMode === 'continuous_5' || bMode === 'fixed_5' || bMode === 'continuous') {
             b.className = 'sg-mode-btn px-2.5 py-1 rounded-lg font-bold transition bg-amber-500 text-slate-950 shadow-xs';
           } else if (bMode === 'excluded') {
             b.className = 'sg-mode-btn px-2.5 py-1 rounded-lg font-bold transition bg-red-600 text-white shadow-xs';
@@ -451,7 +477,7 @@ export class ShiftGeneratorController {
 
       const startWrap = row.querySelector(`#sgStartWrap_${uname}`);
       if (startWrap) {
-        if (mode === 'continuous_5' || mode === 'fixed_5') {
+        if (mode === 'continuous_5' || mode === 'fixed_5' || mode === 'continuous') {
           startWrap.classList.remove('hidden');
           startWrap.classList.add('flex');
         } else {
@@ -470,6 +496,27 @@ export class ShiftGeneratorController {
         this.app.showToast('Please select a target month', 'error');
       }
       return;
+    }
+
+    // Flush live DOM inputs so typing Start day and immediately clicking Generate never uses stale state
+    if (this.dom.engineersListContainer) {
+      this.dom.engineersListContainer.querySelectorAll('.sg-start-input').forEach(inp => {
+        const u = inp.dataset.uname;
+        const val = parseInt(inp.value, 10);
+        if (!this.engineerRules[u]) this.engineerRules[u] = { mode: 'continuous_5' };
+        this.engineerRules[u].preferred_start_day = (!isNaN(val) && val >= 1 && val <= 31) ? val : null;
+      });
+      this.dom.engineersListContainer.querySelectorAll('.sg-cap-select').forEach(sel => {
+        const u = sel.dataset.uname;
+        const val = parseInt(sel.value, 10);
+        if (!this.engineerRules[u]) this.engineerRules[u] = { mode: 'flexible' };
+        const capVal = (!isNaN(val) && val >= 1 && val <= 10) ? val : 5;
+        this.engineerRules[u].max_monthly_nights = capVal;
+        const m = this.engineerRules[u].mode;
+        if (m === 'continuous_5' || m === 'fixed_5' || m === 'continuous') {
+          this.engineerRules[u].fixed_nights = capVal;
+        }
+      });
     }
 
     if (baselineOnly && this.dom.btnPreFillOnly) {
@@ -582,12 +629,26 @@ export class ShiftGeneratorController {
       }
     }
 
-    // Render Matrix Table Preview
+    // Render Matrix Table Preview (plus continuity/pushed-OFF notices if any)
     if (this.dom.previewGridContainer) {
+      const notes = [
+        ...(Array.isArray(result.continuity_notes) ? result.continuity_notes : []),
+        ...(Array.isArray(result.warnings) ? result.warnings : [])
+      ].filter(Boolean);
+      const safeEscape = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const notesHtml = notes.length > 0 ? `
+        <div class="mb-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
+          <div class="font-extrabold flex items-center gap-1.5"><i class="ph-fill ph-info text-amber-600 dark:text-amber-400"></i> Continuity &amp; Weekly OFF Adjustments</div>
+          <ul class="list-disc pl-4 space-y-0.5 text-[10px]">
+            ${notes.map(n => `<li>${safeEscape(n)}</li>`).join('')}
+          </ul>
+        </div>
+      ` : '';
+
       const totalDays = result.total_days || 31;
       const rosterRows = result.roster || [];
 
-      let headerHtml = `
+      let headerHtml = notesHtml + `
         <table class="w-full text-left border-collapse border border-slate-200 dark:border-slate-800">
           <thead>
             <tr class="bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-700 dark:text-slate-300 font-extrabold">

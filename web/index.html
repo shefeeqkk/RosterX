@@ -748,9 +748,13 @@
             <i class="ph ph-arrow-u-up-right text-sm text-indigo-600 dark:text-indigo-400"></i>
             <span class="hidden sm:inline">Redo</span>
           </button>
+          <button id="btnToolbarClearGrid" type="button" class="flex items-center gap-1 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-rose-300 dark:border-rose-800 transition shadow-xs cursor-pointer" title="Clear shifts from active month grid (with confirmation & undo support)">
+            <i class="ph ph-trash text-sm"></i>
+            <span class="hidden sm:inline">Clear Grid</span>
+          </button>
         </div>
 
-        <!-- Right: Actions (Import, Export, Recovery, Save & Publish) -->
+        <!-- Right: Actions (Import, Export, Recovery, Save Draft, Save & Publish) -->
         <div class="flex items-center gap-2 flex-wrap">
           <button id="btnExportXlsx" class="flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-300 dark:border-emerald-800 transition shadow-xs cursor-pointer">
             <i class="ph ph-file-xls text-base"></i> Export Data
@@ -760,6 +764,9 @@
           </button>
           <button id="btnOpenRecoveryModal" class="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-900 dark:text-amber-300 px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-300 dark:border-amber-800 transition shadow-xs cursor-pointer" title="View automatic recovery snapshots & restore prior versions">
             <i class="ph ph-clock-counter-clockwise text-base text-amber-700 dark:text-amber-400"></i> Recovery
+          </button>
+          <button id="btnSaveDraftDirect" type="button" class="flex items-center gap-1.5 bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/70 dark:hover:bg-amber-900/70 text-amber-900 dark:text-amber-200 px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-400 dark:border-amber-700 transition shadow-xs cursor-pointer" title="Save current grid to Database as DRAFT (hidden from engineers until published)">
+            <i class="ph ph-floppy-disk text-base"></i> Save Draft
           </button>
           <button id="btnSaveAtlasDirect" class="flex items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow-xs cursor-pointer">
             <i class="ph ph-cloud-arrow-up text-base"></i> Save & Publish
@@ -805,8 +812,7 @@
               <i class="ph ph-caret-right font-bold text-sm"></i>
             </button>
           </div>
-
-
+          <span id="rosterStatusBadge" class="hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border"></span>
 
           <span class="text-slate-500 hidden xl:inline">• Click cell to override shift or lock `🔒`</span>
 
@@ -4511,8 +4517,54 @@
 
   <!-- Adaptive 5-Tab Fluid Neumorphic Bottom Dock (Mobile Portrait) & Left Rail (Mobile Landscape) mounted dynamically by MobileNavShell -->
 
+  <!-- MODAL: Clear Grid Confirmation -->
+  <div id="clearGridConfirmModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-rose-200 dark:border-rose-900/70 w-full max-w-md p-6 m-4 animate-scale-in">
+      <div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-700">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 flex items-center justify-center text-xl">
+            <i class="ph-fill ph-warning"></i>
+          </div>
+          <div>
+            <h3 class="font-black text-slate-900 dark:text-white text-base">Clear Roster Grid?</h3>
+            <p id="clearGridPeriodLabel" class="text-xs text-slate-500 dark:text-slate-400">Active month</p>
+          </div>
+        </div>
+        <button id="btnCancelClearGridX" type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg p-1 rounded-lg cursor-pointer">✕</button>
+      </div>
+      <div class="py-4 space-y-3 text-xs text-slate-700 dark:text-slate-300">
+        <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-900 dark:text-rose-200 font-semibold">
+          <span id="clearGridStatsLabel">This will remove assigned shifts from the active grid.</span>
+          <span class="block text-[11px] font-normal opacity-90 mt-1">Database is NOT changed until you click Save Draft or Save &amp; Publish. You can revert with Undo (Ctrl+Z).</span>
+        </div>
+        <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 cursor-pointer">
+          <input type="radio" name="clearGridMode" value="keep_locked" checked class="mt-0.5 accent-indigo-600 cursor-pointer">
+          <div>
+            <p class="font-bold text-slate-900 dark:text-white">Keep locked &amp; approved cells (Recommended)</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Preserves 🔒 locked cells, approved leaves (L), and swaps (SW*).</p>
+          </div>
+        </label>
+        <label class="flex items-start gap-2.5 p-2.5 rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/40 dark:bg-rose-950/20 cursor-pointer">
+          <input type="radio" name="clearGridMode" value="clear_all" class="mt-0.5 accent-rose-600 cursor-pointer">
+          <div>
+            <p class="font-bold text-rose-900 dark:text-rose-200">Clear ALL cells (including locked)</p>
+            <p class="text-[11px] text-rose-700/80 dark:text-rose-300/80">Wipes every cell to blank and clears locks for this month.</p>
+          </div>
+        </label>
+      </div>
+      <div class="pt-3 border-t border-slate-200 dark:border-slate-700 flex items-center justify-end gap-2">
+        <button id="btnCancelClearGrid" type="button" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer">
+          Cancel
+        </button>
+        <button id="btnConfirmClearGrid" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer">
+          <i class="ph ph-trash"></i> Clear Grid
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Master Application Script (ES Module) -->
-  <script type="module" src="js/app.js?v=2.11.1"></script>
+  <script type="module" src="js/app.js?v=2.12.0"></script>
 
 </body>
 
