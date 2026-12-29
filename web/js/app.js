@@ -75,7 +75,7 @@ import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
 import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
 import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
-import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.5';
+import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.6';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -451,8 +451,10 @@ class RosterXApp {
           (window.authService && typeof window.authService.getToken === 'function' ? window.authService.getToken() : '');
         const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
         if (token) headers['Authorization'] = `Bearer ${token}`;
-        const baseUrl = (this.atlasService && this.atlasService.baseUrl) ? this.atlasService.baseUrl.replace(/\/$/, '') : '';
-        const res = await fetch(`${baseUrl}/api/roster/link-legacy-row`, {
+        const apiBase = (this.atlasService && typeof this.atlasService.getApiBase === 'function')
+          ? this.atlasService.getApiBase().replace(/\/+$/, '')
+          : '/api';
+        const res = await fetch(`${apiBase}/roster/link-legacy-row`, {
           method: 'POST',
           headers,
           body: JSON.stringify({ legacy_name: cleanLegacy, username: targetUsername })
@@ -482,7 +484,7 @@ class RosterXApp {
         this.renderRoster();
         this.renderDailyCoverage();
         this.runRuleAudit();
-        this.updatePeriodIndicator();
+        if (typeof this.updatePeriodIndicator === 'function') this.updatePeriodIndicator();
         if (typeof this.showToast === 'function') {
           this.showToast(data.message || `Linked "${cleanLegacy}" to @${targetUsername}.`);
         }
@@ -904,10 +906,14 @@ class RosterXApp {
       );
     }
 
-    this.renderHeaders();
-    this.renderRoster();
-    this.updateShiftFilterUI();
-    this.runRuleAudit();
+    try {
+      this.renderHeaders();
+      this.renderRoster();
+      this.updateShiftFilterUI();
+      this.runRuleAudit();
+    } catch (renderErr) {
+      console.error('Initial optimistic render failed (continuing startup sync):', renderErr);
+    }
 
     // 2. Perform live synchronization with MongoDB Atlas in background
     (async () => {
@@ -4087,7 +4093,8 @@ class RosterXApp {
 
     this.dom.engineerCountLabel.textContent = filtered.length;
 
-
+    const activeAuthUser = (window.authService && window.authService.getCurrentUser()) || (this.state && this.state.currentUser) || null;
+    const isAdmin = Boolean(activeAuthUser && (activeAuthUser.role === 'admin' || activeAuthUser.role === 'administrator' || activeAuthUser.username === 'admin'));
 
     filtered.forEach((eng) => {
 
@@ -4289,9 +4296,6 @@ class RosterXApp {
       nsTd.className = 'cell-box font-black text-sm bg-indigo-50/50 text-indigo-950 border-l border-b border-slate-300';
       nsTd.textContent = totalNight;
       tr.appendChild(nsTd);
-
-      const activeAuthUser = (window.authService && window.authService.getCurrentUser()) || (this.state && this.state.currentUser) || null;
-      const isAdmin = Boolean(activeAuthUser && (activeAuthUser.role === 'admin' || activeAuthUser.role === 'administrator' || activeAuthUser.username === 'admin'));
 
       let expectedMonthlyOffs = 0;
       if (isAdmin) {
