@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.10.1"
-SERVER_BUILD_CODE = 226
+SERVER_VERSION = "2.10.2"
+SERVER_BUILD_CODE = 227
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -963,11 +963,15 @@ def is_eligible_roster_row(e: dict, month_id: str, eng_meta_by_key: dict = None)
 
     meta = None
     if eng_meta_by_key:
-        for field in ("username", "engineer_id", "engineerId", "id", "name", "full_name"):
-            val = str(e.get(field) or "").strip().lower()
-            if val and val in eng_meta_by_key:
-                meta = eng_meta_by_key[val]
-                break
+        uname_val = str(e.get("username") or "").strip().lower()
+        name_val = str(e.get("name") or e.get("full_name") or "").strip().lower()
+        if uname_val and uname_val in eng_meta_by_key:
+            meta = eng_meta_by_key[uname_val]
+        elif not uname_val and name_val and name_val in eng_meta_by_key:
+            meta = eng_meta_by_key[name_val]
+        if meta is None:
+            # Drop orphan rows whose username (or legacy name) no longer exists in live directory
+            return False
 
     # 1. Admin and Manager accounts strictly excluded
     role = str((meta.get("role") if meta else e.get("role")) or "").strip().lower()

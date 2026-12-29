@@ -75,7 +75,7 @@ import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
 import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
 import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
-import { ShiftGeneratorController } from './shiftGenerator.js?v=2.5.20';
+import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.2';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -358,14 +358,30 @@ class RosterXApp {
 
   filterGridEngineersForPeriod(engineers, year, month) {
     if (!Array.isArray(engineers)) return [];
+    const hasDirectory = Boolean(this.state && Array.isArray(this.state.engineersList) && this.state.engineersList.length > 0);
     return engineers.filter(eng => {
       if (!eng) return false;
-      const def = (this.state && Array.isArray(this.state.engineersList)
-        ? this.state.engineersList.find(x =>
-            x.name === eng.name || x.id === eng.id || x.username === eng.username ||
-            (x.full_name && eng.name && x.full_name.toLowerCase().trim() === eng.name.toLowerCase().trim())
-          )
-        : null) || {};
+      const engUname = String(eng.username || '').trim().toLowerCase();
+      const engNameLower = String(eng.name || '').trim().toLowerCase();
+      const matchedDef = hasDirectory
+        ? this.state.engineersList.find(x => {
+            const xu = String(x.username || '').trim().toLowerCase();
+            if (engUname && xu) return xu === engUname;
+            if (!engUname) {
+              const xn = String(x.name || '').trim().toLowerCase();
+              const xf = String(x.full_name || '').trim().toLowerCase();
+              return engNameLower && (xn === engNameLower || xf === engNameLower);
+            }
+            return false;
+          })
+        : null;
+
+      // Drop orphan rows whose username (or legacy name) no longer exists in live directory
+      if (hasDirectory && !matchedDef) {
+        return false;
+      }
+
+      const def = matchedDef || {};
 
       // 1. Strict Exclusion: Admin and Manager accounts NEVER appear on the Roster Matrix
       if (this.isLeadershipAccount(def) || this.isLeadershipAccount(eng)) {
@@ -381,7 +397,9 @@ class RosterXApp {
         return false;
       }
 
-      // Ensure role, default_weekly_offs, and display_order are populated on eng
+      // Sync canonical username, live display name, role, weekly offs, and display_order
+      if (def.username) eng.username = String(def.username).trim().toLowerCase();
+      if (def.name) eng.name = def.name;
       if (!eng.role && def.role) eng.role = def.role;
       if ((!eng.default_weekly_offs || eng.default_weekly_offs.length === 0) && def.default_weekly_offs) {
         eng.default_weekly_offs = def.default_weekly_offs;
