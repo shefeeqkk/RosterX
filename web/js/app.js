@@ -75,7 +75,7 @@ import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
 import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
 import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
-import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.4';
+import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.5';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -4105,8 +4105,6 @@ class RosterXApp {
 
       nameTd.className = 'name-col sticky left-0 z-20 border-r border-b border-slate-300 px-3 py-2 text-left font-bold tracking-wide flex items-center justify-between gap-1 text-sm nm-table-sticky-col';
 
-      const activeAuthUser = window.authService ? window.authService.getCurrentUser() : null;
-      const isRowAdmin = Boolean(activeAuthUser && (activeAuthUser.role === 'admin' || activeAuthUser.role === 'administrator' || activeAuthUser.username === 'admin'));
       const hasDirectory = Array.isArray(this.state.engineersList) && this.state.engineersList.length > 0;
       const isUnmatchedLegacyRow = hasDirectory && !this.findLiveEngineerMatch(eng);
       const properRowName = toProperCase(eng.name);
@@ -4114,7 +4112,7 @@ class RosterXApp {
       nameTd.innerHTML = `
         <span class="truncate font-bold ${isUnmatchedLegacyRow ? 'text-amber-700' : 'text-slate-900'} text-sm" title="${properRowName}">${properRowName}</span>
         <span class="flex items-center gap-1 shrink-0">
-          ${isRowAdmin && isUnmatchedLegacyRow ? `<button type="button" data-link-legacy="${properRowName.replace(/"/g, '&quot;')}" class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 text-[10px] font-bold leading-none transition-colors" title="Link this legacy row to a live @username">Link</button>` : ''}
+          ${isAdmin && isUnmatchedLegacyRow ? `<button type="button" data-link-legacy="${properRowName.replace(/"/g, '&quot;')}" class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 text-[10px] font-bold leading-none transition-colors" title="Link this legacy row to a live @username">Link</button>` : ''}
           <span class="text-[11px] text-slate-400 font-mono font-semibold">#${actualIndex + 1}</span>
         </span>
       `;
