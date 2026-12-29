@@ -75,7 +75,7 @@ import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
 import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
 import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
-import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.2';
+import { ShiftGeneratorController } from './shiftGenerator.js?v=2.10.3';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -375,11 +375,6 @@ class RosterXApp {
             return false;
           })
         : null;
-
-      // Drop orphan rows whose username (or legacy name) no longer exists in live directory
-      if (hasDirectory && !matchedDef) {
-        return false;
-      }
 
       const def = matchedDef || {};
 
