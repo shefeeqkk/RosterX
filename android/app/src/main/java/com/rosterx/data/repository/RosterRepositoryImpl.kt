@@ -1321,7 +1321,8 @@ class RosterRepositoryImpl @Inject constructor(
         action: String,
         partner: String,
         swapCode: String,
-        note: String
+        note: String,
+        revokeDates: List<String>?
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             val res = apiService.submitAdminLeaveAction(
@@ -1330,7 +1331,8 @@ class RosterRepositoryImpl @Inject constructor(
                     action = action,
                     swapPartner = partner,
                     swapCode = swapCode,
-                    adminNote = note
+                    adminNote = note,
+                    revokeDates = revokeDates
                 )
             )
             if (res.success) Result.success(Unit)

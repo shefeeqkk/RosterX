@@ -79,7 +79,7 @@ fun LeaveApprovalsScreen(
     state: PortalState,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    onSubmitAction: (requestId: String, action: String, partner: String, swapCode: String, note: String, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
+    onSubmitAction: (requestId: String, action: String, partner: String, swapCode: String, note: String, revokeDates: List<String>?, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
     onFetchPartnersForDate: (String) -> Unit,
     onSaveSettings: ((cappingEnabled: Boolean, annualQuota: Int, onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -333,6 +333,7 @@ fun LeaveApprovalsScreen(
                     partner,
                     swapCode,
                     note,
+                    null,
                     {
                         swapRequestTarget = null
                         snackbarMessage = "Shift swap approved with $partner ($swapCode)!"
@@ -359,6 +360,7 @@ fun LeaveApprovalsScreen(
                     "",
                     "",
                     note,
+                    null,
                     {
                         leaveRequestTarget = null
                         snackbarMessage = "Approved as Annual Leave for ${req.engineerName}!"
@@ -385,6 +387,7 @@ fun LeaveApprovalsScreen(
                     "",
                     "",
                     note,
+                    null,
                     {
                         rejectRequestTarget = null
                         snackbarMessage = "Request rejected."
@@ -399,39 +402,139 @@ fun LeaveApprovalsScreen(
         )
     }
 
-    // 4. Revoke Approval Dialog
+    // 4. Partial / Full Revoke Approval Dialog
     revokeRequestTarget?.let { req ->
+        var selectedDates by remember(req.requestId) {
+            mutableStateOf(if (req.dates.size == 1) req.dates.toSet() else emptySet())
+        }
+        var revokeNote by remember(req.requestId) { mutableStateOf("") }
+        val allSelected = req.dates.isNotEmpty() && selectedDates.size == req.dates.size
+        val selectedCount = selectedDates.size
+
         AlertDialog(
             onDismissRequest = { revokeRequestTarget = null },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFEF4444))
-                    Text("Revoke Approved Leave?", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Revoke Approved Leave", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
             },
             text = {
-                Text(
-                    "Revoke approved leave for ${req.engineerName.ifBlank { req.engineerId }} on ${formatDatesListCompact(req.dates)}?\n\n" +
-                    "• Scheduled shifts on roster will be restored.\n" +
-                    "• Annual leave quota balance will be refunded.\n" +
-                    "• Instant notification will be dispatched to the engineer.",
-                    fontSize = 13.sp,
-                    color = NeumorphicTokens.TextMain
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${req.engineerName.ifBlank { req.engineerId }} • ${req.requestId}",
+                        fontSize = 12.sp,
+                        color = NeumorphicTokens.TextMuted
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Select day(s) to revoke:", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = NeumorphicTokens.TextMain)
+                        if (req.dates.size > 1) {
+                            TextButton(
+                                onClick = {
+                                    selectedDates = if (allSelected) emptySet() else req.dates.toSet()
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = if (allSelected) "Clear All" else "Select All",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 200.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        req.dates.forEach { dStr ->
+                            val isChecked = selectedDates.contains(dStr)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isChecked) Color(0xFFEF4444).copy(alpha = 0.08f) else NeumorphicTokens.SurfaceContrast,
+                                border = if (isChecked) BorderStroke(1.dp, Color(0xFFEF4444)) else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedDates = if (isChecked) selectedDates - dStr else selectedDates + dStr
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            selectedDates = if (checked) selectedDates + dStr else selectedDates - dStr
+                                        },
+                                        colors = CheckboxDefaults.colors(checkedColor = Color(0xFFEF4444))
+                                    )
+                                    Text(
+                                        text = formatDisplayDateCompact(dStr),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = NeumorphicTokens.TextMain
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = revokeNote,
+                        onValueChange = { revokeNote = it },
+                        label = { Text("Reason / note (optional)", fontSize = 12.sp) },
+                        singleLine = false,
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = "Only selected day(s) will be restored on the roster and refunded to quota. Unselected day(s) stay approved.",
+                        fontSize = 11.5.sp,
+                        color = NeumorphicTokens.TextMuted
+                    )
+                }
             },
             confirmButton = {
+                val btnLabel = when {
+                    selectedCount == 0 -> "Select Day(s)"
+                    allSelected && req.dates.size > 1 -> "Revoke All ($selectedCount)"
+                    else -> "Revoke $selectedCount Day${if (selectedCount == 1) "" else "s"}"
+                }
                 Button(
+                    enabled = selectedCount > 0,
                     onClick = {
                         val target = req
+                        val datesToRevoke = selectedDates.sorted()
+                        val noteToSend = revokeNote.trim().ifBlank { "Revoked by manager" }
+                        val isPartial = datesToRevoke.size < target.dates.size
                         revokeRequestTarget = null
                         onSubmitAction(
                             target.requestId,
                             "revoke",
                             "",
                             "",
-                            "Revoked by manager",
+                            noteToSend,
+                            datesToRevoke,
                             {
-                                snackbarMessage = "Leave approval revoked. Shifts restored & engineer notified."
+                                snackbarMessage = if (isPartial) {
+                                    "Revoked ${datesToRevoke.size} day(s). Remaining day(s) stay approved."
+                                } else {
+                                    "Leave approval revoked. Shifts restored & engineer notified."
+                                }
                                 isErrorMessage = false
                             },
                             { err ->
@@ -442,7 +545,7 @@ fun LeaveApprovalsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
                 ) {
-                    Text("Yes, Revoke", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(btnLabel, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -855,6 +958,15 @@ private fun AuditHistoryTab(
                         fontSize = 12.sp,
                         color = NeumorphicTokens.TextMuted
                     )
+
+                    if (req.revokedDates.isNotEmpty() && !isRevoked) {
+                        Text(
+                            text = "Revoked: ${formatDatesListCompact(req.revokedDates)}",
+                            fontSize = 11.sp,
+                            color = NeumorphicTokens.TextMuted.copy(alpha = 0.8f),
+                            textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
+                        )
+                    }
 
                     req.approval?.let { app ->
                         val swapPartner = app.swapPartner.orEmpty()

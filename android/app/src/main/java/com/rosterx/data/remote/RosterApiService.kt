@@ -710,10 +710,11 @@ data class ApplyLeaveRequest(
 
 data class AdminLeaveActionRequest(
     @SerializedName("request_id") val requestId: String,
-    val action: String, // "swap" | "leave" | "reject"
+    val action: String, // "swap" | "leave" | "reject" | "revoke"
     @SerializedName("swap_partner") val swapPartner: String = "",
     @SerializedName("swap_code") val swapCode: String = "",
-    @SerializedName("admin_note") val adminNote: String = ""
+    @SerializedName("admin_note") val adminNote: String = "",
+    @SerializedName("revoke_dates") val revokeDates: List<String>? = null
 )
 
 data class LeaveActionResponse(
@@ -740,6 +741,7 @@ data class LeaveRequestDto(
     @SerializedName("engineer_id") val engineerId: String = "",
     @SerializedName("engineer_name") val engineerName: String = "",
     val dates: List<String> = emptyList(),
+    @SerializedName("revoked_dates") val revokedDates: List<String> = emptyList(),
     @SerializedName("month_keys") val monthKeys: List<String> = emptyList(),
     val reason: String = "",
     @SerializedName("preferred_partner") val preferredPartner: String = "",

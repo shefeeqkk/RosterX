@@ -637,6 +637,9 @@ export class LeaveApprovalsController {
     this.historicalRequests = [];
     this.policySettings = { capping_enabled: true, annual_quota: 14 };
     this.showSettingsModal = false;
+    this.revokeTarget = null;
+    this.revokeSelectedDates = new Set();
+    this.revokeNote = '';
     this.isLoading = false;
   }
 
@@ -673,22 +676,26 @@ export class LeaveApprovalsController {
     }
   }
 
-  async takeAction(requestId, action, adminNote = '') {
+  async takeAction(requestId, action, adminNote = '', revokeDates = null) {
     try {
+      const payload = {
+        request_id: requestId,
+        action,
+        admin_note: adminNote
+      };
+      if (action === 'revoke' && Array.isArray(revokeDates) && revokeDates.length > 0) {
+        payload.revoke_dates = revokeDates;
+      }
       const resp = await fetch(`${getApiBase()}/leave/admin-action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-        body: JSON.stringify({
-          request_id: requestId,
-          action,
-          admin_note: adminNote
-        })
+        body: JSON.stringify(payload)
       });
       let data = {};
       try { data = await resp.json(); } catch (_) {}
       if (data && data.success) {
         const actionLabel = action === 'leave' ? 'approved' : action === 'reject' ? 'rejected' : action === 'revoke' ? 'revoked' : action;
-        this.onToast(`Request ${requestId} ${actionLabel} successfully.`, 'success');
+        this.onToast(data.message || `Request ${requestId} ${actionLabel} successfully.`, 'success');
         this.onRosterMutated();
         await this.load();
       } else {
@@ -851,6 +858,17 @@ export class LeaveApprovalsController {
                     `).join('')}
                   </div>
 
+                  ${Array.isArray(req.revoked_dates) && req.revoked_dates.length > 0 && st !== 'revoked' ? `
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span style="font-size:10.5px;font-weight:700;color:var(--nm-text-muted);">Revoked:</span>
+                      ${req.revoked_dates.map((d) => `
+                        <span style="padding:2px 7px;border-radius:6px;background:rgba(148,163,184,0.14);color:var(--nm-text-muted);font-size:11px;font-weight:600;text-decoration:line-through;">
+                          ${escapeHtml(d)}
+                        </span>
+                      `).join('')}
+                    </div>
+                  ` : ''}
+
                   ${req.reason ? `
                     <div style="font-size:12px;color:var(--nm-text-muted);font-style:italic;">
                       &ldquo;${escapeHtml(req.reason)}&rdquo;
@@ -880,6 +898,70 @@ export class LeaveApprovalsController {
             }).join('')}
           </div>
         `}
+
+        <!-- Partial / Full Revoke Leave Modal -->
+        ${this.revokeTarget ? (() => {
+          const t = this.revokeTarget;
+          const tDates = Array.isArray(t.dates) ? t.dates : [];
+          const tApplicant = t.engineer_name || t.engineer_id || 'this engineer';
+          const selectedCount = this.revokeSelectedDates.size;
+          const allSelected = tDates.length > 0 && selectedCount === tDates.length;
+          const confirmLabel = selectedCount === 0
+            ? 'Select Day(s) to Revoke'
+            : allSelected && tDates.length > 1
+              ? `Revoke All (${selectedCount} days)`
+              : `Revoke ${selectedCount} Day${selectedCount === 1 ? '' : 's'}`;
+          return `
+            <div id="revokeLeaveModalBackdrop" style="position:fixed;inset:0;background:rgba(0,0,0,0.55);backdrop-filter:blur(4px);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;">
+              <div class="rx-card" style="width:100%;max-width:440px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--nm-shadow-floating);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <div>
+                    <h3 style="margin:0;font-size:17px;font-weight:900;color:#DC2626;">Revoke Approved Leave</h3>
+                    <div style="font-size:12px;color:var(--nm-text-muted);margin-top:2px;">${escapeHtml(tApplicant)} &middot; ${escapeHtml(t.request_id)}</div>
+                  </div>
+                  <button type="button" id="btnCloseRevokeModal" style="background:none;border:0;color:var(--nm-text-muted);font-size:22px;cursor:pointer;">&times;</button>
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <div style="font-size:12.5px;font-weight:700;color:var(--nm-text);">Select day(s) to revoke:</div>
+                  ${tDates.length > 1 ? `
+                    <button type="button" id="btnToggleSelectAllRevoke" style="background:none;border:0;color:var(--nm-accent);font-size:12px;font-weight:800;cursor:pointer;padding:2px 4px;">
+                      ${allSelected ? 'Clear All' : 'Select All'}
+                    </button>
+                  ` : ''}
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;">
+                  ${tDates.map((d) => {
+                    const checked = this.revokeSelectedDates.has(d);
+                    return `
+                      <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--nm-input-surface);cursor:pointer;border:1.5px solid ${checked ? '#DC2626' : 'transparent'};">
+                        <input type="checkbox" class="revoke-date-checkbox" value="${escapeHtml(d)}" ${checked ? 'checked' : ''} style="width:16px;height:16px;accent-color:#DC2626;cursor:pointer;" />
+                        <span style="font-size:13px;font-weight:700;color:var(--nm-text);">${escapeHtml(d)}</span>
+                      </label>
+                    `;
+                  }).join('')}
+                </div>
+
+                <div>
+                  <label style="display:block;font-size:11.5px;font-weight:700;color:var(--nm-text-muted);margin-bottom:6px;">Reason / note (optional)</label>
+                  <textarea id="revokeNoteInput" rows="2" placeholder="Optional note for the engineer..." style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid rgba(148,163,184,0.3);background:var(--nm-input-surface);color:var(--nm-text);font-size:12.5px;resize:vertical;">${escapeHtml(this.revokeNote)}</textarea>
+                </div>
+
+                <div style="font-size:11.5px;color:var(--nm-text-muted);line-height:1.4;">
+                  Only selected day(s) will be restored to the roster and refunded to annual leave quota. Unselected day(s) remain approved.
+                </div>
+
+                <div style="display:flex;justify-content:flex-end;gap:10px;">
+                  <button type="button" id="btnCancelRevokeModal" class="rx-btn-surface" style="padding:8px 16px;border-radius:10px;font-size:12.5px;font-weight:700;cursor:pointer;">Cancel</button>
+                  <button type="button" id="btnConfirmRevokeModal" ${selectedCount === 0 ? 'disabled' : ''} style="padding:8px 18px;border:0;border-radius:10px;font-size:12.5px;font-weight:800;color:#fff;background:${selectedCount === 0 ? '#94A3B8' : '#DC2626'};cursor:${selectedCount === 0 ? 'not-allowed' : 'pointer'};">
+                    ${confirmLabel}
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        })() : ''}
 
         <!-- Settings Modal -->
         ${this.showSettingsModal ? `
@@ -990,14 +1072,70 @@ export class LeaveApprovalsController {
       });
     });
 
-    // Revoke Leave
+    // Revoke Leave — Open partial/full revoke modal
     this.container.querySelectorAll('.btn-action-revoke').forEach((btn) => {
       btn.addEventListener('click', () => {
         const reqId = btn.getAttribute('data-req-id');
-        const applicant = btn.getAttribute('data-applicant') || 'this engineer';
-        if (!confirm(`Are you sure you want to revoke approved leave for ${applicant} (Request ${reqId})?\n\nThis will restore the shift in the active roster and refund the engineer's annual leave balance.`)) return;
-        this.takeAction(reqId, 'revoke');
+        const target = this.historicalRequests.find((r) => r.request_id === reqId);
+        if (!target) return;
+        const tDates = Array.isArray(target.dates) ? target.dates : [];
+        this.revokeTarget = target;
+        // Pre-select only when there is a single day; keep multi-day unchecked to prevent accidental full revoke
+        this.revokeSelectedDates = new Set(tDates.length === 1 ? tDates : []);
+        this.revokeNote = '';
+        this.render();
       });
+    });
+
+    // Partial / Full Revoke Modal listeners
+    const closeRevokeModal = () => {
+      this.revokeTarget = null;
+      this.revokeSelectedDates = new Set();
+      this.revokeNote = '';
+      this.render();
+    };
+    const revokeBackdrop = this.container.querySelector('#revokeLeaveModalBackdrop');
+    if (revokeBackdrop) {
+      revokeBackdrop.addEventListener('click', (e) => {
+        if (e.target === revokeBackdrop) closeRevokeModal();
+      });
+    }
+    this.container.querySelector('#btnCloseRevokeModal')?.addEventListener('click', closeRevokeModal);
+    this.container.querySelector('#btnCancelRevokeModal')?.addEventListener('click', closeRevokeModal);
+
+    this.container.querySelector('#revokeNoteInput')?.addEventListener('input', (e) => {
+      this.revokeNote = e.target.value;
+    });
+
+    this.container.querySelector('#btnToggleSelectAllRevoke')?.addEventListener('click', () => {
+      const tDates = Array.isArray(this.revokeTarget?.dates) ? this.revokeTarget.dates : [];
+      if (this.revokeSelectedDates.size === tDates.length) {
+        this.revokeSelectedDates = new Set();
+      } else {
+        this.revokeSelectedDates = new Set(tDates);
+      }
+      this.render();
+    });
+
+    this.container.querySelectorAll('.revoke-date-checkbox').forEach((cb) => {
+      cb.addEventListener('change', (e) => {
+        const d = e.target.value;
+        if (e.target.checked) {
+          this.revokeSelectedDates.add(d);
+        } else {
+          this.revokeSelectedDates.delete(d);
+        }
+        this.render();
+      });
+    });
+
+    this.container.querySelector('#btnConfirmRevokeModal')?.addEventListener('click', async () => {
+      if (!this.revokeTarget || this.revokeSelectedDates.size === 0) return;
+      const reqId = this.revokeTarget.request_id;
+      const selectedDates = Array.from(this.revokeSelectedDates).sort();
+      const note = (this.revokeNote || '').trim();
+      closeRevokeModal();
+      await this.takeAction(reqId, 'revoke', note, selectedDates);
     });
   }
 }

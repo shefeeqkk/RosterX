@@ -581,8 +581,8 @@ fun AdminMainScreen(
                                 state = portalState,
                                 onBack = { isViewingLeaveApprovals = false },
                                 onRefresh = { portalViewModel.loadAdminLeaveQueue() },
-                                onSubmitAction = { reqId, action, partner, swapCode, note, onSuccess, onError ->
-                                    portalViewModel.submitAdminLeaveAction(reqId, action, partner, swapCode, note, onSuccess, onError)
+                                onSubmitAction = { reqId, action, partner, swapCode, note, revokeDates, onSuccess, onError ->
+                                    portalViewModel.submitAdminLeaveAction(reqId, action, partner, swapCode, note, onSuccess, onError, revokeDates)
                                 },
                                 onFetchPartnersForDate = portalViewModel::loadEligibleLeavePartners,
                                 onSaveSettings = { capping, quota, onSuccess, onError ->

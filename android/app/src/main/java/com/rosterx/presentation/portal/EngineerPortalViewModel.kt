@@ -1640,10 +1640,11 @@ class EngineerPortalViewModel @Inject constructor(
         swapCode: String = "",
         note: String = "",
         onSuccess: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        revokeDates: List<String>? = null
     ) {
         viewModelScope.launch {
-            val res = repository.submitAdminLeaveAction(requestId, action, partner, swapCode, note)
+            val res = repository.submitAdminLeaveAction(requestId, action, partner, swapCode, note, revokeDates)
             res.onSuccess {
                 loadAdminLeaveQueue(silent = true)
                 refreshAllData()

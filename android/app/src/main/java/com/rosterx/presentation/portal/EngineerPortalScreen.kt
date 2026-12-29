@@ -1433,8 +1433,8 @@ fun EngineerPortalScreen(
                             state = state,
                             onBack = { isViewingLeaveApprovals = false },
                             onRefresh = { viewModel.loadAdminLeaveQueue() },
-                            onSubmitAction = { reqId, action, partner, swapCode, note, onSuccess, onError ->
-                                viewModel.submitAdminLeaveAction(reqId, action, partner, swapCode, note, onSuccess, onError)
+                            onSubmitAction = { reqId, action, partner, swapCode, note, revokeDates, onSuccess, onError ->
+                                viewModel.submitAdminLeaveAction(reqId, action, partner, swapCode, note, onSuccess, onError, revokeDates)
                             },
                             onFetchPartnersForDate = viewModel::loadEligibleLeavePartners,
                             onSaveSettings = { capping, quota, onSuccess, onError ->

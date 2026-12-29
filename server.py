@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.9.12"
-SERVER_BUILD_CODE = 223
+SERVER_VERSION = "2.9.13"
+SERVER_BUILD_CODE = 224
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -7801,6 +7801,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             swap_partner = str(body.get("swap_partner", "")).strip().lower()
             swap_code = str(body.get("swap_code", "")).strip().upper()
             admin_note = str(body.get("admin_note", "")).strip()
+            raw_revoke_dates = body.get("revoke_dates")
 
             if not request_id:
                 self.send_json_response({"success": False, "message": "Request ID is required."}, 400)
@@ -7837,9 +7838,15 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 return
 
             applicant_user = str(req_doc.get("engineer_id", "")).lower()
-            dates = req_doc.get("dates", [])
+            dates = list(req_doc.get("dates", []) or [])
+            existing_revoked_dates = list(req_doc.get("revoked_dates", []) or [])
+            existing_approval = dict(req_doc.get("approval") or {})
             now_ts = time.time()
             now_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts))
+
+            is_partial_revoke = False
+            revoked_this_action = []
+            remaining_dates = list(dates)
 
             new_status = "rejected"
             if action == "swap":
@@ -7883,9 +7890,23 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 new_status = "cancelled"
 
             elif action == "revoke":
-                new_status = "revoked"
-                # Restore original shifts on roster
-                for d_str in dates:
+                # Support partial-day revocation when revoke_dates is provided; default to full revoke otherwise
+                if isinstance(raw_revoke_dates, list) and len(raw_revoke_dates) > 0:
+                    requested_set = {str(d).strip() for d in raw_revoke_dates if str(d).strip()}
+                    revoked_this_action = [d for d in dates if d in requested_set]
+                    if not revoked_this_action:
+                        self.send_json_response({"success": False, "message": "Selected date(s) are not active on this leave request."}, 400)
+                        return
+                else:
+                    revoked_this_action = list(dates)
+
+                revoked_set = set(revoked_this_action)
+                remaining_dates = [d for d in dates if d not in revoked_set]
+                is_partial_revoke = len(remaining_dates) > 0
+                new_status = curr_status if is_partial_revoke else "revoked"
+
+                # Restore original shifts on roster ONLY for revoked dates
+                for d_str in revoked_this_action:
                     default_shift = "FS"
                     if ATLAS_DB is not None:
                         try:
@@ -7903,30 +7924,57 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                             pass
                     update_roster_shift_for_date(applicant_user, d_str, default_shift)
 
-            approval_record = {
-                "approved_by": admin_username,
-                "approved_name": admin_name,
-                "approved_by_name": admin_name,
-                "approved_at": now_utc,
-                "action_type": action,
-                "swap_partner": swap_partner if action == "swap" else "",
-                "swap_shift_code": swap_code if action == "swap" else "",
-                "admin_note": admin_note or ""
-            }
             if action == "revoke":
+                # Preserve original approval attribution and append audit trail for partial revocations
+                approval_record = dict(existing_approval) if existing_approval else {}
                 approval_record["revoked_by"] = admin_username
                 approval_record["revoked_name"] = admin_name
                 approval_record["revoked_at"] = now_utc
+                if admin_note:
+                    approval_record["admin_note"] = admin_note
+                partial_history = list(approval_record.get("partial_revocations") or [])
+                partial_history.append({
+                    "dates": revoked_this_action,
+                    "revoked_by": admin_username,
+                    "revoked_name": admin_name,
+                    "revoked_at": now_utc,
+                    "note": admin_note or ""
+                })
+                approval_record["partial_revocations"] = partial_history
+
+                all_revoked_dates = sorted(set(existing_revoked_dates + revoked_this_action))
+                update_fields = {
+                    "status": new_status,
+                    "approval": approval_record,
+                    "revoked_dates": all_revoked_dates,
+                    "updated_at": now_utc
+                }
+                if is_partial_revoke:
+                    update_fields["dates"] = remaining_dates
+                    update_fields["days_count"] = len(remaining_dates)
+                    update_fields["month_keys"] = sorted({d[:7] for d in remaining_dates if len(d) >= 7})
+            else:
+                approval_record = {
+                    "approved_by": admin_username,
+                    "approved_name": admin_name,
+                    "approved_by_name": admin_name,
+                    "approved_at": now_utc,
+                    "action_type": action,
+                    "swap_partner": swap_partner if action == "swap" else "",
+                    "swap_shift_code": swap_code if action == "swap" else "",
+                    "admin_note": admin_note or ""
+                }
+                update_fields = {
+                    "status": new_status,
+                    "approval": approval_record,
+                    "updated_at": now_utc
+                }
 
             if ATLAS_DB is not None:
                 try:
                     ATLAS_DB.leave_requests.update_one(
                         {"request_id": request_id},
-                        {"$set": {
-                            "status": new_status,
-                            "approval": approval_record,
-                            "updated_at": now_utc
-                        }}
+                        {"$set": update_fields}
                     )
                 except Exception as e:
                     print(f"  [ATLAS LEAVE UPDATE ERROR] {e}")
@@ -7934,9 +7982,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             # Update in-memory fallback
             for r in SERVER_LEAVE_REQUESTS:
                 if r.get("request_id") == request_id:
-                    r["status"] = new_status
-                    r["approval"] = approval_record
-                    r["updated_at"] = now_utc
+                    r.update(update_fields)
                     break
 
             # Targeted FCM Push strictly to the applicant
@@ -7954,12 +8000,17 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     pass
             applicant_tokens = list(set(applicant_tokens))
 
-            days_count = len(dates)
-            formatted_dates = ", ".join(dates) if dates else "requested dates"
+            effective_dates = revoked_this_action if action == "revoke" else dates
+            days_count = len(effective_dates)
+            formatted_dates = ", ".join(effective_dates) if effective_dates else "requested dates"
             days_label = f"{days_count} day{'s' if days_count != 1 else ''} ({formatted_dates})"
 
             push_title = "Leave Request Approved" if "approved" in new_status else "Leave Request Update"
-            if new_status == "approved_swap":
+            if action == "revoke" and is_partial_revoke:
+                rem_label = ", ".join(remaining_dates)
+                push_title = "⚠️ Partial Leave Revoked"
+                push_body = f"Your leave for {days_label} was revoked by {admin_name}. Remaining approved date(s): {rem_label}." + (f" Note: {admin_note}" if admin_note else "")
+            elif new_status == "approved_swap":
                 push_title = "Leave Approved (Swap)"
                 push_body = f"Your leave request for {days_label} has been approved as Swap with {swap_partner} ({swap_code})." + (f" Note: {admin_note}" if admin_note else "")
             elif new_status == "approved_leave":
@@ -7981,13 +8032,13 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     title=push_title,
                     body=push_body,
                     priority="high",
-                    notif_id=f"notif_action_{request_id}",
+                    notif_id=f"notif_action_{request_id}_{int(now_ts)}" if is_partial_revoke else f"notif_action_{request_id}",
                     extra_data={
                         "type": "leave_request_action",
                         "target_user": applicant_user,
                         "request_id": request_id,
                         "status": new_status,
-                        "dates": ", ".join(dates),
+                        "dates": ", ".join(effective_dates),
                         "days_count": str(days_count),
                         "admin_note": admin_note or ""
                     }
@@ -8029,13 +8080,19 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 {"request_id": request_id, "applicant": applicant_user, "action": action, "status": new_status, "swap_partner": swap_partner}
             )
 
-            req_doc["status"] = new_status
-            req_doc["approval"] = approval_record
+            req_doc.update(update_fields)
             req_doc.pop("_id", None)
 
             self.send_json_response({
                 "success": True,
-                "message": f"Leave request {action} processed successfully.",
+                "message": (
+                    f"Revoked {len(revoked_this_action)} day(s). {len(remaining_dates)} day(s) remain approved."
+                    if action == "revoke" and is_partial_revoke
+                    else f"Leave request {action} processed successfully."
+                ),
+                "is_partial": bool(action == "revoke" and is_partial_revoke),
+                "revoked_dates": revoked_this_action if action == "revoke" else [],
+                "remaining_dates": remaining_dates if action == "revoke" else dates,
                 "request": req_doc
             })
             return
