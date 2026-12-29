@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.10.0"
-SERVER_BUILD_CODE = 225
+SERVER_VERSION = "2.10.1"
+SERVER_BUILD_CODE = 226
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -999,6 +999,127 @@ def is_eligible_roster_row(e: dict, month_id: str, eng_meta_by_key: dict = None)
                 return False
 
     return True
+
+def _count_non_empty_shifts(row: dict) -> int:
+    shifts = row.get("shifts") if isinstance(row, dict) else None
+    if isinstance(shifts, list):
+        return sum(1 for s in shifts if s is not None and str(s).strip() != "")
+    if isinstance(shifts, dict):
+        return sum(1 for v in shifts.values() if v is not None and str(v).strip() != "")
+    return 0
+
+def enrich_roster_row_from_meta(row: dict, eng_meta_by_key: dict = None) -> None:
+    """
+    Synchronizes a roster row's canonical identity strictly by username.
+    Always refreshes display name and metadata from live engineer record.
+    """
+    if not isinstance(row, dict):
+        return
+    if row.get("name"):
+        row["name"] = to_proper_name(row["name"])
+    if not eng_meta_by_key:
+        return
+    uname_key = str(row.get("username") or "").strip().lower()
+    name_key = str(row.get("name") or "").strip().lower()
+    meta = None
+    for k in (uname_key, name_key):
+        if k and k in eng_meta_by_key:
+            meta = eng_meta_by_key[k]
+            break
+    if not meta:
+        return
+    canonical_username = str(meta.get("username") or "").strip().lower()
+    if canonical_username:
+        row["username"] = canonical_username
+    live_name = str(meta.get("name") or meta.get("full_name") or "").strip()
+    if live_name:
+        row["name"] = to_proper_name(live_name)
+    if meta.get("role"):
+        row["role"] = meta.get("role")
+    if meta.get("apprentice_off_pattern"):
+        row["apprentice_off_pattern"] = meta.get("apprentice_off_pattern")
+    elif str(row.get("role") or "").lower() == "apprentice" and not row.get("apprentice_off_pattern"):
+        row["apprentice_off_pattern"] = "alternating"
+    if meta.get("default_weekly_offs") and not row.get("default_weekly_offs"):
+        row["default_weekly_offs"] = meta.get("default_weekly_offs")
+    row.pop("engineer_id", None)
+    row.pop("id", None)
+
+def dedupe_roster_rows_by_username(rows: list) -> list:
+    """
+    Deduplicates roster rows strictly by canonical username (fallback to lowercased name
+    only when username is absent on legacy rows). When duplicates exist, keeps the row
+    with more non-empty shift entries so scheduled shifts are never overwritten by blanks.
+    """
+    if not isinstance(rows, list):
+        return rows
+    result = []
+    index_by_key = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        uname = str(row.get("username") or "").strip().lower()
+        name_key = str(row.get("name") or "").strip().lower()
+        key = f"u:{uname}" if uname else (f"n:{name_key}" if name_key else "")
+        if not key:
+            result.append(row)
+            continue
+        if key not in index_by_key:
+            index_by_key[key] = len(result)
+            result.append(row)
+        else:
+            existing_idx = index_by_key[key]
+            existing_row = result[existing_idx]
+            if _count_non_empty_shifts(row) > _count_non_empty_shifts(existing_row):
+                result[existing_idx] = row
+    return result
+
+def propagate_engineer_identity_to_rosters(username: str, new_name: str = None, old_username: str = None) -> int:
+    """
+    Propagates an engineer's updated name (and username if renamed) across all stored
+    roster documents so stale names never linger in historical or upcoming rosters.
+    """
+    if ATLAS_DB is None:
+        return 0
+    target_uname = str(username or "").strip().lower()
+    old_uname = str(old_username or "").strip().lower()
+    proper_name = to_proper_name(new_name) if new_name else ""
+    if not target_uname:
+        return 0
+    match_usernames = {target_uname}
+    if old_uname:
+        match_usernames.add(old_uname)
+    updated_docs = 0
+    try:
+        for rdoc in ATLAS_DB.rosters.find({}, {"engineers": 1, "roster": 1}):
+            doc_changed = False
+            update_set = {}
+            for arr_key in ("engineers", "roster"):
+                arr = rdoc.get(arr_key)
+                if not isinstance(arr, list):
+                    continue
+                arr_changed = False
+                for row in arr:
+                    if not isinstance(row, dict):
+                        continue
+                    row_uname = str(row.get("username") or "").strip().lower()
+                    if row_uname in match_usernames:
+                        if row_uname != target_uname:
+                            row["username"] = target_uname
+                            arr_changed = True
+                        if proper_name and row.get("name") != proper_name:
+                            row["name"] = proper_name
+                            arr_changed = True
+                if arr_changed:
+                    update_set[arr_key] = dedupe_roster_rows_by_username(arr)
+                    doc_changed = True
+            if doc_changed:
+                ATLAS_DB.rosters.update_one({"_id": rdoc["_id"]}, {"$set": update_set})
+                updated_docs += 1
+    except Exception as prop_err:
+        print(f"  [ROSTER IDENTITY SYNC WARNING] ({target_uname}): {prop_err}")
+    return updated_docs
+
 
 def solve_night_shifts_engine(year: int, month: int, engineers_data: list, leaves_data: list = None, engineer_rules: dict = None, baseline_only: bool = False, post_night_rest_days: int = 2, prev_roster_doc: dict = None) -> dict:
     """
@@ -5360,35 +5481,16 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     except Exception:
                         pass
 
-                    def _enrich_roster_row(row):
-                        if not isinstance(row, dict):
-                            return
-                        if row.get("name"):
-                            row["name"] = to_proper_name(row["name"])
-                        # Cross-reference with live engineer metadata
-                        for k in (str(row.get("username") or "").strip().lower(), str(row.get("name") or "").strip().lower(), str(row.get("id") or "").strip().lower()):
-                            if k and k in eng_meta_by_key:
-                                m = eng_meta_by_key[k]
-                                if not row.get("username") and m.get("username"):
-                                    row["username"] = m.get("username")
-                                if m.get("role"):
-                                    row["role"] = m.get("role")
-                                if m.get("apprentice_off_pattern"):
-                                    row["apprentice_off_pattern"] = m.get("apprentice_off_pattern")
-                                elif str(row.get("role") or "").lower() == "apprentice" and not row.get("apprentice_off_pattern"):
-                                    row["apprentice_off_pattern"] = "alternating"
-                                if m.get("default_weekly_offs") and not row.get("default_weekly_offs"):
-                                    row["default_weekly_offs"] = m.get("default_weekly_offs")
-                                break
-
                     if "engineers" in doc and isinstance(doc["engineers"], list):
                         doc["engineers"] = [e for e in doc["engineers"] if is_eligible_roster_row(e, month_id, eng_meta_by_key)]
                         for e in doc["engineers"]:
-                            _enrich_roster_row(e)
+                            enrich_roster_row_from_meta(e, eng_meta_by_key)
+                        doc["engineers"] = dedupe_roster_rows_by_username(doc["engineers"])
                     if "roster" in doc and isinstance(doc["roster"], list):
                         doc["roster"] = [e for e in doc["roster"] if is_eligible_roster_row(e, month_id, eng_meta_by_key)]
                         for e in doc["roster"]:
-                            _enrich_roster_row(e)
+                            enrich_roster_row_from_meta(e, eng_meta_by_key)
+                        doc["roster"] = dedupe_roster_rows_by_username(doc["roster"])
                     self.send_json_response({
                         "success": True,
                         "document": doc,
@@ -6589,8 +6691,14 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
 
                 if "engineers" in body and isinstance(body["engineers"], list):
                     body["engineers"] = [e for e in body["engineers"] if is_eligible_roster_row(e, doc_id, eng_meta_by_key)]
+                    for e in body["engineers"]:
+                        enrich_roster_row_from_meta(e, eng_meta_by_key)
+                    body["engineers"] = dedupe_roster_rows_by_username(body["engineers"])
                 if "roster" in body and isinstance(body["roster"], list):
                     body["roster"] = [e for e in body["roster"] if is_eligible_roster_row(e, doc_id, eng_meta_by_key)]
+                    for e in body["roster"]:
+                        enrich_roster_row_from_meta(e, eng_meta_by_key)
+                    body["roster"] = dedupe_roster_rows_by_username(body["roster"])
                 body["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 body["published_by"] = claims.get("name") or "Admin"
                 ATLAS_DB.rosters.update_one({"_id": doc_id}, {"$set": body}, upsert=True)
@@ -6911,6 +7019,12 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                         {"$set": eng, "$unset": unset_fields},
                         upsert=True
                     )
+                    if eng_name or (old_user and old_user != eng_user):
+                        propagate_engineer_identity_to_rosters(
+                            eng_user,
+                            new_name=eng_name or None,
+                            old_username=old_user if (old_user and old_user != eng_user) else None
+                        )
                     saved_count += 1
 
                     # Async Welcome Email with Email-OTP password setup instructions for brand-new accounts
@@ -7174,6 +7288,9 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 if res.matched_count == 0:
                     self.send_json_response({"success": False, "message": f"User '{target_user}' not found in database."}, 404)
                     return
+
+                if "name" in update_fields and update_fields["name"]:
+                    propagate_engineer_identity_to_rosters(target_user, new_name=update_fields["name"])
 
                 platform_client = detect_client_platform(self.headers)
                 record_audit_event(

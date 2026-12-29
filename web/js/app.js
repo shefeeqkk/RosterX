@@ -3242,6 +3242,56 @@ class RosterXApp {
 
 
 
+    const normalizeRosterRow = (e, fallbackBlank = false) => {
+      let shifts = e.shifts;
+      if (!fallbackBlank && shifts && !Array.isArray(shifts) && typeof shifts === 'object') {
+        shifts = shiftsMapToArray(shifts, this.state.totalDays);
+      }
+      const rowUname = String(e.username || '').trim().toLowerCase();
+      const rowNameLower = String(e.name || '').trim().toLowerCase();
+      const defEng = this.state.engineersList.find(x => {
+        const xu = String(x.username || '').trim().toLowerCase();
+        const xn = String(x.name || '').trim().toLowerCase();
+        if (rowUname && xu) return xu === rowUname;
+        return rowNameLower && xn === rowNameLower;
+      }) || {};
+      const resolvedUsername = String(defEng.username || e.username || '').trim().toLowerCase();
+      const resolvedName = defEng.name || e.name || resolvedUsername;
+      return {
+        username: resolvedUsername,
+        name: resolvedName,
+        shifts: fallbackBlank ? new Array(this.state.totalDays).fill('') : (Array.isArray(shifts) ? [...shifts] : []),
+        status: e.status || defEng.status || 'Active',
+        role: e.role || defEng.role || 'engineer',
+        default_weekly_offs: defEng.default_weekly_offs || e.default_weekly_offs || ['Saturday', 'Sunday']
+      };
+    };
+
+    const dedupeByUsername = (rows) => {
+      const countNonEmpty = (r) => Array.isArray(r.shifts) ? r.shifts.filter(s => s && String(s).trim() !== '').length : 0;
+      const result = [];
+      const indexByKey = new Map();
+      rows.forEach(r => {
+        const u = String(r.username || '').trim().toLowerCase();
+        const n = String(r.name || '').trim().toLowerCase();
+        const key = u ? `u:${u}` : (n ? `n:${n}` : '');
+        if (!key) {
+          result.push(r);
+          return;
+        }
+        if (!indexByKey.has(key)) {
+          indexByKey.set(key, result.length);
+          result.push(r);
+        } else {
+          const idx = indexByKey.get(key);
+          if (countNonEmpty(r) > countNonEmpty(result[idx])) {
+            result[idx] = r;
+          }
+        }
+      });
+      return result;
+    };
+
     // 1. Attempt to fetch remote shifts from MongoDB Atlas via /api/roster/<selectedMonth>
 
     try {
@@ -3250,39 +3300,7 @@ class RosterXApp {
 
       if (remoteDoc && remoteDoc.engineers && remoteDoc.engineers.length >= 5) {
 
-        const isComingMonth = (year > 2026 || (year === 2026 && month > 10));
-
-        const remoteEngineers = remoteDoc.engineers.map(e => {
-
-          let shifts = e.shifts;
-
-          if (shifts && !Array.isArray(shifts) && typeof shifts === 'object') {
-
-            shifts = shiftsMapToArray(shifts, this.state.totalDays);
-
-          }
-
-          const defEng = this.state.engineersList.find(x => x.name === e.name || x.id === e.engineer_id || x.id === e.id) || {};
-
-          return {
-
-            id: e.engineer_id || e.id || defEng.id || `eng_${e.name.toLowerCase().replace(/[\s\W]+/g, '')}`,
-
-            name: e.name,
-
-            shifts: Array.isArray(shifts) ? [...shifts] : [],
-
-            status: e.status || defEng.status || 'Active',
-
-            role: e.role || defEng.role || 'engineer',
-
-            default_weekly_offs: defEng.default_weekly_offs || ['Saturday', 'Sunday']
-
-          };
-
-        });
-
-
+        const remoteEngineers = dedupeByUsername(remoteDoc.engineers.map(e => normalizeRosterRow(e, false)));
 
         let filteredRemote = this.filterGridEngineersForPeriod(remoteEngineers, year, month);
         this.state.gridRoster = this.sortGridRosterByWeekOffs(filteredRemote);
@@ -3308,8 +3326,9 @@ class RosterXApp {
       loaded.some(eng => Array.isArray(eng.shifts) && eng.shifts.some(s => s && String(s).trim() !== ''));
 
     if (hasValidShifts) {
+      const normalizedLoaded = dedupeByUsername(loaded.map(e => normalizeRosterRow(e, false)));
       this.state.gridRoster = this.sortGridRosterByWeekOffs(
-        this.filterGridEngineersForPeriod(loaded, year, month)
+        this.filterGridEngineersForPeriod(normalizedLoaded, year, month)
       );
       this.atlasService.notifyStatusChange('draft');
       return;
@@ -3333,35 +3352,7 @@ class RosterXApp {
 
           if (doc && doc.engineers && doc.engineers.length >= 5) {
 
-            const remoteEngineers = doc.engineers.map(e => {
-
-              let shifts = e.shifts;
-
-              if (shifts && !Array.isArray(shifts) && typeof shifts === 'object') {
-
-                shifts = shiftsMapToArray(shifts, this.state.totalDays);
-
-              }
-
-              const defEng = this.state.engineersList.find(x => x.name === e.name || x.id === e.engineer_id || x.id === e.id) || {};
-
-              return {
-
-                id: e.engineer_id || e.id || defEng.id || `eng_${e.name.toLowerCase().replace(/[\s\W]+/g, '')}`,
-
-                name: e.name,
-
-                shifts: Array.isArray(shifts) ? [...shifts] : [],
-
-                status: e.status || defEng.status || 'Active',
-
-                role: e.role || defEng.role || 'engineer',
-
-                default_weekly_offs: defEng.default_weekly_offs || ['Saturday', 'Sunday']
-
-              };
-
-            });
+            const remoteEngineers = dedupeByUsername(doc.engineers.map(e => normalizeRosterRow(e, false)));
 
             const filteredDirect = this.filterGridEngineersForPeriod(remoteEngineers, year, month);
             this.state.gridRoster = this.sortGridRosterByWeekOffs(filteredDirect);
@@ -3393,29 +3384,7 @@ class RosterXApp {
     const activeEngineers = this.state.engineersList.filter(e => e.status !== 'Resigned' && e.role !== 'admin' && e.role !== 'manager');
 
     this.state.gridRoster = this.sortGridRosterByWeekOffs(
-
-      activeEngineers.map(eng => {
-
-        const def = this.state.engineersList.find(x => x.name === eng.name || x.id === eng.id) || {};
-
-        return {
-
-          id: eng.id || def.id || `eng_${eng.name.toLowerCase().replace(/[\s\W]+/g, '')}`,
-
-          name: eng.name,
-
-          shifts: new Array(this.state.totalDays).fill(''),
-
-          status: def.status || eng.status || 'Active',
-
-          role: def.role || eng.role || 'engineer',
-
-          default_weekly_offs: def.default_weekly_offs || eng.default_weekly_offs || ['Saturday', 'Sunday']
-
-        };
-
-      })
-
+      dedupeByUsername(activeEngineers.map(eng => normalizeRosterRow(eng, true)))
     );
 
     this.atlasService.notifyStatusChange('local');

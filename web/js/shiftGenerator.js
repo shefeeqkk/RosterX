@@ -674,26 +674,70 @@ export class ShiftGeneratorController {
       this.app.recordHistorySnapshot(this.currentGeneratedResult.baseline_only ? 'Pre-Fill Baseline' : 'Shift Generator');
     }
 
-    // Merge or set generated shifts into app.state.gridRoster
+    // Merge or set generated shifts into app.state.gridRoster strictly by username
+    const normalizeUname = (r) => String((r && r.username) || '').trim().toLowerCase();
+    const normalizeName = (r) => String((r && r.name) || '').trim().toLowerCase();
+
     if (!Array.isArray(this.app.state.gridRoster) || this.app.state.gridRoster.length === 0) {
-      this.app.state.gridRoster = JSON.parse(JSON.stringify(genRoster));
+      this.app.state.gridRoster = genRoster.map(g => ({
+        username: normalizeUname(g),
+        name: g.name,
+        shifts: Array.isArray(g.shifts) ? [...g.shifts] : [],
+        status: g.status || 'Active',
+        role: g.role || 'engineer',
+        default_weekly_offs: g.default_weekly_offs || ['Saturday', 'Sunday']
+      }));
     } else {
       genRoster.forEach(genRow => {
-        const genUname = String(genRow.username || genRow.id || '').trim().toLowerCase();
-        const genName = String(genRow.name || '').trim().toLowerCase();
+        const genUname = normalizeUname(genRow);
+        const genName = normalizeName(genRow);
 
         const targetGridRow = this.app.state.gridRoster.find(r => {
-          const u = String(r.username || r.id || '').trim().toLowerCase();
-          const n = String(r.name || '').trim().toLowerCase();
-          return (genUname && u === genUname) || (genName && n === genName);
+          const u = normalizeUname(r);
+          const n = normalizeName(r);
+          if (genUname && u) return u === genUname;
+          return genName && n === genName;
         });
 
         if (targetGridRow) {
+          if (genUname) targetGridRow.username = genUname;
+          if (genRow.name) targetGridRow.name = genRow.name;
           targetGridRow.shifts = [...genRow.shifts];
         } else {
-          this.app.state.gridRoster.push(JSON.parse(JSON.stringify(genRow)));
+          this.app.state.gridRoster.push({
+            username: genUname,
+            name: genRow.name,
+            shifts: Array.isArray(genRow.shifts) ? [...genRow.shifts] : [],
+            status: genRow.status || 'Active',
+            role: genRow.role || 'engineer',
+            default_weekly_offs: genRow.default_weekly_offs || ['Saturday', 'Sunday']
+          });
         }
       });
+
+      // Deduplicate defensively by canonical username
+      const seenKeys = new Map();
+      const deduped = [];
+      const countNonEmpty = (r) => Array.isArray(r.shifts) ? r.shifts.filter(s => s && String(s).trim() !== '').length : 0;
+      this.app.state.gridRoster.forEach(r => {
+        const u = normalizeUname(r);
+        const n = normalizeName(r);
+        const key = u ? `u:${u}` : (n ? `n:${n}` : '');
+        if (!key) {
+          deduped.push(r);
+          return;
+        }
+        if (!seenKeys.has(key)) {
+          seenKeys.set(key, deduped.length);
+          deduped.push(r);
+        } else {
+          const idx = seenKeys.get(key);
+          if (countNonEmpty(r) > countNonEmpty(deduped[idx])) {
+            deduped[idx] = r;
+          }
+        }
+      });
+      this.app.state.gridRoster = deduped;
     }
 
     // Immediately re-render active table, radar, footers and mark state dirty/saved
