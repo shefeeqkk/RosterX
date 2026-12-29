@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.11.0"
-SERVER_BUILD_CODE = 232
+SERVER_VERSION = "2.11.1"
+SERVER_BUILD_CODE = 233
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -6875,6 +6875,17 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                         published_by=claims.get("name") or "Admin",
                         reason="Auto-saved before restore"
                     )
+
+                # Normalize row identities on restore (resolves legacy missing usernames & previous_names aliases
+                # while keeping all shifts and unlinked legacy rows intact)
+                eng_meta_by_key = build_engineer_meta_map()
+                for arr_key in ("engineers", "roster"):
+                    rows = restored_roster.get(arr_key)
+                    if isinstance(rows, list):
+                        for r in rows:
+                            if isinstance(r, dict):
+                                enrich_roster_row_from_meta(r, eng_meta_by_key)
+                        restored_roster[arr_key] = dedupe_roster_rows_by_username(rows)
 
                 restored_roster["_id"] = target_month
                 restored_roster["restored_from"] = backup_id

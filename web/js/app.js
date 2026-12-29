@@ -55,8 +55,8 @@ import {
 import { RosterAiEngine } from './rosterAiEngine.js';
 
 import { RosterAiAssistant } from './rosterAiAssistant.js?v=2.3.2';
-import { AtlasService } from './atlasService.js?v=2.11.0';
-import { ExcelService } from './excelService.js?v=2.11.0';
+import { AtlasService } from './atlasService.js?v=2.11.1';
+import { ExcelService } from './excelService.js?v=2.11.1';
 import { 
   currentPeriodKey, 
   parsePeriodKey, 
@@ -75,7 +75,7 @@ import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
 import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
 import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
-import { ShiftGeneratorController } from './shiftGenerator.js?v=2.11.0';
+import { ShiftGeneratorController } from './shiftGenerator.js?v=2.11.1';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -2023,6 +2023,7 @@ class RosterXApp {
     this.dom.recoveryPreviewMeta = document.getElementById('recoveryPreviewMeta');
     this.dom.recoveryPreviewLoading = document.getElementById('recoveryPreviewLoading');
     this.dom.recoveryPreviewTableContainer = document.getElementById('recoveryPreviewTableContainer');
+    this.dom.recoveryPreviewChangedOnlyToggle = document.getElementById('recoveryPreviewChangedOnlyToggle');
     this.dom.btnBackToRecoveryList = document.getElementById('btnBackToRecoveryList');
     this.dom.btnExportPreviewSnapshot = document.getElementById('btnExportPreviewSnapshot');
     this.dom.btnRestorePreviewSnapshot = document.getElementById('btnRestorePreviewSnapshot');
@@ -3145,6 +3146,14 @@ class RosterXApp {
         const ctx = this._activeRecoveryPreview;
         if (!ctx) return;
         await this.executeRestoreRecoverySnapshot(ctx.monthId, ctx.backupMeta.backup_id, ctx.formattedDate);
+      });
+    }
+
+    if (this.dom.recoveryPreviewChangedOnlyToggle) {
+      this.dom.recoveryPreviewChangedOnlyToggle.addEventListener('change', () => {
+        const ctx = this._activeRecoveryPreview;
+        if (!ctx) return;
+        this.renderRecoveryPreviewDiff(ctx.monthId, ctx.backupMeta, ctx.fullBackup);
       });
     }
 
@@ -7965,15 +7974,121 @@ class RosterXApp {
       ? this.state.gridRoster
       : [];
 
-    const liveKey = (r) => String(r?.username || '').trim().toLowerCase() || String(r?.name || '').trim().toLowerCase();
-    const liveMap = new Map();
-    liveRows.forEach((r) => liveMap.set(liveKey(r), r));
-    const snapKeys = new Set(snapRows.map((r) => liveKey(r)));
-    const liveOnlyRows = liveRows.filter((r) => !snapKeys.has(liveKey(r)));
+    const normText = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const liveByUsername = new Map();
+    const liveByName = new Map();
+    const liveOrderIndex = new Map();
+
+    liveRows.forEach((lr, idx) => {
+      liveOrderIndex.set(lr, idx);
+      const u = normText(lr?.username);
+      if (u && !liveByUsername.has(u)) liveByUsername.set(u, lr);
+      const n = normText(lr?.name || lr?.full_name);
+      if (n && !liveByName.has(n)) liveByName.set(n, lr);
+      const fn = normText(lr?.full_name);
+      if (fn && !liveByName.has(fn)) liveByName.set(fn, lr);
+      if (Array.isArray(lr?.previous_names)) {
+        lr.previous_names.forEach((alias) => {
+          const a = normText(alias);
+          if (a && !liveByName.has(a)) liveByName.set(a, lr);
+        });
+      }
+      // Also index any directory aliases for this live row
+      if (typeof this.findLiveEngineerMatch === 'function') {
+        const dirDef = this.findLiveEngineerMatch(lr);
+        if (dirDef) {
+          const du = normText(dirDef.username);
+          if (du && !liveByUsername.has(du)) liveByUsername.set(du, lr);
+          const dn = normText(dirDef.name);
+          if (dn && !liveByName.has(dn)) liveByName.set(dn, lr);
+          const dfn = normText(dirDef.full_name);
+          if (dfn && !liveByName.has(dfn)) liveByName.set(dfn, lr);
+          if (Array.isArray(dirDef.previous_names)) {
+            dirDef.previous_names.forEach((alias) => {
+              const a = normText(alias);
+              if (a && !liveByName.has(a)) liveByName.set(a, lr);
+            });
+          }
+        }
+      }
+    });
+
+    const matchedLiveRows = new Set();
+    const pairedSnapEntries = snapRows.map((row) => {
+      let liveRow = null;
+      const snapUname = normText(row.username);
+      const snapName = normText(row.name);
+
+      // 1. Exact username match
+      if (snapUname && liveByUsername.has(snapUname)) {
+        const candidate = liveByUsername.get(snapUname);
+        if (!matchedLiveRows.has(candidate)) liveRow = candidate;
+      }
+
+      // 2. Canonical directory match (resolves name, full_name & previous_names aliases)
+      if (!liveRow && typeof this.findLiveEngineerMatch === 'function') {
+        const dirMatch = this.findLiveEngineerMatch(row);
+        if (dirMatch) {
+          const canonU = normText(dirMatch.username);
+          const canonN = normText(dirMatch.name || dirMatch.full_name);
+          const candidate = (canonU && liveByUsername.get(canonU)) || (canonN && liveByName.get(canonN)) || null;
+          if (candidate && !matchedLiveRows.has(candidate)) liveRow = candidate;
+        }
+      }
+
+      // 3. Normalized display name fallback
+      if (!liveRow && snapName && liveByName.has(snapName)) {
+        const candidate = liveByName.get(snapName);
+        if (!matchedLiveRows.has(candidate)) liveRow = candidate;
+      }
+
+      if (liveRow) matchedLiveRows.add(liveRow);
+
+      let rowChangedCount = 0;
+      for (let i = 0; i < totalDays; i++) {
+        const snapVal = row.shifts[i] || '';
+        const liveVal = liveRow && Array.isArray(liveRow.shifts) ? String(liveRow.shifts[i] ?? '').trim().toUpperCase() : '';
+        if (liveRow && snapVal !== liveVal) rowChangedCount++;
+      }
+
+      const displayName = liveRow ? toProperCase(liveRow.name || row.name) : row.name;
+      const renamedFrom = (liveRow && normText(liveRow.name) !== snapName) ? row.name : '';
+
+      return {
+        row,
+        liveRow,
+        isSnapOnly: liveRows.length > 0 && !liveRow,
+        rowChangedCount,
+        displayName,
+        renamedFrom,
+        sortGroup: liveRow ? 0 : 1,
+        sortOrder: liveRow ? liveOrderIndex.get(liveRow) : 999999
+      };
+    });
+
+    // Sort: matched rows in live grid order, then snapshot-only rows alphabetically
+    pairedSnapEntries.sort((a, b) => {
+      if (a.sortGroup !== b.sortGroup) return a.sortGroup - b.sortGroup;
+      if (a.sortGroup === 0) return a.sortOrder - b.sortOrder;
+      return a.displayName.localeCompare(b.displayName);
+    });
+
+    const liveOnlyRows = liveRows
+      .filter((r) => !matchedLiveRows.has(r))
+      .sort((a, b) => String(a?.name || a?.username || '').localeCompare(String(b?.name || b?.username || '')));
 
     const dayShortNames = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
     let changedCells = 0;
     let snapshotOnlyCount = 0;
+    pairedSnapEntries.forEach((e) => {
+      changedCells += e.rowChangedCount;
+      if (e.isSnapOnly) snapshotOnlyCount++;
+    });
+
+    const changedOnly = Boolean(this.dom.recoveryPreviewChangedOnlyToggle && this.dom.recoveryPreviewChangedOnlyToggle.checked);
+    const visibleSnapEntries = changedOnly
+      ? pairedSnapEntries.filter((e) => e.isSnapOnly || e.rowChangedCount > 0)
+      : pairedSnapEntries;
 
     const headDays = [];
     for (let d = 1; d <= totalDays; d++) {
@@ -7982,18 +8097,12 @@ class RosterXApp {
       headDays.push(`<th class="px-1 py-1.5 text-[10px] font-bold border-b border-r border-slate-200 dark:border-slate-700 min-w-[34px] text-center ${isWknd ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300' : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">${d}<div class="text-[9px] font-semibold opacity-75">${dayShortNames[dow]}</div></th>`);
     }
 
-    const bodyRowsHtml = snapRows.map((row) => {
-      const key = liveKey(row);
-      const liveRow = liveMap.get(key) || null;
-      const isSnapOnly = liveRows.length > 0 && !liveRow;
-      if (isSnapOnly) snapshotOnlyCount++;
-
+    const bodyRowsHtml = visibleSnapEntries.map(({ row, liveRow, isSnapOnly, displayName, renamedFrom, rowChangedCount }) => {
       const cells = [];
       for (let i = 0; i < totalDays; i++) {
         const snapVal = row.shifts[i] || '';
         const liveVal = liveRow && Array.isArray(liveRow.shifts) ? String(liveRow.shifts[i] ?? '').trim().toUpperCase() : '';
         const isChanged = Boolean(liveRow) && snapVal !== liveVal;
-        if (isChanged) changedCells++;
 
         const title = isChanged
           ? `Day ${i + 1}: Live "${liveVal || '—'}" → Snapshot "${snapVal || '—'}"`
@@ -8007,12 +8116,15 @@ class RosterXApp {
       const nameBg = isSnapOnly
         ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
         : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100';
+      const nameTooltip = renamedFrom ? ` title="Snapshot name: ${escapeHtml(renamedFrom)}"` : '';
       return `
         <tr>
-          <td class="sticky left-0 z-10 px-2.5 py-1.5 text-xs font-bold border-b border-r border-slate-300 dark:border-slate-700 whitespace-nowrap ${nameBg}">
+          <td class="sticky left-0 z-10 px-2.5 py-1.5 text-xs font-bold border-b border-r border-slate-300 dark:border-slate-700 whitespace-nowrap ${nameBg}"${nameTooltip}>
             <div class="flex items-center justify-between gap-1.5">
-              <span>${escapeHtml(row.name)}</span>
-              ${isSnapOnly ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-200/80 text-emerald-900 font-extrabold uppercase">Only in snapshot</span>' : ''}
+              <span>${escapeHtml(displayName)}${renamedFrom ? ' <span class="text-[9px] text-slate-400 font-normal">(' + escapeHtml(renamedFrom) + ')</span>' : ''}</span>
+              ${isSnapOnly
+                ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-200/80 text-emerald-900 font-extrabold uppercase">Only in snapshot</span>'
+                : (rowChangedCount > 0 ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-extrabold">${rowChangedCount}</span>` : '')}
             </div>
           </td>
           ${cells.join('')}
@@ -8041,8 +8153,9 @@ class RosterXApp {
 
     const ts = this.formatBackupTimestamp(fullBackup || backupMeta);
     const publisher = (fullBackup && fullBackup.published_by) || (backupMeta && backupMeta.published_by) || 'Admin';
+    const hasDiff = changedCells > 0 || snapshotOnlyCount > 0 || liveOnlyRows.length > 0;
     const diffBadge = liveRows.length > 0
-      ? `<span class="px-2 py-0.5 rounded-full font-bold ${changedCells > 0 || snapshotOnlyCount > 0 || liveOnlyRows.length > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'}">${changedCells} cell${changedCells === 1 ? '' : 's'} changed${snapshotOnlyCount ? ` • +${snapshotOnlyCount} row` : ''}${liveOnlyRows.length ? ` • -${liveOnlyRows.length} row` : ''}</span>`
+      ? `<span class="px-2 py-0.5 rounded-full font-bold ${hasDiff ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'}">${changedCells} cell${changedCells === 1 ? '' : 's'} changed${snapshotOnlyCount ? ` • +${snapshotOnlyCount} row` : ''}${liveOnlyRows.length ? ` • -${liveOnlyRows.length} row` : ''}</span>`
       : '';
 
     if (this.dom.recoveryPreviewMeta) {
@@ -8058,6 +8171,8 @@ class RosterXApp {
     if (this.dom.recoveryPreviewTableContainer) {
       if (snapRows.length === 0) {
         this.dom.recoveryPreviewTableContainer.innerHTML = `<div class="p-8 text-center text-xs text-slate-500">This snapshot contains no engineer rows.</div>`;
+      } else if (changedOnly && visibleSnapEntries.length === 0 && liveOnlyRows.length === 0) {
+        this.dom.recoveryPreviewTableContainer.innerHTML = `<div class="p-8 text-center text-xs text-emerald-700 dark:text-emerald-300 font-semibold">All shifts match the current live grid — 0 differences found.</div>`;
       } else {
         this.dom.recoveryPreviewTableContainer.innerHTML = `
           <table class="border-collapse w-full text-left">
@@ -8091,6 +8206,9 @@ class RosterXApp {
     }
     if (this.dom.recoveryModalTitle) {
       this.dom.recoveryModalTitle.textContent = 'Snapshot Preview (Read-Only)';
+    }
+    if (this.dom.recoveryPreviewChangedOnlyToggle) {
+      this.dom.recoveryPreviewChangedOnlyToggle.checked = false;
     }
     if (this.dom.recoveryListView) this.dom.recoveryListView.classList.add('hidden');
     if (this.dom.recoveryListFooter) this.dom.recoveryListFooter.classList.add('hidden');
