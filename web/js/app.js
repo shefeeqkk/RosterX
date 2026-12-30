@@ -4236,17 +4236,17 @@ class RosterXApp {
     const summaryBar = document.getElementById('auditModalCalendarSummary');
     if (summaryBar) {
       summaryBar.innerHTML = `
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+          <div class="min-w-0">
             <span class="font-extrabold text-amber-700 dark:text-amber-400">📅 Calendar Month Geometry (${totalDays} Days):</span>
-            <div class="mt-1 text-slate-700 dark:text-slate-300 flex flex-wrap gap-x-3 gap-y-1">
-              <span class="font-bold text-emerald-700 dark:text-emerald-400">5-occurrence days: ${fiveDayNames.join(', ') || 'None'}</span>
-              <span class="text-slate-500">|</span>
-              <span class="text-slate-600 dark:text-slate-400">4-occurrence days: ${fourDayNames.join(', ')}</span>
+            <div class="mt-1 text-slate-700 dark:text-slate-300 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+              <span class="font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">5-occurrence: ${fiveDayNames.join(', ') || 'None'}</span>
+              <span class="text-slate-400 hidden lg:inline">|</span>
+              <span class="text-slate-600 dark:text-slate-400 whitespace-nowrap">4-occurrence: ${fourDayNames.join(', ')}</span>
             </div>
           </div>
-          <div class="text-[11px] font-mono text-slate-500 bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 shrink-0 font-bold">
-            Expected: 8–10 Days (Apprentice: 6 Days [Alt] / 8–10 Days [Fixed 2d])
+          <div class="text-[11px] font-mono text-slate-500 bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 shrink-0 font-bold whitespace-nowrap">
+            Expected: 8–10 Days (Apprentice: 6d [Alt] / 8–10d [Fixed 2d])
           </div>
         </div>
       `;
@@ -4297,10 +4297,10 @@ class RosterXApp {
         const isDeviated = expectedOffs > 0 && actualWeeklyAndSwap !== adjustedExpected;
         const totalNonWork = actualOff + actualL + actualSw;
         const expectedTitle = carryInCredit > 0
-          ? `Base ${expectedOffs} + ${carryInCredit} carried-in swap fulfilled = ${adjustedExpected}`
+          ? `Base ${expectedOffs} + ${carryInCredit} CarrySwap fulfilled = ${adjustedExpected}`
           : `Calendar baseline: ${expectedOffs} OFF`;
         const carryNote = carryInCredit > 0
-          ? `<span class="ml-1 text-[9px] font-black text-indigo-600 dark:text-indigo-400" title="${escapeHtml(expectedTitle)}">(+${carryInCredit} In)</span>`
+          ? `<span class="ml-1 text-[9.5px] font-black text-indigo-600 dark:text-indigo-400 whitespace-nowrap" title="${escapeHtml(expectedTitle)}">(+${carryInCredit} CarrySwap)</span>`
           : '';
         const starNote = isDeviated
           ? `<span class="text-rose-600 dark:text-rose-400 font-black ml-0.5" title="OFF + SW (${actualWeeklyAndSwap}) deviates from expected (${adjustedExpected})">*</span>`
@@ -4314,34 +4314,34 @@ class RosterXApp {
 
         return `
           <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
-            <td class="py-2.5 px-3">
+            <td class="py-2.5 px-3 whitespace-nowrap">
               <div class="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                 ${eng.name}
                 ${roleBadge}
               </div>
             </td>
-            <td class="py-2.5 px-3 font-semibold text-slate-700 dark:text-slate-300">
+            <td class="py-2.5 px-3 font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
               ${offs.join(', ') || 'None'}
             </td>
-            <td class="py-2.5 px-3 text-center text-slate-500 dark:text-slate-400 font-mono text-[11px]">
+            <td class="py-2.5 px-3 text-center text-slate-500 dark:text-slate-400 font-mono text-[11px] whitespace-nowrap">
               ${details.join(' + ') || '0'}
             </td>
-            <td class="py-2.5 px-3 text-center">
-              <span class="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black text-xs border border-indigo-200 dark:border-indigo-800/50" title="${escapeHtml(expectedTitle)}">
+            <td class="py-2.5 px-3 text-center whitespace-nowrap">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black text-xs border border-indigo-200 dark:border-indigo-800/50 whitespace-nowrap" title="${escapeHtml(expectedTitle)}">
                 ${expectedOffs} OFF${carryNote}
               </span>
             </td>
-            <td class="py-2.5 px-3 text-center font-bold text-yellow-700 dark:text-yellow-400">
+            <td class="py-2.5 px-3 text-center font-bold text-yellow-700 dark:text-yellow-400 whitespace-nowrap">
               ${actualOff}
             </td>
-            <td class="py-2.5 px-3 text-center font-bold text-rose-600 dark:text-rose-400">
+            <td class="py-2.5 px-3 text-center font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
               ${actualL}
             </td>
-            <td class="py-2.5 px-3 text-center font-bold text-purple-600 dark:text-purple-400">
+            <td class="py-2.5 px-3 text-center font-bold text-purple-600 dark:text-purple-400 whitespace-nowrap">
               ${actualSw}
             </td>
-            <td class="py-2.5 px-3 text-center">
-              <span class="font-black text-xs px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200" title="${escapeHtml(expectedTitle)}">
+            <td class="py-2.5 px-3 text-center whitespace-nowrap">
+              <span class="inline-flex items-center font-black text-xs px-2.5 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 whitespace-nowrap" title="${escapeHtml(expectedTitle)}">
                 ${totalNonWork} Days${starNote}
               </span>
             </td>
@@ -4661,7 +4661,7 @@ class RosterXApp {
         const actualWeeklyAndSwapOffs = totalWeeklyOff + totalSwaps;
         const isDeviated = expectedMonthlyOffs > 0 && actualWeeklyAndSwapOffs !== adjustedExpectedOffs;
         const baselineDetail = carryInCredit > 0
-          ? `Base ${expectedMonthlyOffs} + ${carryInCredit} carried-in swap fulfilled = ${adjustedExpectedOffs}`
+          ? `Base ${expectedMonthlyOffs} + ${carryInCredit} CarrySwap fulfilled = ${adjustedExpectedOffs}`
           : `${expectedMonthlyOffs} baseline`;
         const starMark = isDeviated ? `<span class="text-rose-600 dark:text-rose-400 font-black ml-0.5 text-xs inline-block leading-none" title="Swap + Weekly Off count deviates from expected (${actualWeeklyAndSwapOffs} vs ${adjustedExpectedOffs} | ${baselineDetail})">*</span>` : '';
         const expLabel = expectedMonthlyOffs > 0 ? `<span class="text-[8px] opacity-75">/${expectedMonthlyOffs}</span>` : '';
