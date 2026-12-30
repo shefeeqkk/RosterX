@@ -445,7 +445,8 @@ body.nm-theme,
   background: var(--nm-surface);
   box-shadow: var(--nm-elevation-raised);
   border-radius: var(--nm-radius-lg);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: visible;
 }
 
 .nm-th {

@@ -107,7 +107,7 @@
 
   <!-- RosterX Neumorphic (Soft UI) Universal Design System Tokens & Adaptive Mobile/iOS PWA Shell -->
   <link rel="stylesheet" href="css/tokens.css?v=2.13.0">
-  <link rel="stylesheet" href="css/neumorphic.css?v=2.0.6">
+  <link rel="stylesheet" href="css/neumorphic.css?v=2.13.3">
   <link rel="stylesheet" href="css/skeleton.css?v=2.13.1">
   <link rel="stylesheet" href="css/mobile-shell.css?v=2.5.3">
 
@@ -964,8 +964,8 @@
 
       </div>
 
-      <!-- Scrollable Table (Viewport-Adaptive Height) -->
-      <div class="overflow-x-auto relative max-h-[calc(100vh-220px)] min-h-[320px] nm-table-container">
+      <!-- Scrollable Table (Full Height Vertically, Horizontal Scroll Across Days) -->
+      <div class="overflow-x-auto relative nm-table-container">
 
         <table class="border-collapse text-center text-sm w-max min-w-full select-none" id="rosterTable">
 
@@ -1057,27 +1057,27 @@
 
 
 
-          <!-- Table Footer: Staffing Summary Bar (Sticky Footer) -->
+          <!-- Table Footer: Staffing Summary Bar (Clean Non-Overlapping Bottom Flow) -->
 
-          <tfoot class="sticky bottom-0 z-20 bg-slate-100 border-t-2 border-slate-400 font-sans text-[11px] font-bold">
+          <tfoot class="bg-slate-100 dark:bg-slate-900 border-t-2 border-slate-400 dark:border-slate-700 font-sans text-[11px] font-bold">
 
             <!-- Row: Day Shift Staff (Combined Shifts Except NS, Apprentice Excluded) -->
 
-            <tr class="border-b border-slate-300">
+            <tr class="border-b border-slate-300 dark:border-slate-700">
 
-              <td class="name-col sticky left-0 z-30 bg-slate-200 border-r border-slate-300 text-left px-3 text-slate-800 nm-table-sticky-col">
+              <td class="name-col sticky left-0 z-20 bg-slate-200 dark:bg-slate-800 border-r border-slate-300 dark:border-slate-700 text-left px-3 py-1.5 text-slate-800 dark:text-slate-100 nm-table-sticky-col">
 
-                Coverage: Day Shift <span class="text-[10px] text-slate-500 font-normal block leading-tight" id="footerDayLabelSub">(Combined Excl. NS)</span>
+                Coverage: Day Shift <span class="text-[10px] text-slate-500 dark:text-slate-400 font-normal block leading-tight" id="footerDayLabelSub">(Combined Excl. NS)</span>
 
               </td>
 
-              <td id="footerDayColTd" colspan="31" class="p-0">
+              <td id="footerDayColTd" colspan="31" class="p-0 bg-slate-100 dark:bg-slate-900">
 
                 <div class="flex" id="coverageDayRow"></div>
 
               </td>
 
-              <td colspan="4" class="bg-slate-200 border-l border-slate-300 text-slate-600 text-left px-2 font-mono text-[10px]" id="footerTargetDay">Day Target: ≥3</td>
+              <td colspan="4" class="bg-slate-200 dark:bg-slate-800 border-l border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-left px-2 font-mono text-[10px]" id="footerTargetDay">Day Target: ≥3</td>
 
             </tr>
 
@@ -1085,21 +1085,21 @@
 
             <!-- Row: Active Night Staff (NS == nightHeadcount, Apprentice Excluded) -->
 
-            <tr class="border-b border-slate-300">
+            <tr class="border-b border-slate-300 dark:border-slate-700">
 
-              <td class="name-col sticky left-0 z-30 bg-slate-200 border-r border-slate-300 text-left px-3 text-slate-800 nm-table-sticky-col">
+              <td class="name-col sticky left-0 z-20 bg-slate-200 dark:bg-slate-800 border-r border-slate-300 dark:border-slate-700 text-left px-3 py-1.5 text-slate-800 dark:text-slate-100 nm-table-sticky-col">
 
-                Coverage: Night Shift <span class="text-[10px] text-slate-500 font-normal block leading-tight">(NS)</span>
+                Coverage: Night Shift <span class="text-[10px] text-slate-500 dark:text-slate-400 font-normal block leading-tight">(NS)</span>
 
               </td>
 
-              <td id="footerNightColTd" colspan="31" class="p-0">
+              <td id="footerNightColTd" colspan="31" class="p-0 bg-slate-100 dark:bg-slate-900">
 
                 <div class="flex" id="coverageNightRow"></div>
 
               </td>
 
-              <td colspan="4" class="bg-slate-200 border-l border-slate-300 text-slate-600 text-left px-2 font-mono text-[10px]" id="footerTargetNs">Target: 1</td>
+              <td colspan="4" class="bg-slate-200 dark:bg-slate-800 border-l border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-left px-2 font-mono text-[10px]" id="footerTargetNs">Target: 1</td>
 
             </tr>
 
