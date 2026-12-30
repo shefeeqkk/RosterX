@@ -620,4 +620,56 @@ export class AtlasService {
     }, 8000);
     return await res.json();
   }
+
+  // =========================================================================
+  // SWAP CARRY-FORWARD LEDGER API (/api/swap-carry-forwards)
+  // =========================================================================
+
+  async getSwapCarryForwards(monthId) {
+    const base = this.getApiBase();
+    try {
+      const res = await this.fetchWithTimeout(`${base}/swap-carry-forwards/${encodeURIComponent(monthId)}`, {
+        method: 'GET',
+        headers: this.getAuthHeaders()
+      }, 8000);
+      if (res.ok) {
+        return await res.json();
+      }
+      return { success: false, month_id: monthId, carried_in: [], carried_out: [] };
+    } catch (err) {
+      console.warn('Failed to fetch swap carry-forwards:', err);
+      return { success: false, month_id: monthId, carried_in: [], carried_out: [], message: err.message };
+    }
+  }
+
+  async saveSwapCarryForwards(items) {
+    const base = this.getApiBase();
+    const payload = Array.isArray(items) ? { items } : items;
+    try {
+      const res = await this.fetchWithTimeout(`${base}/swap-carry-forwards`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload)
+      }, 10000);
+      return await res.json();
+    } catch (err) {
+      console.warn('Failed to save swap carry-forwards:', err);
+      return { success: false, message: err.message || 'Network error' };
+    }
+  }
+
+  async updateSwapCarryForwardStatus(carryId, status) {
+    const base = this.getApiBase();
+    try {
+      const res = await this.fetchWithTimeout(`${base}/swap-carry-forwards/status`, {
+        method: 'POST',
+        headers: this.getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ carry_id: carryId, status })
+      }, 8000);
+      return await res.json();
+    } catch (err) {
+      console.warn('Failed to update swap carry-forward status:', err);
+      return { success: false, message: err.message || 'Network error' };
+    }
+  }
 }

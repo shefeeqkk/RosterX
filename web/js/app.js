@@ -55,8 +55,14 @@ import {
 import { RosterAiEngine } from './rosterAiEngine.js?v=2.12.2';
 
 import { RosterAiAssistant } from './rosterAiAssistant.js?v=2.12.2';
-import { AtlasService } from './atlasService.js?v=2.12.2';
+import { AtlasService } from './atlasService.js?v=2.14.0';
 import { ExcelService } from './excelService.js?v=2.12.2';
+import {
+  computeMonthSwapLedger,
+  formatPeriodShort,
+  getNextPeriodKey,
+  getPrevPeriodKey
+} from './swapLedger.js?v=2.14.0';
 import { 
   currentPeriodKey, 
   parsePeriodKey, 
@@ -961,6 +967,7 @@ class RosterXApp {
         this.updateShiftFilterUI();
         this.runRuleAudit();
         this.refreshDashboardTelemetry();
+        this.refreshSwapCarryCache().catch(() => {});
         if (this.activeTab === 'team') {
           this.renderTeamTab();
         }
@@ -2143,6 +2150,16 @@ class RosterXApp {
 
     // Recovery & Publish Confirmation Modals
     this.dom.btnOpenRecoveryModal = document.getElementById('btnOpenRecoveryModal');
+    this.dom.btnOpenSwapDataModal = document.getElementById('btnOpenSwapDataModal');
+    this.dom.swapDataPendingBadge = document.getElementById('swapDataPendingBadge');
+    this.dom.swapDataModal = document.getElementById('swapDataModal');
+    this.dom.swapDataModalTitle = document.getElementById('swapDataModalTitle');
+    this.dom.swapDataModalSubtitle = document.getElementById('swapDataModalSubtitle');
+    this.dom.swapDataModalBody = document.getElementById('swapDataModalBody');
+    this.dom.btnCloseSwapDataModal = document.getElementById('btnCloseSwapDataModal');
+    this.dom.btnCloseSwapDataFooter = document.getElementById('btnCloseSwapDataFooter');
+    this.dom.btnSwapCarryAllPending = document.getElementById('btnSwapCarryAllPending');
+    this.dom.btnSwapCarryAllLabel = document.getElementById('btnSwapCarryAllLabel');
     this.dom.recoveryModal = document.getElementById('recoveryModal');
     this.dom.recoveryModalDialog = document.getElementById('recoveryModalDialog');
     this.dom.recoveryModalTitle = document.getElementById('recoveryModalTitle');
@@ -2704,6 +2721,10 @@ class RosterXApp {
 
       // Escape: Close active pickers / modals
       if (e.key === 'Escape') {
+        if (this.dom.swapDataModal && !this.dom.swapDataModal.classList.contains('hidden')) {
+          this.closeSwapDataModal();
+          return;
+        }
         if (this.dom.shiftPickerModal && !this.dom.shiftPickerModal.classList.contains('hidden')) {
           this.closePicker();
           return;
@@ -3271,6 +3292,24 @@ class RosterXApp {
 
       this.dom.btnOpenRecoveryModal.addEventListener('click', () => this.openRecoveryModal());
 
+    }
+
+    if (this.dom.btnOpenSwapDataModal) {
+      this.dom.btnOpenSwapDataModal.addEventListener('click', () => this.openSwapDataModal());
+    }
+    if (this.dom.btnCloseSwapDataModal) {
+      this.dom.btnCloseSwapDataModal.addEventListener('click', () => this.closeSwapDataModal());
+    }
+    if (this.dom.btnCloseSwapDataFooter) {
+      this.dom.btnCloseSwapDataFooter.addEventListener('click', () => this.closeSwapDataModal());
+    }
+    if (this.dom.swapDataModal) {
+      this.dom.swapDataModal.addEventListener('click', (e) => {
+        if (e.target === this.dom.swapDataModal) this.closeSwapDataModal();
+      });
+    }
+    if (this.dom.btnSwapCarryAllPending) {
+      this.dom.btnSwapCarryAllPending.addEventListener('click', () => this.carryForwardAllPendingSwaps());
     }
 
     if (this.dom.btnCloseRecoveryModal) {
@@ -4601,6 +4640,9 @@ class RosterXApp {
     this.renderDailyCoverage();
 
     this.runRuleAudit();
+    if (typeof this.updateSwapDataBadge === 'function') {
+      this.updateSwapDataBadge();
+    }
 
     if (preserveScroll) {
       if (tableContainer) {
@@ -7115,6 +7157,7 @@ class RosterXApp {
       this.renderRoster();
     }
 
+    this.refreshSwapCarryCache(val).catch(() => {});
     this.showToast(`Switched view to ${val}`);
 
   }
@@ -8947,6 +8990,436 @@ class RosterXApp {
     } else {
       alert(res.message || 'Failed to restore snapshot.');
     }
+  }
+
+  // --- Monthly Swap Data Ledger & Carry-Forward Modal ---
+
+  _getCurrentPeriodKey() {
+    return `${this.state.currentYear}-${String(this.state.currentMonth).padStart(2, '0')}`;
+  }
+
+  _getCachedSwapCarry(periodKey) {
+    if (!this._swapCarryCache) this._swapCarryCache = new Map();
+    return this._swapCarryCache.get(periodKey) || { carried_in: [], carried_out: [] };
+  }
+
+  updateSwapDataBadge() {
+    const badge = this.dom.swapDataPendingBadge;
+    if (!badge) return;
+    const periodKey = this._getCurrentPeriodKey();
+    const cached = this._getCachedSwapCarry(periodKey);
+    const ledger = computeMonthSwapLedger({
+      year: this.state.currentYear,
+      month: this.state.currentMonth,
+      totalDays: this.state.totalDays,
+      gridRoster: this.state.gridRoster || [],
+      engineersList: this.state.engineersList || [],
+      lockedCells: this.state.lockedCells || {},
+      carriedIn: cached.carried_in || [],
+      carriedOut: cached.carried_out || []
+    });
+    const pending = ledger.pendingCount || 0;
+    if (pending > 0) {
+      badge.textContent = String(pending);
+      badge.classList.remove('hidden');
+    } else {
+      badge.textContent = '0';
+      badge.classList.add('hidden');
+    }
+    this._lastSwapLedger = ledger;
+  }
+
+  async refreshSwapCarryCache(periodKey = this._getCurrentPeriodKey()) {
+    if (!this._swapCarryCache) this._swapCarryCache = new Map();
+    const res = await this.atlasService.getSwapCarryForwards(periodKey);
+    if (res && res.success) {
+      this._swapCarryCache.set(periodKey, {
+        carried_in: Array.isArray(res.carried_in) ? res.carried_in : [],
+        carried_out: Array.isArray(res.carried_out) ? res.carried_out : []
+      });
+    } else if (!this._swapCarryCache.has(periodKey)) {
+      this._swapCarryCache.set(periodKey, { carried_in: [], carried_out: [] });
+    }
+    if (periodKey === this._getCurrentPeriodKey()) {
+      this.updateSwapDataBadge();
+    }
+    return this._swapCarryCache.get(periodKey);
+  }
+
+  closeSwapDataModal() {
+    if (this.dom.swapDataModal) this.dom.swapDataModal.classList.add('hidden');
+  }
+
+  async openSwapDataModal() {
+    const modal = this.dom.swapDataModal;
+    const body = this.dom.swapDataModalBody;
+    if (!modal || !body) return;
+
+    const periodKey = this._getCurrentPeriodKey();
+    const nextKey = getNextPeriodKey(periodKey);
+    const periodLabel = formatPeriodShort(periodKey);
+    const nextLabel = formatPeriodShort(nextKey);
+
+    if (this.dom.swapDataModalTitle) {
+      this.dom.swapDataModalTitle.textContent = `Swap Data — ${periodLabel}`;
+    }
+    if (this.dom.swapDataModalSubtitle) {
+      this.dom.swapDataModalSubtitle.textContent = `Pair-wise swap balance, pending re-assignments & carry forward to ${nextLabel}`;
+    }
+    if (this.dom.btnSwapCarryAllPending) {
+      this.dom.btnSwapCarryAllPending.classList.add('hidden');
+      this.dom.btnSwapCarryAllPending.classList.remove('inline-flex');
+    }
+
+    modal.classList.remove('hidden');
+    setBusy(body, true);
+    body.innerHTML = renderAuditStreamSkeleton(4);
+
+    try {
+      await this.refreshSwapCarryCache(periodKey);
+    } finally {
+      setBusy(body, false);
+    }
+
+    this.renderSwapDataModal(periodKey);
+  }
+
+  _buildCarryPayloadFromPair(pair, fromMonth, toMonth) {
+    return {
+      from_month: fromMonth,
+      to_month: toMonth,
+      owed_by: pair.owedBy.key,
+      owed_by_name: pair.owedBy.name,
+      owed_to: pair.owedTo.key,
+      owed_to_name: pair.owedTo.name,
+      swap_code: pair.swapCode || '',
+      days_count: pair.pendingDays,
+      source_dates: pair.sourceDates || []
+    };
+  }
+
+  async carryForwardPendingPair(pair) {
+    if (!pair) return;
+    const periodKey = this._getCurrentPeriodKey();
+    const nextKey = getNextPeriodKey(periodKey);
+    const nextLabel = formatPeriodShort(nextKey);
+    const res = await this.atlasService.saveSwapCarryForwards([
+      this._buildCarryPayloadFromPair(pair, periodKey, nextKey)
+    ]);
+    if (res && res.success) {
+      await this.refreshSwapCarryCache(periodKey);
+      if (this._swapCarryCache) this._swapCarryCache.delete(nextKey);
+      this.renderSwapDataModal(periodKey);
+      this.showToast(`Carried ${pair.owedBy.name} → ${pair.owedTo.name} (${pair.pendingDays}d) to ${nextLabel}`);
+    } else {
+      this.showToast((res && res.message) || 'Failed to carry forward swap', 'error');
+    }
+  }
+
+  async carryForwardAllPendingSwaps() {
+    const ledger = this._lastSwapLedger;
+    if (!ledger || !Array.isArray(ledger.pendingPairs) || ledger.pendingPairs.length === 0) return;
+    const periodKey = ledger.periodKey;
+    const nextKey = ledger.nextPeriodKey;
+    const nextLabel = formatPeriodShort(nextKey);
+    const btn = this.dom.btnSwapCarryAllPending;
+    if (btn) btn.disabled = true;
+    try {
+      const items = ledger.pendingPairs.map(p => this._buildCarryPayloadFromPair(p, periodKey, nextKey));
+      const res = await this.atlasService.saveSwapCarryForwards(items);
+      if (res && res.success) {
+        await this.refreshSwapCarryCache(periodKey);
+        if (this._swapCarryCache) this._swapCarryCache.delete(nextKey);
+        this.renderSwapDataModal(periodKey);
+        this.showToast(`Carried ${res.count || items.length} pending swap(s) to ${nextLabel}`);
+      } else {
+        this.showToast((res && res.message) || 'Failed to carry forward pending swaps', 'error');
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async updateSwapCarryStatus(carryId, status) {
+    if (!carryId) return;
+    const periodKey = this._getCurrentPeriodKey();
+    const res = await this.atlasService.updateSwapCarryForwardStatus(carryId, status);
+    if (res && res.success) {
+      await this.refreshSwapCarryCache(periodKey);
+      if (this._swapCarryCache) {
+        this._swapCarryCache.delete(getNextPeriodKey(periodKey));
+        this._swapCarryCache.delete(getPrevPeriodKey(periodKey));
+      }
+      this.renderSwapDataModal(periodKey);
+      const msg = status === 'delete'
+        ? 'Removed carry-forward entry'
+        : (status === 'settled' ? 'Marked carried-in swap as settled' : 'Re-opened swap as pending');
+      this.showToast(msg);
+    } else {
+      this.showToast((res && res.message) || 'Failed to update swap status', 'error');
+    }
+  }
+
+  renderSwapDataModal(periodKey = this._getCurrentPeriodKey()) {
+    const body = this.dom.swapDataModalBody;
+    if (!body) return;
+
+    const cached = this._getCachedSwapCarry(periodKey);
+    const ledger = computeMonthSwapLedger({
+      year: this.state.currentYear,
+      month: this.state.currentMonth,
+      totalDays: this.state.totalDays,
+      gridRoster: this.state.gridRoster || [],
+      engineersList: this.state.engineersList || [],
+      lockedCells: this.state.lockedCells || {},
+      carriedIn: cached.carried_in || [],
+      carriedOut: cached.carried_out || []
+    });
+    this._lastSwapLedger = ledger;
+    this.updateSwapDataBadge();
+
+    const activeAuthUser = (window.authService && window.authService.getCurrentUser()) || null;
+    const isAdmin = Boolean(activeAuthUser && (activeAuthUser.role === 'admin' || activeAuthUser.role === 'administrator' || activeAuthUser.username === 'admin'));
+    const nextLabel = formatPeriodShort(ledger.nextPeriodKey);
+    const prevLabel = formatPeriodShort(getPrevPeriodKey(periodKey));
+
+    if (this.dom.btnSwapCarryAllPending && this.dom.btnSwapCarryAllLabel) {
+      if (isAdmin && ledger.pendingPairs.length > 0) {
+        this.dom.btnSwapCarryAllLabel.textContent = `Carry All Pending → ${nextLabel}`;
+        this.dom.btnSwapCarryAllPending.classList.remove('hidden');
+        this.dom.btnSwapCarryAllPending.classList.add('inline-flex');
+      } else {
+        this.dom.btnSwapCarryAllPending.classList.add('hidden');
+        this.dom.btnSwapCarryAllPending.classList.remove('inline-flex');
+      }
+    }
+
+    const fmtDateShort = (iso) => {
+      const m = String(iso || '').match(/^\d{4}-(\d{2})-(\d{2})$/);
+      if (!m) return iso;
+      const d = Number(m[2]);
+      const mo = Number(m[1]);
+      const shortNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      return `${d} ${shortNames[mo - 1] || ''}`.trim();
+    };
+
+    const kpiHtml = `
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Swaps</div>
+          <div class="text-xl font-black text-slate-900 dark:text-white font-mono mt-0.5">${ledger.totalSwaps}</div>
+        </div>
+        <div class="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Balanced Pairs</div>
+          <div class="text-xl font-black text-emerald-800 dark:text-emerald-200 font-mono mt-0.5">${ledger.balancedPairs.length}</div>
+        </div>
+        <div class="p-3 rounded-xl ${ledger.pendingCount > 0 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'} border">
+          <div class="text-[10px] font-bold uppercase tracking-wider ${ledger.pendingCount > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}">Pending Swaps</div>
+          <div class="text-xl font-black ${ledger.pendingCount > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-slate-800 dark:text-slate-200'} font-mono mt-0.5">${ledger.pendingCount}</div>
+        </div>
+        <div class="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Carried In</div>
+          <div class="text-xl font-black text-indigo-800 dark:text-indigo-200 font-mono mt-0.5">${ledger.carriedInTotal}d</div>
+        </div>
+      </div>
+    `;
+
+    // Highlighted Pending Section (pending pairs + unmapped codes)
+    let pendingCardsHtml = '';
+    if (ledger.pendingPairs.length === 0 && ledger.unmappedSwaps.length === 0) {
+      pendingCardsHtml = `
+        <div class="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 text-xs flex items-center gap-2.5">
+          <i class="ph-fill ph-check-circle text-emerald-600 dark:text-emerald-400 text-xl shrink-0"></i>
+          <div>
+            <p class="font-bold">All swaps are balanced for ${escapeHtml(formatPeriodShort(periodKey))}!</p>
+            <p class="text-[11px] opacity-85">No pending swaps require re-assignment or carry forward.</p>
+          </div>
+        </div>
+      `;
+    } else {
+      const pairCards = ledger.pendingPairs.map((pair, idx) => {
+        const carriedOut = pair.carriedOutDoc;
+        const datesChips = (pair.sourceDates || []).slice(0, 8).map(dt =>
+          `<span class="px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-900/80 border border-amber-300/70 dark:border-amber-700/70 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-200">${escapeHtml(fmtDateShort(dt))}</span>`
+        ).join('');
+        const carryInBadge = pair.carriedInDays > 0
+          ? `<span class="px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 text-[10px] font-bold">Carried from ${escapeHtml(prevLabel)} (+${pair.carriedInDays}d)</span>`
+          : '';
+        const carriedOutBadge = carriedOut
+          ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-[10px] font-bold inline-flex items-center gap-1"><i class="ph-fill ph-check-circle"></i> Carried → ${escapeHtml(nextLabel)} (${carriedOut.days_count}d)</span>`
+          : '';
+        const actionBtns = isAdmin ? `
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button type="button" data-carry-pair-idx="${idx}" class="btn-carry-pair px-2.5 py-1 rounded-lg ${carriedOut ? 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100' : 'bg-amber-500 hover:bg-amber-400 text-slate-950'} text-[11px] font-black flex items-center gap-1 shadow-xs transition cursor-pointer">
+              <i class="ph ph-arrow-right font-bold"></i> ${carriedOut ? 'Update Carry' : `Carry → ${escapeHtml(nextLabel)}`}
+            </button>
+            ${carriedOut ? `<button type="button" data-delete-carry-id="${escapeHtml(carriedOut.carry_id)}" class="btn-delete-carry px-2 py-1 rounded-lg bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[11px] font-bold transition cursor-pointer" title="Remove carry-forward to ${escapeHtml(nextLabel)}">Undo</button>` : ''}
+            ${pair.carriedInEntries.map(ci => `<button type="button" data-settle-carry-id="${escapeHtml(ci.carry_id)}" class="btn-settle-carry px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition cursor-pointer" title="Mark carried-in swap from ${escapeHtml(prevLabel)} as settled">Settle</button>`).join('')}
+          </div>
+        ` : '';
+
+        return `
+          <div class="p-3 sm:p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border-2 border-amber-300 dark:border-amber-700/80 shadow-xs space-y-2">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0 space-y-1">
+                <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
+                  <span>${escapeHtml(pair.owedBy.name)}</span>
+                  <span class="text-[11px] font-bold text-amber-800 dark:text-amber-300">owes</span>
+                  <span>${escapeHtml(pair.owedTo.name)}</span>
+                  <span class="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black font-mono">${pair.pendingDays}d Pending</span>
+                  ${pair.swapCode ? `<span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 text-[10px] font-black font-mono">${escapeHtml(pair.swapCode)}</span>` : ''}
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                  <span>Taken: <strong>${pair.firstTookCount}</strong> · Returned: <strong>${pair.counterTookCount}</strong></span>
+                  ${carryInBadge}
+                  ${carriedOutBadge}
+                </div>
+              </div>
+              ${actionBtns}
+            </div>
+            ${datesChips ? `<div class="flex flex-wrap items-center gap-1">${datesChips}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      const unmappedCards = ledger.unmappedSwaps.map(ev => `
+        <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/35 border-2 border-rose-300 dark:border-rose-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase">Unmapped Code</span>
+            <strong class="text-slate-900 dark:text-white">${escapeHtml(ev.takerName)}</strong>
+            <span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 font-mono text-[10px] font-black">${escapeHtml(ev.code)}</span>
+            <span class="text-slate-600 dark:text-slate-300 font-mono text-[11px]">${escapeHtml(fmtDateShort(ev.dateIso))}</span>
+            <span class="text-[11px] text-rose-700 dark:text-rose-300">${ev.isSelf ? '(Self-reference)' : '(Does not match any engineer swap code)'}</span>
+          </div>
+        </div>
+      `).join('');
+
+      pendingCardsHtml = `<div class="space-y-2">${pairCards}${unmappedCards}</div>`;
+    }
+
+    // Balanced Pairs Section
+    const balancedHtml = ledger.balancedPairs.length === 0 ? '' : `
+      <div class="space-y-2">
+        <h4 class="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+          <i class="ph-fill ph-scales text-sm"></i> Balanced Pairs (${ledger.balancedPairs.length})
+        </h4>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          ${ledger.balancedPairs.map(bp => `
+            <div class="p-2.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between gap-2 text-xs">
+              <div class="min-w-0 truncate">
+                <span class="font-bold text-slate-900 dark:text-white">${escapeHtml(bp.first.name)}</span>
+                <span class="text-emerald-600 dark:text-emerald-400 mx-1">⇄</span>
+                <span class="font-bold text-slate-900 dark:text-white">${escapeHtml(bp.second.name)}</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-200/80 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200 text-[10px] font-black font-mono shrink-0">
+                ${bp.firstTookCount + bp.carriedInFirstToSecondCount} ↔ ${bp.secondTookCount + bp.carriedInSecondToFirstCount}
+              </span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    // Settled Carry-ins (collapsed neatly if present)
+    const settledHtml = ledger.carriedInSettled.length === 0 ? '' : `
+      <div class="space-y-1.5">
+        <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Settled Carry-Ins (${ledger.carriedInSettled.length})</h4>
+        <div class="space-y-1">
+          ${ledger.carriedInSettled.map(ci => `
+            <div class="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span class="text-slate-600 dark:text-slate-300 line-through">${escapeHtml(ci.owed_by_name)} owes ${escapeHtml(ci.owed_to_name)} (${ci.days_count}d from ${escapeHtml(formatPeriodShort(ci.from_month))})</span>
+              ${isAdmin ? `<button type="button" data-reopen-carry-id="${escapeHtml(ci.carry_id)}" class="btn-reopen-carry text-indigo-700 dark:text-indigo-300 font-bold underline cursor-pointer">Re-open</button>` : '<span class="text-emerald-600 font-bold">Settled</span>'}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    // Chronological Swap Events Table
+    const eventsHtml = ledger.events.length === 0 ? `
+      <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
+        No swap shift codes (SW*) found on the grid for ${escapeHtml(formatPeriodShort(periodKey))}.
+      </div>
+    ` : `
+      <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+        <table class="w-full text-left text-xs border-collapse">
+          <thead class="bg-slate-100 dark:bg-slate-800 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-300">
+            <tr>
+              <th class="px-3 py-2 font-black">Date</th>
+              <th class="px-3 py-2 font-black">Engineer (Off)</th>
+              <th class="px-3 py-2 font-black">Code</th>
+              <th class="px-3 py-2 font-black">Covered By</th>
+              <th class="px-3 py-2 font-black text-right">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-900">
+            ${ledger.events.map(ev => `
+              <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <td class="px-3 py-1.5 font-mono font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">${escapeHtml(fmtDateShort(ev.dateIso))}${ev.isLocked ? ' 🔒' : ''}</td>
+                <td class="px-3 py-1.5 font-bold text-slate-900 dark:text-white">${escapeHtml(ev.takerName)}</td>
+                <td class="px-3 py-1.5"><span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 font-mono text-[10px] font-black">${escapeHtml(ev.code)}</span></td>
+                <td class="px-3 py-1.5 text-slate-700 dark:text-slate-300">${escapeHtml(ev.coverName)}</td>
+                <td class="px-3 py-1.5 text-right whitespace-nowrap">
+                  ${ev.isMapped
+                    ? '<span class="px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 text-[10px] font-bold">Tracked</span>'
+                    : '<span class="px-1.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 text-[10px] font-black">Unmapped</span>'}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    body.innerHTML = `
+      ${kpiHtml}
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+            <i class="ph-fill ph-warning-circle text-sm"></i> Pending Swaps (${ledger.pendingCount})
+          </h4>
+          ${ledger.pendingPairs.length > 0 ? `<span class="text-[11px] text-slate-500 dark:text-slate-400">Carry forward to track in ${escapeHtml(nextLabel)}</span>` : ''}
+        </div>
+        ${pendingCardsHtml}
+      </div>
+      ${balancedHtml}
+      ${settledHtml}
+      <div class="space-y-2">
+        <h4 class="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+          <i class="ph ph-calendar-dots text-sm"></i> Swap Dates Log (${ledger.events.length})
+        </h4>
+        ${eventsHtml}
+      </div>
+    `;
+    triggerReveal(body);
+
+    // Wire action buttons inside modal body
+    body.querySelectorAll('.btn-carry-pair').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const pair = ledger.pendingPairs[Number(btn.dataset.carryPairIdx)];
+        if (!pair) return;
+        btn.disabled = true;
+        await this.carryForwardPendingPair(pair);
+      });
+    });
+    body.querySelectorAll('.btn-delete-carry').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        await this.updateSwapCarryStatus(btn.dataset.deleteCarryId, 'delete');
+      });
+    });
+    body.querySelectorAll('.btn-settle-carry').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        await this.updateSwapCarryStatus(btn.dataset.settleCarryId, 'settled');
+      });
+    });
+    body.querySelectorAll('.btn-reopen-carry').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        await this.updateSwapCarryStatus(btn.dataset.reopenCarryId, 'pending');
+      });
+    });
   }
 
   async openRecoveryModal() {

@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.13.9"
-SERVER_BUILD_CODE = 246
+SERVER_VERSION = "2.14.0"
+SERVER_BUILD_CODE = 247
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -1106,6 +1106,39 @@ def save_roster_backup_snapshot(month_id: str, existing_roster: dict, published_
         prune_roster_backups(month_id, keep=MAX_ROSTER_BACKUPS_PER_MONTH)
     except Exception as b_err:
         print(f"  [BACKUP WARNING] {b_err}")
+
+MONTH_ID_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+def normalize_month_id(val) -> str:
+    """Validate and return a YYYY-MM month ID string, or empty string if invalid."""
+    s = str(val or "").strip()
+    return s if MONTH_ID_RE.match(s) else ""
+
+def next_month_id(month_id: str) -> str:
+    """Return the next YYYY-MM month ID following `month_id`."""
+    clean = normalize_month_id(month_id)
+    if not clean:
+        return ""
+    y_str, m_str = clean.split("-")
+    y, m = int(y_str), int(m_str)
+    if m == 12:
+        return f"{y + 1:04d}-01"
+    return f"{y:04d}-{m + 1:02d}"
+
+def sanitize_swap_carry_doc(doc: dict) -> dict:
+    """Strip internal Mongo _id and return a normalized swap carry-forward dict."""
+    if not isinstance(doc, dict):
+        return {}
+    out = dict(doc)
+    out.pop("_id", None)
+    try:
+        out["days_count"] = max(1, int(out.get("days_count") or 1))
+    except (TypeError, ValueError):
+        out["days_count"] = 1
+    out["status"] = "settled" if str(out.get("status") or "").strip().lower() == "settled" else "pending"
+    raw_dates = out.get("source_dates")
+    out["source_dates"] = [str(d).strip() for d in raw_dates if str(d).strip()] if isinstance(raw_dates, list) else []
+    return out
 
 def build_engineer_meta_map(eng_docs=None) -> dict:
     """
@@ -5940,6 +5973,36 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             })
             return
 
+        # 4.5 GET /api/swap-carry-forwards/<monthId> (ADMIN/MANAGER)
+        if clean_path.startswith("/api/swap-carry-forwards/"):
+            claims = self.require_auth(["admin", "manager"])
+            if not claims:
+                return
+            month_id = normalize_month_id(clean_path[len("/api/swap-carry-forwards/"):].strip("/").split("/")[0])
+            if not month_id:
+                self.send_json_response({"success": False, "message": "Valid YYYY-MM month ID is required"}, 400)
+                return
+            carried_in = []
+            carried_out = []
+            if ATLAS_DB is not None:
+                try:
+                    in_cur = ATLAS_DB.swap_carry_forwards.find({"to_month": month_id}, {"_id": 0}).sort("updated_at_epoch", -1)
+                    out_cur = ATLAS_DB.swap_carry_forwards.find({"from_month": month_id}, {"_id": 0}).sort("updated_at_epoch", -1)
+                    carried_in = [sanitize_swap_carry_doc(d) for d in in_cur]
+                    carried_out = [sanitize_swap_carry_doc(d) for d in out_cur]
+                except Exception as e:
+                    print(f"  [SWAP CARRY GET ERROR] {e}")
+                    self.send_json_response({"success": False, "message": "Failed to load swap carry-forward records"}, 500)
+                    return
+            self.send_json_response({
+                "success": True,
+                "month_id": month_id,
+                "next_month": next_month_id(month_id),
+                "carried_in": carried_in,
+                "carried_out": carried_out
+            })
+            return
+
         # 5. GET /api/engineers (AUTHENTICATED - Scoped by Role)
         if clean_path in ("/api/engineers", "/api/engineers/"):
             claims = self.require_auth()
@@ -7101,6 +7164,115 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 })
             except Exception as e:
                 self.send_json_response({"success": False, "message": f"Failed to upsert roster to Atlas: {e}"}, 500)
+            return
+
+        # 3.1b POST /api/swap-carry-forwards/status (ADMIN)
+        if clean_path in ("/api/swap-carry-forwards/status", "/api/swap-carry-forwards/status/"):
+            claims = self.require_auth(["admin"])
+            if not claims:
+                return
+            if ATLAS_DB is None:
+                self.send_json_response({"success": False, "message": "Database is not connected"}, 503)
+                return
+            carry_id = str(body.get("carry_id") or "").strip()
+            new_status = str(body.get("status") or "").strip().lower()
+            if not carry_id or new_status not in ("pending", "settled", "delete"):
+                self.send_json_response({"success": False, "message": "Valid carry_id and status (pending|settled|delete) are required"}, 400)
+                return
+            try:
+                if new_status == "delete":
+                    res = ATLAS_DB.swap_carry_forwards.delete_one({"carry_id": carry_id})
+                    if res.deleted_count == 0:
+                        self.send_json_response({"success": False, "message": "Carry-forward entry not found"}, 404)
+                        return
+                    self.send_json_response({"success": True, "carry_id": carry_id, "deleted": True})
+                    return
+                now_epoch = time.time()
+                now_iso = datetime.fromtimestamp(now_epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                res = ATLAS_DB.swap_carry_forwards.find_one_and_update(
+                    {"carry_id": carry_id},
+                    {"$set": {
+                        "status": new_status,
+                        "updated_at": now_iso,
+                        "updated_at_epoch": now_epoch,
+                        "updated_by": claims.get("name") or claims.get("username") or "Admin"
+                    }},
+                    return_document=True
+                )
+                if not res:
+                    self.send_json_response({"success": False, "message": "Carry-forward entry not found"}, 404)
+                    return
+                self.send_json_response({"success": True, "item": sanitize_swap_carry_doc(res)})
+            except Exception as e:
+                print(f"  [SWAP CARRY STATUS ERROR] {e}")
+                self.send_json_response({"success": False, "message": "Failed to update carry-forward status"}, 500)
+            return
+
+        # 3.1a POST /api/swap-carry-forwards (ADMIN - Idempotent Upsert)
+        if clean_path in ("/api/swap-carry-forwards", "/api/swap-carry-forwards/"):
+            claims = self.require_auth(["admin"])
+            if not claims:
+                return
+            if ATLAS_DB is None:
+                self.send_json_response({"success": False, "message": "Database is not connected"}, 503)
+                return
+            raw_items = body.get("items") if isinstance(body.get("items"), list) else ([body] if body.get("from_month") else [])
+            if not raw_items:
+                self.send_json_response({"success": False, "message": "No carry-forward items provided"}, 400)
+                return
+            now_epoch = time.time()
+            now_iso = datetime.fromtimestamp(now_epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            actor = claims.get("name") or claims.get("username") or "Admin"
+            saved_items = []
+            try:
+                for raw in raw_items:
+                    if not isinstance(raw, dict):
+                        continue
+                    from_month = normalize_month_id(raw.get("from_month"))
+                    to_month = normalize_month_id(raw.get("to_month")) or next_month_id(from_month)
+                    owed_by = str(raw.get("owed_by") or "").strip().lower()
+                    owed_to = str(raw.get("owed_to") or "").strip().lower()
+                    if not from_month or not to_month or not owed_by or not owed_to or owed_by == owed_to:
+                        continue
+                    try:
+                        days_count = max(1, int(raw.get("days_count") or 1))
+                    except (TypeError, ValueError):
+                        days_count = 1
+                    src_dates = raw.get("source_dates") if isinstance(raw.get("source_dates"), list) else []
+                    clean_dates = sorted({str(d).strip() for d in src_dates if str(d).strip()})
+                    slug_by = re.sub(r"[^a-z0-9]+", "_", owed_by).strip("_") or "member"
+                    slug_to = re.sub(r"[^a-z0-9]+", "_", owed_to).strip("_") or "peer"
+                    carry_id = f"scf_{from_month}_{to_month}_{slug_by}_{slug_to}"
+                    update_fields = {
+                        "carry_id": carry_id,
+                        "from_month": from_month,
+                        "to_month": to_month,
+                        "owed_by": owed_by,
+                        "owed_by_name": str(raw.get("owed_by_name") or owed_by).strip(),
+                        "owed_to": owed_to,
+                        "owed_to_name": str(raw.get("owed_to_name") or owed_to).strip(),
+                        "swap_code": str(raw.get("swap_code") or "").strip().upper(),
+                        "days_count": days_count,
+                        "source_dates": clean_dates,
+                        "note": str(raw.get("note") or "").strip()[:240],
+                        "status": "pending",
+                        "carried_by": actor,
+                        "updated_at": now_iso,
+                        "updated_at_epoch": now_epoch
+                    }
+                    ATLAS_DB.swap_carry_forwards.update_one(
+                        {"from_month": from_month, "to_month": to_month, "owed_by": owed_by, "owed_to": owed_to},
+                        {"$set": update_fields, "$setOnInsert": {"created_at": now_iso}},
+                        upsert=True
+                    )
+                    saved_items.append(update_fields)
+                if not saved_items:
+                    self.send_json_response({"success": False, "message": "No valid carry-forward items to save"}, 400)
+                    return
+                self.send_json_response({"success": True, "count": len(saved_items), "items": saved_items})
+            except Exception as e:
+                print(f"  [SWAP CARRY UPSERT ERROR] {e}")
+                self.send_json_response({"success": False, "message": "Failed to save swap carry-forward"}, 500)
             return
 
         # 3.2 POST /api/roster-backups/restore

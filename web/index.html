@@ -833,6 +833,11 @@
           <button id="btnOpenImportModal" onclick="if(window.rosterApp && window.rosterApp.openImportModal){ window.rosterApp.openImportModal(); }" class="flex items-center gap-1 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-800 dark:text-blue-300 px-2.5 py-1 rounded-lg text-xs font-semibold border border-blue-300 dark:border-blue-800 transition shadow-xs cursor-pointer">
             <i class="ph ph-file-arrow-up text-sm text-blue-600 dark:text-blue-400"></i> Import Data
           </button>
+          <button id="btnOpenSwapDataModal" type="button" class="flex items-center gap-1 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-900 dark:text-indigo-200 px-2.5 py-1 rounded-lg text-xs font-bold border border-indigo-300 dark:border-indigo-800 transition shadow-xs cursor-pointer" title="View monthly swap ledger, pending re-assignments, and carry forward to next month">
+            <i class="ph ph-arrows-left-right text-sm text-indigo-600 dark:text-indigo-400"></i>
+            <span>Swap Data</span>
+            <span id="swapDataPendingBadge" class="hidden ml-0.5 px-1.5 py-px rounded-full text-[10px] font-black bg-amber-500 text-slate-950 leading-tight font-mono">0</span>
+          </button>
           <button id="btnOpenRecoveryModal" class="flex items-center gap-1 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-900 dark:text-amber-300 px-2.5 py-1 rounded-lg text-xs font-bold border border-amber-300 dark:border-amber-800 transition shadow-xs cursor-pointer" title="View automatic recovery snapshots & restore prior versions">
             <i class="ph ph-clock-counter-clockwise text-sm text-amber-700 dark:text-amber-400"></i> Recovery
           </button>
@@ -4658,8 +4663,48 @@
     </div>
   </div>
 
+  <!-- MODAL: Monthly Swap Data Ledger & Carry Forward -->
+  <div id="swapDataModal" role="dialog" aria-modal="true" aria-labelledby="swapDataModalTitle" class="hidden fixed inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-xs p-2 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-indigo-200/80 dark:border-slate-700 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-scale-in">
+      <!-- Header -->
+      <div class="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0 bg-slate-50/80 dark:bg-slate-900">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-lg shrink-0">
+            <i class="ph ph-arrows-left-right font-bold"></i>
+          </div>
+          <div class="min-w-0">
+            <h3 id="swapDataModalTitle" class="font-black text-slate-900 dark:text-white text-sm sm:text-base truncate">Swap Data</h3>
+            <p id="swapDataModalSubtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Pair-wise swap ledger, pending re-assignments &amp; carry-forward tracker</p>
+          </div>
+        </div>
+        <button id="btnCloseSwapDataModal" type="button" aria-label="Close Swap Data modal" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1.5 rounded-lg text-lg leading-none transition cursor-pointer">
+          <i class="ph ph-x"></i>
+        </button>
+      </div>
+
+      <!-- Body -->
+      <div id="swapDataModalBody" class="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 min-h-[220px]">
+        <!-- Skeleton shimmer rendered dynamically while fetching carry-forwards -->
+      </div>
+
+      <!-- Footer -->
+      <div class="px-4 sm:px-6 py-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 shrink-0 bg-slate-50/60 dark:bg-slate-900">
+        <span id="swapDataFooterHint">Swaps balance automatically when both engineers cover each other (A has SW&lt;B&gt; &amp; B has SW&lt;A&gt;).</span>
+        <div class="flex items-center gap-2">
+          <button id="btnSwapCarryAllPending" type="button" class="hidden px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs items-center gap-1.5 shadow-sm transition cursor-pointer">
+            <i class="ph ph-arrow-right font-bold"></i>
+            <span id="btnSwapCarryAllLabel">Carry All Pending</span>
+          </button>
+          <button id="btnCloseSwapDataFooter" type="button" class="px-3.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs transition cursor-pointer">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Master Application Script (ES Module) -->
-  <script type="module" src="js/app.js?v=2.13.9"></script>
+  <script type="module" src="js/app.js?v=2.14.0"></script>
 
 </body>
 
