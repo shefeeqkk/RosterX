@@ -581,6 +581,29 @@ export function computeMonthSwapLedger({
   balancedPairs.sort((a, b) => a.first.name.localeCompare(b.first.name));
   events.sort((a, b) => a.day - b.day || a.takerName.localeCompare(b.takerName));
 
+  // Build fulfilled carry-in OFF credit map for `owed_to` (receiver) only:
+  // Credits +1 for each carried-in leg fulfilled in the current month via direct match or closed cross-swap cycle.
+  const fulfilledCarryInCredits = {};
+  const fulfilledCarryInCreditsByName = {};
+  const seenCarryLegs = new Set();
+  const recordCarryLegCredit = (leg) => {
+    if (!leg || !leg.isCarryIn || seenCarryLegs.has(leg)) return;
+    seenCarryLegs.add(leg);
+    const key = String(leg.coverKey || '').trim().toLowerCase();
+    const nameKey = String(leg.coverName || '').trim().toLowerCase();
+    if (key) {
+      fulfilledCarryInCredits[key] = (fulfilledCarryInCredits[key] || 0) + 1;
+    }
+    if (nameKey) {
+      fulfilledCarryInCreditsByName[nameKey] = (fulfilledCarryInCreditsByName[nameKey] || 0) + 1;
+    }
+  };
+  pairedRows.forEach(row => {
+    if (row.matchType !== 'direct' && row.matchType !== 'cross_swap') return;
+    recordCarryLegCredit(row.left);
+    recordCarryLegCredit(row.right);
+  });
+
   return {
     periodKey,
     nextPeriodKey: nextKey,
@@ -598,8 +621,26 @@ export function computeMonthSwapLedger({
     carriedInSettled,
     carriedInTotal: carriedInPending.reduce((acc, x) => acc + Math.max(1, Number(x.days_count) || 1), 0),
     carriedOutMap,
+    fulfilledCarryInCredits,
+    fulfilledCarryInCreditsByName,
     events
   };
+}
+
+/**
+ * Lookup fulfilled carry-in OFF credit (+days) for an engineer (`owed_to` receiver) from a computed swap ledger.
+ */
+export function getFulfilledCarryInCredit(ledger, eng) {
+  if (!ledger || !eng) return 0;
+  const u = String(eng.username || '').trim().toLowerCase();
+  const n = String(eng.name || eng.full_name || '').trim().toLowerCase();
+  if (u && ledger.fulfilledCarryInCredits && Number(ledger.fulfilledCarryInCredits[u]) > 0) {
+    return Number(ledger.fulfilledCarryInCredits[u]);
+  }
+  if (n && ledger.fulfilledCarryInCreditsByName && Number(ledger.fulfilledCarryInCreditsByName[n]) > 0) {
+    return Number(ledger.fulfilledCarryInCreditsByName[n]);
+  }
+  return 0;
 }
 
 const DUTY_SHIFTS = new Set(['FS', 'FG', 'G', 'SG', 'SS', 'NS']);

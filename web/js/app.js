@@ -61,9 +61,10 @@ import {
   computeMonthSwapLedger,
   findCrossSwapCandidateDates,
   formatPeriodShort,
+  getFulfilledCarryInCredit,
   getNextPeriodKey,
   getPrevPeriodKey
-} from './swapLedger.js?v=2.16.0';
+} from './swapLedger.js?v=2.16.1';
 import { initGlobalModalGuard } from './modalGuard.js?v=2.15.3';
 import { 
   currentPeriodKey, 
@@ -4254,6 +4255,18 @@ class RosterXApp {
     // 2. Build rows for active engineers in the grid
     const tbody = document.getElementById('auditModalTableBody');
     if (tbody) {
+      const periodKey = `${year}-${String(month).padStart(2, '0')}`;
+      const cachedCarry = this._getCachedSwapCarry ? this._getCachedSwapCarry(periodKey) : { carried_in: [], carried_out: [] };
+      const swapLedger = computeMonthSwapLedger({
+        year,
+        month,
+        totalDays,
+        gridRoster: this.state.gridRoster || [],
+        engineersList: this.state.engineersList || [],
+        lockedCells: this.state.lockedCells || {},
+        carriedIn: cachedCarry.carried_in || [],
+        carriedOut: cachedCarry.carried_out || []
+      });
       const activeRows = (this.state.gridRoster || []).filter(e => !this.isLeadershipAccount(e));
       const sortedRows = this.sortGridRosterByWeekOffs(activeRows);
 
@@ -4266,6 +4279,9 @@ class RosterXApp {
           isApprFixed
         } = this._computeExpectedMonthlyOffs(eng, year, month, totalDays);
 
+        const carryInCredit = getFulfilledCarryInCredit(swapLedger, eng);
+        const adjustedExpected = expectedOffs + carryInCredit;
+
         // Actual counts from shifts
         const shifts = eng.shifts || [];
         let actualOff = 0;
@@ -4277,12 +4293,23 @@ class RosterXApp {
           else if (sc === 'L') actualL++;
           else if (sc.startsWith('SW')) actualSw++;
         });
+        const actualWeeklyAndSwap = actualOff + actualSw;
+        const isDeviated = expectedOffs > 0 && actualWeeklyAndSwap !== adjustedExpected;
         const totalNonWork = actualOff + actualL + actualSw;
+        const expectedTitle = carryInCredit > 0
+          ? `Base ${expectedOffs} + ${carryInCredit} carried-in swap fulfilled = ${adjustedExpected}`
+          : `Calendar baseline: ${expectedOffs} OFF`;
+        const carryNote = carryInCredit > 0
+          ? `<span class="ml-1 text-[9px] font-black text-indigo-600 dark:text-indigo-400" title="${escapeHtml(expectedTitle)}">(+${carryInCredit} In)</span>`
+          : '';
+        const starNote = isDeviated
+          ? `<span class="text-rose-600 dark:text-rose-400 font-black ml-0.5" title="OFF + SW (${actualWeeklyAndSwap}) deviates from expected (${adjustedExpected})">*</span>`
+          : '';
 
         const roleBadge = isApprAlt
           ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-extrabold uppercase">Apprentice (Alt)</span>'
           : isApprFixed
-          ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 font-extrabold uppercase">Apprentice (Fixed 2d)</span>'
+          ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 dark:text-blue-300 font-extrabold uppercase">Apprentice (Fixed 2d)</span>'
           : '';
 
         return `
@@ -4300,8 +4327,8 @@ class RosterXApp {
               ${details.join(' + ') || '0'}
             </td>
             <td class="py-2.5 px-3 text-center">
-              <span class="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black text-xs border border-indigo-200 dark:border-indigo-800/50">
-                ${expectedOffs} OFF
+              <span class="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black text-xs border border-indigo-200 dark:border-indigo-800/50" title="${escapeHtml(expectedTitle)}">
+                ${expectedOffs} OFF${carryNote}
               </span>
             </td>
             <td class="py-2.5 px-3 text-center font-bold text-yellow-700 dark:text-yellow-400">
@@ -4314,8 +4341,8 @@ class RosterXApp {
               ${actualSw}
             </td>
             <td class="py-2.5 px-3 text-center">
-              <span class="font-black text-xs px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200">
-                ${totalNonWork} Days
+              <span class="font-black text-xs px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200" title="${escapeHtml(expectedTitle)}">
+                ${totalNonWork} Days${starNote}
               </span>
             </td>
           </tr>
@@ -4379,6 +4406,23 @@ class RosterXApp {
 
     const activeAuthUser = (window.authService && window.authService.getCurrentUser()) || (this.state && this.state.currentUser) || null;
     const isAdmin = Boolean(activeAuthUser && (activeAuthUser.role === 'admin' || activeAuthUser.role === 'administrator' || activeAuthUser.username === 'admin'));
+
+    // Compute swap ledger once per render to credit fulfilled carried-in swaps in OFF * validation
+    let rosterSwapLedger = null;
+    if (isAdmin && this._getCachedSwapCarry) {
+      const activePeriodKey = `${this.state.currentYear}-${String(this.state.currentMonth).padStart(2, '0')}`;
+      const cachedCarry = this._getCachedSwapCarry(activePeriodKey);
+      rosterSwapLedger = computeMonthSwapLedger({
+        year: this.state.currentYear,
+        month: this.state.currentMonth,
+        totalDays: this.state.totalDays,
+        gridRoster: this.state.gridRoster || [],
+        engineersList: this.state.engineersList || [],
+        lockedCells: this.state.lockedCells || {},
+        carriedIn: cachedCarry.carried_in || [],
+        carriedOut: cachedCarry.carried_out || []
+      });
+    }
 
     filtered.forEach((eng) => {
 
@@ -4612,16 +4656,21 @@ class RosterXApp {
 
       const offTd = document.createElement('td');
       if (isAdmin) {
+        const carryInCredit = getFulfilledCarryInCredit(rosterSwapLedger, eng);
+        const adjustedExpectedOffs = expectedMonthlyOffs + carryInCredit;
         const actualWeeklyAndSwapOffs = totalWeeklyOff + totalSwaps;
-        const isDeviated = expectedMonthlyOffs > 0 && actualWeeklyAndSwapOffs !== expectedMonthlyOffs;
-        const starMark = isDeviated ? `<span class="text-rose-600 dark:text-rose-400 font-black ml-0.5 text-xs inline-block leading-none" title="Swap + Weekly Off count deviates from monthly expected baseline (${actualWeeklyAndSwapOffs} vs ${expectedMonthlyOffs})">*</span>` : '';
+        const isDeviated = expectedMonthlyOffs > 0 && actualWeeklyAndSwapOffs !== adjustedExpectedOffs;
+        const baselineDetail = carryInCredit > 0
+          ? `Base ${expectedMonthlyOffs} + ${carryInCredit} carried-in swap fulfilled = ${adjustedExpectedOffs}`
+          : `${expectedMonthlyOffs} baseline`;
+        const starMark = isDeviated ? `<span class="text-rose-600 dark:text-rose-400 font-black ml-0.5 text-xs inline-block leading-none" title="Swap + Weekly Off count deviates from expected (${actualWeeklyAndSwapOffs} vs ${adjustedExpectedOffs} | ${baselineDetail})">*</span>` : '';
         const expLabel = expectedMonthlyOffs > 0 ? `<span class="text-[8px] opacity-75">/${expectedMonthlyOffs}</span>` : '';
         offTd.className = 'off-stats-col-admin font-black text-sm bg-amber-50/50 dark:bg-amber-950/30 text-amber-950 dark:text-amber-200 border-l border-b border-slate-300 dark:border-slate-700 text-center px-1 py-0 h-[42px] align-middle whitespace-nowrap overflow-hidden';
         offTd.innerHTML = `
-          <div class="flex flex-col items-center justify-center h-[42px] leading-none select-none cursor-pointer overflow-hidden" onclick="window.app?.openMonthlyOffsAuditModal?.()" title="Total Rest Days: ${totalOff}${isDeviated ? ' (Weekly Offs + Swaps: ' + actualWeeklyAndSwapOffs + ' deviates from ' + expectedMonthlyOffs + ' baseline)' : ''} (Weekly Offs: ${totalWeeklyOff}, Swap Offs: ${totalSwaps}, Approved Leaves: ${totalLeaves} | Expected Monthly Offs: ${expectedMonthlyOffs}) - Click to inspect calendar breakdown">
+          <div class="flex flex-col items-center justify-center h-[42px] leading-none select-none cursor-pointer overflow-hidden" onclick="window.app?.openMonthlyOffsAuditModal?.()" title="Total Rest Days: ${totalOff}${isDeviated ? ' (Weekly Offs + Swaps: ' + actualWeeklyAndSwapOffs + ' deviates from ' + baselineDetail + ')' : (carryInCredit > 0 ? ' (Balanced: ' + actualWeeklyAndSwapOffs + ' = ' + baselineDetail + ')' : '')} (Weekly Offs: ${totalWeeklyOff}, Swap Offs: ${totalSwaps}, Approved Leaves: ${totalLeaves} | Expected Monthly Offs: ${baselineDetail}) - Click to inspect calendar breakdown">
             <span class="text-xs font-black text-amber-950 dark:text-amber-200 flex items-center justify-center leading-none">${totalOff}${starMark}</span>
             <div class="flex flex-nowrap items-center justify-center gap-0.5 text-[9px] font-extrabold tracking-tight mt-0.5 text-slate-500 whitespace-nowrap">
-              <span class="px-1 py-px rounded bg-yellow-100 dark:bg-yellow-900/60 text-yellow-800 dark:text-yellow-300 whitespace-nowrap" title="Weekly Offs: ${totalWeeklyOff} (Expected: ${expectedMonthlyOffs} based on calendar)">${totalWeeklyOff}${expLabel} OFF</span>
+              <span class="px-1 py-px rounded bg-yellow-100 dark:bg-yellow-900/60 text-yellow-800 dark:text-yellow-300 whitespace-nowrap" title="Weekly Offs: ${totalWeeklyOff} (${baselineDetail})">${totalWeeklyOff}${expLabel} OFF</span>
               <span class="px-1 py-px rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-300 whitespace-nowrap" title="Approved Leaves: ${totalLeaves}">${totalLeaves} L</span>
               <span class="px-1 py-px rounded bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-300 whitespace-nowrap" title="Swap Offs: ${totalSwaps}">${totalSwaps} SW</span>
             </div>
@@ -9061,17 +9110,26 @@ class RosterXApp {
 
   async refreshSwapCarryCache(periodKey = this._getCurrentPeriodKey()) {
     if (!this._swapCarryCache) this._swapCarryCache = new Map();
+    const prev = this._swapCarryCache.get(periodKey);
+    const prevSig = prev ? JSON.stringify(prev.carried_in || []) : '';
     const res = await this.atlasService.getSwapCarryForwards(periodKey);
+    let nextSig = prevSig;
     if (res && res.success) {
+      const nextCarriedIn = Array.isArray(res.carried_in) ? res.carried_in : [];
+      const nextCarriedOut = Array.isArray(res.carried_out) ? res.carried_out : [];
+      nextSig = JSON.stringify(nextCarriedIn);
       this._swapCarryCache.set(periodKey, {
-        carried_in: Array.isArray(res.carried_in) ? res.carried_in : [],
-        carried_out: Array.isArray(res.carried_out) ? res.carried_out : []
+        carried_in: nextCarriedIn,
+        carried_out: nextCarriedOut
       });
     } else if (!this._swapCarryCache.has(periodKey)) {
       this._swapCarryCache.set(periodKey, { carried_in: [], carried_out: [] });
     }
     if (periodKey === this._getCurrentPeriodKey()) {
       this.updateSwapDataBadge();
+      if (nextSig !== prevSig && this.dom.rosterTableBody && Array.isArray(this.state.gridRoster) && this.state.gridRoster.length > 0) {
+        this.renderRoster({ preserveScroll: true });
+      }
     }
     return this._swapCarryCache.get(periodKey);
   }
