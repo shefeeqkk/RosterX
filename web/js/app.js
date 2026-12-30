@@ -4241,14 +4241,19 @@ class RosterXApp {
 
   // --- Master Roster Matrix Rendering ---
 
-  renderRoster() {
+  renderRoster({ preserveScroll = true, animate = false } = {}) {
 
     const tbody = this.dom.rosterTableBody;
     if (!tbody) return;
 
+    const tableContainer = tbody.closest('.nm-table-container');
+    const prevWinX = preserveScroll ? (window.scrollX || 0) : 0;
+    const prevWinY = preserveScroll ? (window.scrollY || 0) : 0;
+    const prevScrollLeft = (preserveScroll && tableContainer) ? tableContainer.scrollLeft : 0;
+    const prevScrollTop = (preserveScroll && tableContainer) ? tableContainer.scrollTop : 0;
+
     setBusy(tbody, false);
-    tbody.innerHTML = '';
-    triggerReveal(tbody);
+    const fragment = document.createDocumentFragment();
 
 
 
@@ -4531,15 +4536,38 @@ class RosterXApp {
 
 
 
-      tbody.appendChild(tr);
+      fragment.appendChild(tr);
 
     });
 
+    if (typeof tbody.replaceChildren === 'function') {
+      tbody.replaceChildren(fragment);
+    } else {
+      tbody.innerHTML = '';
+      tbody.appendChild(fragment);
+    }
 
+    if (animate) {
+      triggerReveal(tbody);
+    }
 
     this.renderDailyCoverage();
 
     this.runRuleAudit();
+
+    if (preserveScroll) {
+      if (tableContainer) {
+        tableContainer.scrollLeft = prevScrollLeft;
+        tableContainer.scrollTop = prevScrollTop;
+      }
+      if (typeof window.scrollTo === 'function' && (window.scrollY !== prevWinY || window.scrollX !== prevWinX)) {
+        try {
+          window.scrollTo({ left: prevWinX, top: prevWinY, behavior: 'instant' });
+        } catch (_) {
+          window.scrollTo(prevWinX, prevWinY);
+        }
+      }
+    }
 
   }
 
@@ -5137,11 +5165,28 @@ class RosterXApp {
       }
     });
 
+    const tableContainer = this.dom.rosterTableBody?.closest('.nm-table-container');
+    const prevWinX = window.scrollX || 0;
+    const prevWinY = window.scrollY || 0;
+    const prevScrollLeft = tableContainer ? tableContainer.scrollLeft : 0;
+    const prevScrollTop = tableContainer ? tableContainer.scrollTop : 0;
+
     this.saveCurrentGridRoster();
     this.clearCellSelection();
-    this.renderRoster();
+    this.renderRoster({ preserveScroll: true, animate: false });
     if (typeof this.renderDailyCoverage === 'function') this.renderDailyCoverage();
     if (typeof this.runRuleAudit === 'function') this.runRuleAudit();
+    if (tableContainer) {
+      tableContainer.scrollLeft = prevScrollLeft;
+      tableContainer.scrollTop = prevScrollTop;
+    }
+    if (typeof window.scrollTo === 'function' && (window.scrollY !== prevWinY || window.scrollX !== prevWinX)) {
+      try {
+        window.scrollTo({ left: prevWinX, top: prevWinY, behavior: 'instant' });
+      } catch (_) {
+        window.scrollTo(prevWinX, prevWinY);
+      }
+    }
     this.atlasService.notifyStatusChange('unsaved');
     this.showToast(`✅ Applied "${shiftCode || 'Clear'}" across ${count} days!`);
   }
