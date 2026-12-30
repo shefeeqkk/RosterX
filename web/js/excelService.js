@@ -16,7 +16,7 @@
  * - L    : Red (#ef4444, text #ffffff)
  */
 
-import { SHIFTS, sortEngineersByWeekOffs, getEngineerSwapCode } from './constants.js?v=2.12.2';
+import { SHIFTS, sortEngineersByWeekOffs, getEngineerSwapCode, resolveEngineerBySwapCode } from './constants.js?v=2.14.1';
 import { monthLabel, monthNames } from './dateUtils.js';
 
 // Official Shift Colors formatted for ExcelJS (ARGB Hex) - High Contrast Scheme
@@ -683,31 +683,11 @@ export class ExcelService {
     // Reference pool of all engineers
     const engineerPool = Array.isArray(allEngineers) && allEngineers.length > 0 ? allEngineers : sortedEngineers;
 
-    // Helper to find swap partner from shift code (e.g. SWA -> Member A, SWB -> Member B)
+    // Helper to find swap partner from shift code via shared multi-tier resolver
     const findPartnerBySwapCode = (code, currentEngName, pool) => {
-      if (!code || !code.startsWith('SW')) return null;
-      const cleanCode = code.toUpperCase();
-      if (cleanCode === 'SW' || cleanCode === 'SWOFF') return null;
-
-      // 1. Direct match with standard getEngineerSwapCode
-      for (const peer of pool) {
-        if (peer.name === currentEngName) continue;
-        const expectedCode = getEngineerSwapCode(peer.name, pool);
-        if (expectedCode === cleanCode) {
-          return peer.name;
-        }
-      }
-
-      // 2. Secondary prefix match against first name initials
-      const suffix = cleanCode.replace(/^SW/, '');
-      for (const peer of pool) {
-        if (peer.name === currentEngName) continue;
-        const fName = peer.name.trim().toUpperCase().split(/[\s\W]+/)[0];
-        if (fName.startsWith(suffix)) {
-          return peer.name;
-        }
-      }
-      return null;
+      const resolved = resolveEngineerBySwapCode(code, pool, currentEngName);
+      if (!resolved || resolved.isSelf || !resolved.engineer) return null;
+      return resolved.engineer.name || resolved.engineer.full_name || null;
     };
 
     // Build normalized rows

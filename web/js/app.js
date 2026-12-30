@@ -50,19 +50,19 @@ import {
 
   toProperCase
 
-} from './constants.js?v=2.12.2';
+} from './constants.js?v=2.14.1';
 
 import { RosterAiEngine } from './rosterAiEngine.js?v=2.12.2';
 
 import { RosterAiAssistant } from './rosterAiAssistant.js?v=2.12.2';
 import { AtlasService } from './atlasService.js?v=2.14.0';
-import { ExcelService } from './excelService.js?v=2.12.2';
+import { ExcelService } from './excelService.js?v=2.14.1';
 import {
   computeMonthSwapLedger,
   formatPeriodShort,
   getNextPeriodKey,
   getPrevPeriodKey
-} from './swapLedger.js?v=2.14.0';
+} from './swapLedger.js?v=2.14.1';
 import { 
   currentPeriodKey, 
   parsePeriodKey, 
@@ -9160,6 +9160,29 @@ class RosterXApp {
     }
   }
 
+  resolveUnmappedSwapCell(engIndex, dayIndex, newCode) {
+    const row = Array.isArray(this.state.gridRoster) ? this.state.gridRoster[engIndex] : null;
+    if (!row || !Array.isArray(row.shifts) || dayIndex < 0 || dayIndex >= this.state.totalDays) return;
+    const targetCode = String(newCode || '').trim().toUpperCase();
+    if (!targetCode) return;
+    const engName = row.name;
+    const dayNum = dayIndex + 1;
+    this.recordHistorySnapshot(`Remap ${engName} Day ${dayNum} swap to [${targetCode}]`);
+    row.shifts[dayIndex] = targetCode;
+    if (targetCode.startsWith('SW')) {
+      if (!this.state.lockedCells[engName]) this.state.lockedCells[engName] = {};
+      this.state.lockedCells[engName][dayNum] = true;
+    } else if (this.state.lockedCells[engName]) {
+      delete this.state.lockedCells[engName][dayNum];
+    }
+    this.saveLockedCells();
+    this.saveCurrentGridRoster();
+    this.renderRoster();
+    this.atlasService.notifyStatusChange('unsaved');
+    this.renderSwapDataModal(this._getCurrentPeriodKey());
+    this.showToast(`Mapped ${engName} Day ${dayNum} to [${targetCode}] — click Save & Publish to sync.`);
+  }
+
   renderSwapDataModal(periodKey = this._getCurrentPeriodKey()) {
     const body = this.dom.swapDataModalBody;
     if (!body) return;
@@ -9282,7 +9305,26 @@ class RosterXApp {
         `;
       }).join('');
 
-      const unmappedCards = ledger.unmappedSwaps.map(ev => `
+      const activePeerOptions = (this.state.engineersList || []).filter(e => e && String(e.status || '').toLowerCase() !== 'resigned');
+      const unmappedCards = ledger.unmappedSwaps.map((ev, uIdx) => {
+        const peerOptsHtml = activePeerOptions
+          .filter(e => String(e.username || e.name || '').trim().toLowerCase() !== ev.takerKey && String(e.name || '').trim().toLowerCase() !== String(ev.takerRawName || '').trim().toLowerCase())
+          .map(e => {
+            const pCode = getEngineerSwapCode(e, this.state.engineersList);
+            const pName = toProperCase(e.name || e.full_name || e.username || 'Team Member');
+            return `<option value="${escapeHtml(pCode)}">${escapeHtml(pName)} (${escapeHtml(pCode)})</option>`;
+          }).join('');
+        const fixControlsHtml = (isAdmin && Number.isInteger(ev.engIndex) && Number.isInteger(ev.dayIndex)) ? `
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <select data-unmapped-idx="${uIdx}" class="sel-map-orphan rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
+              <option value="">Map to engineer…</option>
+              ${peerOptsHtml}
+              <option value="OFF">Convert to OFF</option>
+            </select>
+            <button type="button" data-unmapped-idx="${uIdx}" class="btn-apply-orphan-map px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition cursor-pointer">Apply</button>
+          </div>
+        ` : '';
+        return `
         <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/35 border-2 border-rose-300 dark:border-rose-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase">Unmapped Code</span>
@@ -9291,8 +9333,10 @@ class RosterXApp {
             <span class="text-slate-600 dark:text-slate-300 font-mono text-[11px]">${escapeHtml(fmtDateShort(ev.dateIso))}</span>
             <span class="text-[11px] text-rose-700 dark:text-rose-300">${ev.isSelf ? '(Self-reference)' : '(Does not match any engineer swap code)'}</span>
           </div>
+          ${fixControlsHtml}
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       pendingCardsHtml = `<div class="space-y-2">${pairCards}${unmappedCards}</div>`;
     }
@@ -9418,6 +9462,19 @@ class RosterXApp {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         await this.updateSwapCarryStatus(btn.dataset.reopenCarryId, 'pending');
+      });
+    });
+    body.querySelectorAll('.btn-apply-orphan-map').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.unmappedIdx);
+        const ev = ledger.unmappedSwaps[idx];
+        const sel = body.querySelector(`.sel-map-orphan[data-unmapped-idx="${idx}"]`);
+        const chosenCode = sel ? sel.value : '';
+        if (!ev || !chosenCode) {
+          this.showToast('Please select an engineer or Convert to OFF first.', 'error');
+          return;
+        }
+        this.resolveUnmappedSwapCell(ev.engIndex, ev.dayIndex, chosenCode);
       });
     });
   }

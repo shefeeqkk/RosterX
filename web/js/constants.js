@@ -111,9 +111,19 @@ export const SHIFT_SPECS = {
 };
 
 /**
+ * Normalize a swap shift code by uppercasing and removing separators (e.g., "SW-A" -> "SWA").
+ */
+export function normalizeSwapCode(code) {
+  if (!code) return '';
+  return String(code).trim().toUpperCase().replace(/[\s_-]+/g, '');
+}
+
+const GENERIC_SWAP_CODES = new Set(['SW', 'SWOFF', 'SWAP']);
+
+/**
  * Standardized Swap Code Generator
  * Rule:
- * 1. If the engineer record defines an explicit DB `swap_code` (or `swapCode`), use it directly.
+ * 1. If the engineer record defines an explicit DB `swap_code` (or `swapCode`), use it directly (normalized).
  * 2. Prefix: 'SW'
  * 3. Uses the first letter of the engineer's first name (e.g. Member -> SWM).
  * 4. If multiple active engineers share the same first letter, disambiguates using the first 2 letters
@@ -141,7 +151,7 @@ export function getEngineerSwapCode(engNameOrObj, allEngineers = null) {
 
   const dbCode = engObj && (engObj.swap_code || engObj.swapCode);
   if (dbCode && String(dbCode).trim()) {
-    return String(dbCode).trim().toUpperCase();
+    return normalizeSwapCode(dbCode);
   }
 
   if (!clean) return 'SW';
@@ -152,7 +162,7 @@ export function getEngineerSwapCode(engNameOrObj, allEngineers = null) {
   // 2. Algorithmic disambiguation against peer pool
   if (Array.isArray(allEngineers) && allEngineers.length > 0) {
     const sameInitialPeers = allEngineers.filter(e => {
-      if (!e || e.status === 'Resigned') return false;
+      if (!e || String(e.status || '').toLowerCase() === 'resigned') return false;
       const pName = String(e.name || e.full_name || '').trim().toUpperCase();
       const pParts = pName.split(/[\s\W]+/).filter(Boolean);
       return pParts.length > 0 && pParts[0][0] === firstLetter;
@@ -176,6 +186,167 @@ export function getEngineerSwapCode(engNameOrObj, allEngineers = null) {
     return `SW${parts[0][0]}${parts[1][0]}`;
   }
   return `SW${parts[0].slice(0, 2)}`;
+}
+
+/**
+ * Shared multi-tier swap code resolver (zero orphan false positives):
+ * 1. Explicit DB swap_code / swapCode (hyphen/separator normalized)
+ * 2. Computed getEngineerSwapCode(peer, pool)
+ * 3. Unique first-name prefix match (e.g., SWAT -> Atul)
+ * 4. Unique first+last initials match (e.g., SWAK -> Atul Kangralkar)
+ * 5. Unique username prefix match
+ * 6. Unique previous_names alias prefix match (if present in DB doc)
+ *
+ * Prefers active (non-resigned) non-management engineers before falling back to resigned/former staff.
+ * If `currentEngOrKey` is provided and the only match is the engineer themselves, returns `{ engineer, isSelf: true, matchTier }`.
+ */
+export function resolveEngineerBySwapCode(rawCode, allEngineers = [], currentEngOrKey = null) {
+  const cleanCode = normalizeSwapCode(rawCode);
+  if (!cleanCode || !cleanCode.startsWith('SW') || GENERIC_SWAP_CODES.has(cleanCode)) {
+    return null;
+  }
+  const suffix = cleanCode.slice(2);
+  if (!suffix) return null;
+
+  const pool = Array.isArray(allEngineers) ? allEngineers.filter(Boolean) : [];
+  if (pool.length === 0) return null;
+
+  const normalizeKey = (val) => String(val || '').trim().toLowerCase();
+  const selfKeys = new Set();
+  if (currentEngOrKey) {
+    if (typeof currentEngOrKey === 'object') {
+      if (currentEngOrKey.key) selfKeys.add(normalizeKey(currentEngOrKey.key));
+      if (currentEngOrKey.username) selfKeys.add(normalizeKey(currentEngOrKey.username));
+      if (currentEngOrKey.name) selfKeys.add(normalizeKey(currentEngOrKey.name));
+      if (currentEngOrKey.full_name) selfKeys.add(normalizeKey(currentEngOrKey.full_name));
+    } else {
+      selfKeys.add(normalizeKey(currentEngOrKey));
+    }
+  }
+
+  const isSelfEng = (e) => {
+    if (selfKeys.size === 0 || !e) return false;
+    return [e.key, e.username, e.name, e.full_name].some(v => v && selfKeys.has(normalizeKey(v)));
+  };
+  const isResigned = (e) => String(e?.status || '').trim().toLowerCase() === 'resigned' || e?.resigned === true;
+  const isMgmt = (e) => {
+    const role = String(e?.role || '').trim().toLowerCase();
+    return role === 'admin' || role === 'manager';
+  };
+
+  // Deduplicate pool by canonical key (username if present, else lowercased name)
+  const seen = new Map();
+  for (const eng of pool) {
+    const k = normalizeKey(eng.username || eng.name || eng.full_name || '');
+    if (!k) continue;
+    const prev = seen.get(k);
+    if (!prev) {
+      seen.set(k, eng);
+    } else {
+      // Prefer entry with explicit swap_code or non-management role
+      const prevDb = Boolean(prev.swap_code || prev.swapCode);
+      const currDb = Boolean(eng.swap_code || eng.swapCode);
+      if ((!prevDb && currDb) || (isMgmt(prev) && !isMgmt(eng))) {
+        seen.set(k, { ...prev, ...eng });
+      }
+    }
+  }
+  const uniquePool = Array.from(seen.values());
+  const activePool = uniquePool.filter(e => !isResigned(e) && !isMgmt(e));
+  const fallbackPool = uniquePool.filter(e => isResigned(e) || isMgmt(e));
+
+  const getParts = (str) => String(str || '').trim().toUpperCase().split(/[\s\W]+/).filter(Boolean);
+  const getInitials = (name) => {
+    const p = getParts(name);
+    if (p.length >= 2) return `${p[0][0]}${p[p.length - 1][0]}`;
+    return p.length === 1 ? p[0].slice(0, 2) : '';
+  };
+
+  const matchInList = (candidates, fullPoolForCodes) => {
+    if (candidates.length === 0) return null;
+
+    const pickBest = (matches, tier) => {
+      if (matches.length === 0) return null;
+      const nonSelf = matches.filter(m => !isSelfEng(m));
+      if (nonSelf.length === 1) {
+        return { engineer: nonSelf[0], isSelf: false, matchTier: tier, normalizedCode: cleanCode };
+      }
+      if (nonSelf.length > 1) {
+        // Prefer exact first-name match when multiple share a prefix
+        const exactFirst = nonSelf.filter(m => {
+          const p = getParts(m.name || m.full_name || m.username);
+          return p.length > 0 && p[0] === suffix;
+        });
+        if (exactFirst.length === 1) {
+          return { engineer: exactFirst[0], isSelf: false, matchTier: tier, normalizedCode: cleanCode };
+        }
+        return null;
+      }
+      // Only matched self
+      return { engineer: matches[0], isSelf: true, matchTier: tier, normalizedCode: cleanCode };
+    };
+
+    // Tier 1: Explicit DB swap_code / swapCode
+    const t1 = candidates.filter(e => normalizeSwapCode(e.swap_code || e.swapCode) === cleanCode);
+    const r1 = pickBest(t1, 'db_code');
+    if (r1) return r1;
+
+    // Tier 2: Computed getEngineerSwapCode (using full active pool for disambiguation)
+    const t2 = candidates.filter(e => normalizeSwapCode(getEngineerSwapCode(e, fullPoolForCodes)) === cleanCode);
+    const r2 = pickBest(t2, 'computed_code');
+    if (r2) return r2;
+
+    // Tier 3: Unique first-name prefix match (e.g., SWAL -> Alpha)
+    const t3 = candidates.filter(e => {
+      const p = getParts(e.name || e.full_name || '');
+      return p.length > 0 && p[0].startsWith(suffix);
+    });
+    const r3 = pickBest(t3, 'first_name_prefix');
+    if (r3) return r3;
+
+    // Tier 4: Unique first+last initials match (e.g., SWAK -> Atul Kangralkar)
+    if (suffix.length >= 2) {
+      const t4 = candidates.filter(e => {
+        const name = e.name || e.full_name || '';
+        const p = getParts(name);
+        if (p.length < 2) return false;
+        const firstSecond = `${p[0][0]}${p[1][0]}`;
+        const firstLast = getInitials(name);
+        return firstSecond === suffix || firstLast === suffix;
+      });
+      const r4 = pickBest(t4, 'initials');
+      if (r4) return r4;
+    }
+
+    // Tier 5: Unique username prefix match
+    if (suffix.length >= 2) {
+      const t5 = candidates.filter(e => {
+        const u = String(e.username || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        return u && u.startsWith(suffix);
+      });
+      const r5 = pickBest(t5, 'username_prefix');
+      if (r5) return r5;
+    }
+
+    // Tier 6: Unique previous_names alias prefix match (DB-driven, zero hardcoded PII)
+    const t6 = candidates.filter(e => {
+      const aliases = Array.isArray(e.previous_names) ? e.previous_names : [];
+      return aliases.some(alias => {
+        const p = getParts(alias);
+        return p.length > 0 && p[0].startsWith(suffix);
+      });
+    });
+    const r6 = pickBest(t6, 'alias_prefix');
+    if (r6) return r6;
+
+    return null;
+  };
+
+  return (
+    matchInList(activePool, activePool.length > 0 ? activePool : uniquePool) ||
+    matchInList(fallbackPool, uniquePool) ||
+    null
+  );
 }
 
 export function isSwapShift(code) {

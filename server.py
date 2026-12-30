@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.14.0"
-SERVER_BUILD_CODE = 247
+SERVER_VERSION = "2.14.1"
+SERVER_BUILD_CODE = 248
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -1139,6 +1139,75 @@ def sanitize_swap_carry_doc(doc: dict) -> dict:
     raw_dates = out.get("source_dates")
     out["source_dates"] = [str(d).strip() for d in raw_dates if str(d).strip()] if isinstance(raw_dates, list) else []
     return out
+
+def normalize_swap_code(code) -> str:
+    """Uppercase swap code and strip separators (e.g., 'SW-A' -> 'SWA')."""
+    if not code:
+        return ""
+    return re.sub(r"[\s_-]+", "", str(code).strip().upper())
+
+def get_engineer_swap_code(eng_or_name, all_engineers=None) -> str:
+    """
+    Canonical swap code generator matching web/js/constants.js:
+    1. Honors explicit DB swap_code / swapCode (normalized).
+    2. Prefix 'SW' + first letter of first name.
+    3. Disambiguates active peer collisions via 2-letter prefix, or first+second word initials.
+    """
+    if not eng_or_name:
+        return "SW"
+    eng_obj = eng_or_name if isinstance(eng_or_name, dict) else None
+    raw_name = (
+        (eng_obj.get("name") or eng_obj.get("full_name") or eng_obj.get("username") or "")
+        if eng_obj
+        else str(eng_or_name)
+    )
+    clean = str(raw_name).strip().upper()
+    pool = all_engineers if isinstance(all_engineers, list) else []
+
+    if eng_obj is None and pool and clean:
+        for e in pool:
+            if not isinstance(e, dict):
+                continue
+            if (
+                str(e.get("name") or "").strip().upper() == clean
+                or str(e.get("full_name") or "").strip().upper() == clean
+                or str(e.get("username") or "").strip().upper() == clean
+            ):
+                eng_obj = e
+                break
+
+    if isinstance(eng_obj, dict):
+        db_code = normalize_swap_code(eng_obj.get("swap_code") or eng_obj.get("swapCode"))
+        if db_code:
+            return db_code
+
+    parts = [p for p in re.split(r"[\s\W]+", clean) if p]
+    if not parts:
+        return "SW"
+    first_letter = parts[0][0]
+
+    if pool:
+        same_initial = []
+        for e in pool:
+            if not isinstance(e, dict):
+                continue
+            if str(e.get("status") or "").strip().lower() == "resigned" or e.get("resigned") is True:
+                continue
+            p_name = str(e.get("name") or e.get("full_name") or "").strip().upper()
+            p_parts = [p for p in re.split(r"[\s\W]+", p_name) if p]
+            if p_parts and p_parts[0][0] == first_letter:
+                same_initial.append(p_parts)
+        if len(same_initial) <= 1:
+            return f"SW{first_letter}"
+        two_letter = parts[0][:2]
+        two_collisions = [pp for pp in same_initial if pp[0][:2] == two_letter]
+        if len(two_collisions) > 1 and len(parts) >= 2:
+            return f"SW{parts[0][0]}{parts[1][0]}"
+        return f"SW{two_letter}"
+
+    if len(parts) >= 2:
+        return f"SW{parts[0][0]}{parts[1][0]}"
+    return f"SW{parts[0][:2]}"
 
 def build_engineer_meta_map(eng_docs=None) -> dict:
     """
@@ -8628,17 +8697,24 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     self.send_json_response({"success": False, "message": "Swap partner username is required for swap approval."}, 400)
                     return
 
-                # Determine swap code if not provided
+                # Determine canonical swap code (matching web/Android rule, no hyphens)
+                if swap_code:
+                    swap_code = normalize_swap_code(swap_code)
                 if not swap_code:
+                    all_eng_docs = []
                     partner_doc = None
                     if ATLAS_DB is not None:
                         try:
-                            partner_doc = ATLAS_DB.engineers.find_one({"username": swap_partner})
+                            all_eng_docs = list(ATLAS_DB.engineers.find({}, {"_id": 0, "password": 0}))
+                            partner_doc = next(
+                                (e for e in all_eng_docs if str(e.get("username") or "").strip().lower() == swap_partner.lower()),
+                                None
+                            )
                         except Exception:
                             pass
-                    swap_code = str(partner_doc.get("swap_code") or "").strip().upper() if partner_doc else ""
-                    if not swap_code:
-                        swap_code = f"SW{swap_partner[:2].upper()}" if len(swap_partner) >= 2 else "SWSH"
+                    if not all_eng_docs:
+                        all_eng_docs = DEFAULT_SERVER_ENGINEERS
+                    swap_code = get_engineer_swap_code(partner_doc or swap_partner, all_eng_docs)
 
                 # Update monthly rosters for all requested dates
                 for d_str in dates:

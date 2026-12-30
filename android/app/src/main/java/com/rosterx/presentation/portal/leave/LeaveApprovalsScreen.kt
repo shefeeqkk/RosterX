@@ -1119,11 +1119,41 @@ private fun SwapApprovalDialog(
         }
     }
 
-    // Auto-derive swap code when partner changes
-    LaunchedEffect(selectedPartner) {
-        if (selectedPartner.isNotBlank() && swapCode.isBlank()) {
-            val initial = selectedPartner.firstOrNull()?.uppercase() ?: "A"
-            swapCode = "SW-$initial"
+    // Auto-derive canonical swap code (matching web/server rule, no hyphens) when partner changes
+    var userEditedSwapCode by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedPartner, eligiblePartners) {
+        if (selectedPartner.isNotBlank() && !userEditedSwapCode) {
+            val partnerObj = eligiblePartners.firstOrNull {
+                it.username.equals(selectedPartner, ignoreCase = true) ||
+                    it.name.equals(selectedPartner, ignoreCase = true)
+            }
+            val displayName = (partnerObj?.name?.ifBlank { partnerObj.username } ?: selectedPartner)
+                .trim().uppercase()
+            val parts = displayName.split(Regex("[\\s\\W]+")).filter { it.isNotBlank() }
+            if (parts.isNotEmpty()) {
+                val firstChar = parts[0].take(1)
+                val sameInitial = eligiblePartners.filter { p ->
+                    val pParts = p.name.ifBlank { p.username }.trim().uppercase()
+                        .split(Regex("[\\s\\W]+")).filter { it.isNotBlank() }
+                    pParts.isNotEmpty() && pParts[0].startsWith(firstChar)
+                }
+                swapCode = when {
+                    sameInitial.size <= 1 -> "SW$firstChar"
+                    else -> {
+                        val two = parts[0].take(2)
+                        val twoCollisions = sameInitial.filter { p ->
+                            val pParts = p.name.ifBlank { p.username }.trim().uppercase()
+                                .split(Regex("[\\s\\W]+")).filter { it.isNotBlank() }
+                            pParts.isNotEmpty() && pParts[0].take(2) == two
+                        }
+                        if (twoCollisions.size > 1 && parts.size >= 2) {
+                            "SW${parts[0].first()}${parts[1].first()}"
+                        } else {
+                            "SW$two"
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1233,8 +1263,11 @@ private fun SwapApprovalDialog(
                 // Swap Shift Code Input
                 OutlinedTextField(
                     value = swapCode,
-                    onValueChange = { swapCode = it.uppercase() },
-                    label = { Text("Roster Shift Code (e.g. SW-A)", fontSize = 12.sp) },
+                    onValueChange = {
+                        userEditedSwapCode = true
+                        swapCode = it.uppercase().replace("-", "").replace(" ", "")
+                    },
+                    label = { Text("Roster Shift Code (e.g. SWA)", fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = NeumorphicTokens.Accent,
@@ -1271,7 +1304,7 @@ private fun SwapApprovalDialog(
                 loadingText = "Approving...",
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
                 shape = RoundedCornerShape(12.dp),
-                onClick = { onConfirm(selectedPartner, swapCode.ifBlank { "SW-A" }, adminNote) }
+                onClick = { onConfirm(selectedPartner, swapCode.trim().uppercase(), adminNote) }
             )
         },
         dismissButton = {

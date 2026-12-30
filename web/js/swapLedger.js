@@ -9,7 +9,13 @@
  * - Chronological swap event list with ISO dates
  */
 
-import { getEngineerSwapCode, isSwapShift, toProperCase } from './constants.js?v=2.12.2';
+import {
+  getEngineerSwapCode,
+  isSwapShift,
+  normalizeSwapCode,
+  resolveEngineerBySwapCode,
+  toProperCase
+} from './constants.js?v=2.14.1';
 
 export function formatPeriodKey(year, month) {
   return `${year}-${String(month).padStart(2, '0')}`;
@@ -62,10 +68,9 @@ function normalizeIdentity(eng, engineersList = []) {
 }
 
 /**
- * Build lookup maps for engineers by swap code and by identity key.
+ * Build lookup maps for engineers by identity key and combined pool for multi-tier resolution.
  */
 function buildPeerLookup(gridRoster = [], engineersList = []) {
-  const byCode = new Map();
   const byKey = new Map();
   const combined = [...(Array.isArray(engineersList) ? engineersList : []), ...(Array.isArray(gridRoster) ? gridRoster : [])];
 
@@ -73,7 +78,7 @@ function buildPeerLookup(gridRoster = [], engineersList = []) {
     if (!eng) return;
     const role = String(eng.role || '').trim().toLowerCase();
     const id = normalizeIdentity(eng, engineersList);
-    const code = String(getEngineerSwapCode(eng, engineersList) || '').trim().toUpperCase();
+    const code = normalizeSwapCode(getEngineerSwapCode(eng, engineersList));
     const existing = byKey.get(id.key);
     const entry = {
       key: id.key,
@@ -85,16 +90,9 @@ function buildPeerLookup(gridRoster = [], engineersList = []) {
     if (!existing || (!existing.code && code)) {
       byKey.set(id.key, entry);
     }
-    if (code && (!byCode.has(code) || (role !== 'admin' && role !== 'manager'))) {
-      byCode.set(code, entry);
-    }
-    const dbCode = String(eng.swap_code || eng.swapCode || '').trim().toUpperCase();
-    if (dbCode && (!byCode.has(dbCode) || (role !== 'admin' && role !== 'manager'))) {
-      byCode.set(dbCode, entry);
-    }
   });
 
-  return { byCode, byKey };
+  return { byKey, combinedPool: combined };
 }
 
 /**
@@ -113,7 +111,7 @@ export function computeMonthSwapLedger({
   const periodKey = formatPeriodKey(year, month);
   const nextKey = getNextPeriodKey(periodKey);
   const days = Number(totalDays) || new Date(year, month, 0).getDate();
-  const { byCode, byKey } = buildPeerLookup(gridRoster, engineersList);
+  const { byKey, combinedPool } = buildPeerLookup(gridRoster, engineersList);
 
   const pairs = new Map();
   const events = [];
@@ -137,10 +135,10 @@ export function computeMonthSwapLedger({
   };
 
   // 1. Scan active grid roster for SW* cells
-  (Array.isArray(gridRoster) ? gridRoster : []).forEach(eng => {
+  (Array.isArray(gridRoster) ? gridRoster : []).forEach((eng, engIndex) => {
     if (!eng || !Array.isArray(eng.shifts)) return;
     const taker = normalizeIdentity(eng, engineersList);
-    const takerEntry = byKey.get(taker.key) || { ...taker, code: String(getEngineerSwapCode(eng, engineersList) || '').toUpperCase() };
+    const takerEntry = byKey.get(taker.key) || { ...taker, code: normalizeSwapCode(getEngineerSwapCode(eng, engineersList)) };
 
     for (let d = 0; d < days; d++) {
       const raw = eng.shifts[d];
@@ -150,15 +148,23 @@ export function computeMonthSwapLedger({
       const dayNum = d + 1;
       const dateIso = `${year}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
       const isLocked = Boolean(lockedCells && lockedCells[`${eng.name}_${d}`]);
-      const coverEntry = byCode.get(code) || null;
-      const isSelf = Boolean(coverEntry && coverEntry.key === takerEntry.key);
+      const resolved = resolveEngineerBySwapCode(code, combinedPool, takerEntry);
+      const isSelf = Boolean(resolved && resolved.isSelf);
+      const coverId = resolved && !isSelf ? normalizeIdentity(resolved.engineer, engineersList) : null;
+      const coverEntry = coverId
+        ? (byKey.get(coverId.key) || { ...coverId, code: normalizeSwapCode(getEngineerSwapCode(resolved.engineer, engineersList)) })
+        : null;
       const isMapped = Boolean(coverEntry && !isSelf);
 
       const ev = {
         source: isMapped ? 'grid' : 'unmapped',
         day: dayNum,
+        dayIndex: d,
+        engIndex,
         dateIso,
         code,
+        normalizedCode: normalizeSwapCode(code),
+        matchTier: resolved ? resolved.matchTier : '',
         isLocked,
         isMapped,
         isSelf,
@@ -167,7 +173,7 @@ export function computeMonthSwapLedger({
         takerRawName: eng.name,
         coverKey: isMapped ? coverEntry.key : '',
         coverName: isMapped ? coverEntry.name : (isSelf ? 'Self (Invalid)' : 'Unknown'),
-        coverCode: code
+        coverCode: isMapped ? (coverEntry.code || normalizeSwapCode(code)) : code
       };
       events.push(ev);
 

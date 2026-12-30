@@ -91,38 +91,43 @@ import java.util.Locale
 
 
 
+fun normalizeSwapCode(code: String?): String {
+    if (code.isNullOrBlank()) return ""
+    return code.trim().uppercase(Locale.ROOT).replace(Regex("[\\s_-]+"), "")
+}
+
 fun getEngineerSwapCode(engName: String, allEngineers: List<Engineer>): String {
-
     if (engName.isBlank()) return "SW"
+    val cleanName = engName.trim().uppercase(Locale.ROOT)
+    val matchedEng = allEngineers.firstOrNull {
+        it.name.trim().uppercase(Locale.ROOT) == cleanName ||
+            it.username.trim().uppercase(Locale.ROOT) == cleanName
+    }
+    val dbCode = normalizeSwapCode(matchedEng?.swapCode)
+    if (dbCode.isNotBlank()) return dbCode
 
-    val cleanName = engName.trim().uppercase()
+    val parts = cleanName.split(Regex("[\\s\\W]+")).filter { it.isNotBlank() }
+    if (parts.isEmpty()) return "SW"
+    val firstChar = parts[0].take(1)
 
-    val firstName = cleanName.split(Regex("[\\s\\W]+"))[0]
-
-    val firstChar = firstName.take(1)
-
-
-
-    val sharingFirstLetter = allEngineers.filter {
-
-        val fName = it.name.trim().uppercase().split(Regex("[\\s\\W]+"))[0]
-
-        fName.startsWith(firstChar)
-
+    val sameInitialPeers = allEngineers.filter { eng ->
+        if (eng.status == EngineerStatus.RESIGNED) return@filter false
+        val pParts = eng.name.trim().uppercase(Locale.ROOT).split(Regex("[\\s\\W]+")).filter { it.isNotBlank() }
+        pParts.isNotEmpty() && pParts[0].startsWith(firstChar)
     }
 
-
-
-    return if (sharingFirstLetter.size <= 1) {
-
-        "SW$firstChar"
-
-    } else {
-
-        "SW${firstName.take(2)}"
-
+    if (sameInitialPeers.size <= 1) {
+        return "SW$firstChar"
     }
-
+    val twoLetter = parts[0].take(2)
+    val twoLetterCollisions = sameInitialPeers.filter { eng ->
+        val pParts = eng.name.trim().uppercase(Locale.ROOT).split(Regex("[\\s\\W]+")).filter { it.isNotBlank() }
+        pParts.isNotEmpty() && pParts[0].take(2) == twoLetter
+    }
+    if (twoLetterCollisions.size > 1 && parts.size >= 2) {
+        return "SW${parts[0].first()}${parts[1].first()}"
+    }
+    return "SW$twoLetter"
 }
 
 
