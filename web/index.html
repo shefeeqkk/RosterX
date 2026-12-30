@@ -4665,21 +4665,35 @@
 
   <!-- MODAL: Monthly Swap Data Ledger & Carry Forward -->
   <div id="swapDataModal" role="dialog" aria-modal="true" aria-labelledby="swapDataModalTitle" class="hidden fixed inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-xs p-2 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-indigo-200/80 dark:border-slate-700 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-scale-in">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-indigo-200/80 dark:border-slate-700 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden animate-scale-in">
       <!-- Header -->
-      <div class="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0 bg-slate-50/80 dark:bg-slate-900">
+      <div class="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 shrink-0 bg-slate-50/80 dark:bg-slate-900">
         <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-lg shrink-0">
             <i class="ph ph-arrows-left-right font-bold"></i>
           </div>
           <div class="min-w-0">
-            <h3 id="swapDataModalTitle" class="font-black text-slate-900 dark:text-white text-sm sm:text-base truncate">Swap Data</h3>
-            <p id="swapDataModalSubtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Pair-wise swap ledger, pending re-assignments &amp; carry-forward tracker</p>
+            <div class="flex items-center gap-2">
+              <h3 id="swapDataModalTitle" class="font-black text-slate-900 dark:text-white text-sm sm:text-base truncate">Swap Data</h3>
+              <span id="swapModalSourceBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0"></span>
+            </div>
+            <p id="swapDataModalSubtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Direct &amp; cross-swap ledger, pending re-assignments &amp; carry-forward tracker</p>
           </div>
         </div>
-        <button id="btnCloseSwapDataModal" type="button" aria-label="Close Swap Data modal" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1.5 rounded-lg text-lg leading-none transition cursor-pointer">
-          <i class="ph ph-x"></i>
-        </button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <div class="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-xs">
+            <button id="btnSwapModalPrevMonth" type="button" aria-label="Previous month" title="Previous month" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer">
+              <i class="ph ph-caret-left font-bold text-xs"></i>
+            </button>
+            <select id="swapModalMonthSelect" aria-label="Select month for Swap Data" class="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 px-1.5 py-1 focus:outline-none cursor-pointer"></select>
+            <button id="btnSwapModalNextMonth" type="button" aria-label="Next month" title="Next month" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer">
+              <i class="ph ph-caret-right font-bold text-xs"></i>
+            </button>
+          </div>
+          <button id="btnCloseSwapDataModal" type="button" aria-label="Close Swap Data modal" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1.5 rounded-lg text-lg leading-none transition cursor-pointer">
+            <i class="ph ph-x"></i>
+          </button>
+        </div>
       </div>
 
       <!-- Body -->
@@ -4689,7 +4703,7 @@
 
       <!-- Footer -->
       <div class="px-4 sm:px-6 py-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 shrink-0 bg-slate-50/60 dark:bg-slate-900">
-        <span id="swapDataFooterHint">Swaps balance automatically when both engineers cover each other (A has SW&lt;B&gt; &amp; B has SW&lt;A&gt;).</span>
+        <span id="swapDataFooterHint">Direct swaps &amp; closed cross-swap cycles (A→B→C→A) auto-balance; open chains suggest shortcuts.</span>
         <div class="flex items-center gap-2">
           <button id="btnSwapCarryAllPending" type="button" class="hidden px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs items-center gap-1.5 shadow-sm transition cursor-pointer">
             <i class="ph ph-arrow-right font-bold"></i>
@@ -4704,7 +4718,7 @@
   </div>
 
   <!-- Master Application Script (ES Module) -->
-  <script type="module" src="js/app.js?v=2.14.1"></script>
+  <script type="module" src="js/app.js?v=2.15.0"></script>
 
 </body>
 

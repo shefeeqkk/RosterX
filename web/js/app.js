@@ -62,7 +62,7 @@ import {
   formatPeriodShort,
   getNextPeriodKey,
   getPrevPeriodKey
-} from './swapLedger.js?v=2.14.1';
+} from './swapLedger.js?v=2.15.0';
 import { 
   currentPeriodKey, 
   parsePeriodKey, 
@@ -2155,6 +2155,10 @@ class RosterXApp {
     this.dom.swapDataModal = document.getElementById('swapDataModal');
     this.dom.swapDataModalTitle = document.getElementById('swapDataModalTitle');
     this.dom.swapDataModalSubtitle = document.getElementById('swapDataModalSubtitle');
+    this.dom.swapModalSourceBadge = document.getElementById('swapModalSourceBadge');
+    this.dom.btnSwapModalPrevMonth = document.getElementById('btnSwapModalPrevMonth');
+    this.dom.swapModalMonthSelect = document.getElementById('swapModalMonthSelect');
+    this.dom.btnSwapModalNextMonth = document.getElementById('btnSwapModalNextMonth');
     this.dom.swapDataModalBody = document.getElementById('swapDataModalBody');
     this.dom.btnCloseSwapDataModal = document.getElementById('btnCloseSwapDataModal');
     this.dom.btnCloseSwapDataFooter = document.getElementById('btnCloseSwapDataFooter');
@@ -3310,6 +3314,26 @@ class RosterXApp {
     }
     if (this.dom.btnSwapCarryAllPending) {
       this.dom.btnSwapCarryAllPending.addEventListener('click', () => this.carryForwardAllPendingSwaps());
+    }
+    if (this.dom.btnSwapModalPrevMonth) {
+      this.dom.btnSwapModalPrevMonth.addEventListener('click', () => {
+        const cur = this._swapModalPeriodKey || this._getCurrentPeriodKey();
+        const prev = getPrevPeriodKey(cur);
+        if (prev) this.switchSwapDataModalMonth(prev);
+      });
+    }
+    if (this.dom.btnSwapModalNextMonth) {
+      this.dom.btnSwapModalNextMonth.addEventListener('click', () => {
+        const cur = this._swapModalPeriodKey || this._getCurrentPeriodKey();
+        const next = getNextPeriodKey(cur);
+        if (next) this.switchSwapDataModalMonth(next);
+      });
+    }
+    if (this.dom.swapModalMonthSelect) {
+      this.dom.swapModalMonthSelect.addEventListener('change', (e) => {
+        const target = e.target && e.target.value ? e.target.value : '';
+        if (target) this.switchSwapDataModalMonth(target);
+      });
     }
 
     if (this.dom.btnCloseRecoveryModal) {
@@ -9050,41 +9074,167 @@ class RosterXApp {
     if (this.dom.swapDataModal) this.dom.swapDataModal.classList.add('hidden');
   }
 
-  async openSwapDataModal() {
-    const modal = this.dom.swapDataModal;
-    const body = this.dom.swapDataModalBody;
-    if (!modal || !body) return;
+  _populateSwapModalMonthSelect(selectedKey) {
+    const sel = this.dom.swapModalMonthSelect;
+    if (!sel) return;
+    const keys = new Set();
+    if (this.dom.monthSelect && this.dom.monthSelect.options) {
+      Array.from(this.dom.monthSelect.options).forEach(opt => {
+        if (opt && /^\d{4}-(0[1-9]|1[0-2])$/.test(opt.value)) keys.add(opt.value);
+      });
+    }
+    const curKey = this._getCurrentPeriodKey();
+    keys.add(curKey);
+    keys.add(getPrevPeriodKey(curKey));
+    keys.add(getNextPeriodKey(curKey));
+    if (selectedKey) {
+      keys.add(selectedKey);
+      const p = getPrevPeriodKey(selectedKey);
+      const n = getNextPeriodKey(selectedKey);
+      if (p) keys.add(p);
+      if (n) keys.add(n);
+    }
+    const sorted = Array.from(keys).filter(Boolean).sort();
+    sel.innerHTML = sorted
+      .map(k => `<option value="${escapeHtml(k)}"${k === selectedKey ? ' selected' : ''}>${escapeHtml(formatPeriodShort(k))}</option>`)
+      .join('');
+    sel.value = selectedKey;
+  }
 
-    const periodKey = this._getCurrentPeriodKey();
+  async _getSwapModalRosterData(periodKey) {
+    const liveKey = this._getCurrentPeriodKey();
+    if (periodKey === liveKey) {
+      return {
+        isLiveGrid: true,
+        year: this.state.currentYear,
+        month: this.state.currentMonth,
+        totalDays: this.state.totalDays,
+        gridRoster: this.state.gridRoster || [],
+        lockedCells: this.state.lockedCells || {}
+      };
+    }
+
+    if (!this._swapModalRosterCache) this._swapModalRosterCache = new Map();
+    if (this._swapModalRosterCache.has(periodKey)) {
+      return this._swapModalRosterCache.get(periodKey);
+    }
+
+    const parsed = parsePeriodKey(periodKey);
+    const year = parsed.year;
+    const month = parsed.month;
+    const totalDays = daysInMonth(year, month);
+    let gridRoster = [];
+
+    try {
+      const remoteDoc = await this.atlasService.getRoster(periodKey);
+      if (remoteDoc && Array.isArray(remoteDoc.engineers) && remoteDoc.engineers.length > 0) {
+        const remoteEngineers = dedupeByUsername(remoteDoc.engineers.map(e => normalizeRosterRow(e, false)));
+        gridRoster = this.sortGridRosterByWeekOffs(
+          this.filterGridEngineersForPeriod(remoteEngineers, year, month)
+        );
+      }
+    } catch (err) {
+      console.warn(`[SwapData] Remote fetch failed for ${periodKey}:`, err);
+    }
+
+    if (gridRoster.length === 0 && typeof localStorage !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(`rosterx_grid_${periodKey}`);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr) && arr.length > 0) {
+            const norm = dedupeByUsername(arr.map(e => normalizeRosterRow(e, false)));
+            gridRoster = this.sortGridRosterByWeekOffs(
+              this.filterGridEngineersForPeriod(norm, year, month)
+            );
+          }
+        }
+      } catch (e) {
+        console.warn('[SwapData] Local fallback parse failed:', e);
+      }
+    }
+
+    let lockedCells = {};
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const rawLocks = localStorage.getItem(`rosterx_locks_${periodKey}`);
+        if (rawLocks) lockedCells = JSON.parse(rawLocks) || {};
+      } catch (e) {
+        lockedCells = {};
+      }
+    }
+
+    const data = { isLiveGrid: false, year, month, totalDays, gridRoster, lockedCells };
+    this._swapModalRosterCache.set(periodKey, data);
+    return data;
+  }
+
+  async switchSwapDataModalMonth(periodKey) {
+    if (!periodKey || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) return;
+    const body = this.dom.swapDataModalBody;
+    if (!body) return;
+
+    this._swapModalPeriodKey = periodKey;
+    this._populateSwapModalMonthSelect(periodKey);
+
     const nextKey = getNextPeriodKey(periodKey);
     const periodLabel = formatPeriodShort(periodKey);
     const nextLabel = formatPeriodShort(nextKey);
-
     if (this.dom.swapDataModalTitle) {
       this.dom.swapDataModalTitle.textContent = `Swap Data — ${periodLabel}`;
     }
     if (this.dom.swapDataModalSubtitle) {
-      this.dom.swapDataModalSubtitle.textContent = `Pair-wise swap balance, pending re-assignments & carry forward to ${nextLabel}`;
+      this.dom.swapDataModalSubtitle.textContent = `Direct & cross-swap ledger, pending re-assignments & carry forward to ${nextLabel}`;
     }
     if (this.dom.btnSwapCarryAllPending) {
       this.dom.btnSwapCarryAllPending.classList.add('hidden');
       this.dom.btnSwapCarryAllPending.classList.remove('inline-flex');
     }
 
-    modal.classList.remove('hidden');
+    const isLive = periodKey === this._getCurrentPeriodKey();
+    if (this.dom.swapModalSourceBadge) {
+      this.dom.swapModalSourceBadge.classList.remove('hidden');
+      if (isLive) {
+        this.dom.swapModalSourceBadge.textContent = 'Live Grid';
+        this.dom.swapModalSourceBadge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0 bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800';
+      } else {
+        this.dom.swapModalSourceBadge.textContent = 'Saved DB';
+        this.dom.swapModalSourceBadge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700';
+      }
+    }
+
     setBusy(body, true);
     body.innerHTML = renderAuditStreamSkeleton(4);
 
+    let rosterData;
     try {
-      await this.refreshSwapCarryCache(periodKey);
+      const [_, loadedRoster] = await Promise.all([
+        this.refreshSwapCarryCache(periodKey),
+        this._getSwapModalRosterData(periodKey)
+      ]);
+      rosterData = loadedRoster;
     } finally {
       setBusy(body, false);
     }
 
-    this.renderSwapDataModal(periodKey);
+    // Ignore stale async response if user switched again while loading
+    if (this._swapModalPeriodKey !== periodKey) return;
+    this._swapModalRosterData = rosterData;
+    this.renderSwapDataModal(periodKey, rosterData);
   }
 
-  _buildCarryPayloadFromPair(pair, fromMonth, toMonth) {
+  async openSwapDataModal() {
+    const modal = this.dom.swapDataModal;
+    const body = this.dom.swapDataModalBody;
+    if (!modal || !body) return;
+
+    // Clear remote preview cache on fresh open so DB changes always reflect
+    if (this._swapModalRosterCache) this._swapModalRosterCache.clear();
+    modal.classList.remove('hidden');
+    await this.switchSwapDataModalMonth(this._getCurrentPeriodKey());
+  }
+
+  _buildCarryPayloadFromPair(pair, fromMonth, toMonth, note = '') {
     return {
       from_month: fromMonth,
       to_month: toMonth,
@@ -9093,24 +9243,26 @@ class RosterXApp {
       owed_to: pair.owedTo.key,
       owed_to_name: pair.owedTo.name,
       swap_code: pair.swapCode || '',
-      days_count: pair.pendingDays,
-      source_dates: pair.sourceDates || []
+      days_count: pair.pendingDays || pair.transferDays || 1,
+      source_dates: pair.sourceDates || [],
+      note: note || ''
     };
   }
 
-  async carryForwardPendingPair(pair) {
+  async carryForwardPendingPair(pair, customNote = '') {
     if (!pair) return;
-    const periodKey = this._getCurrentPeriodKey();
+    const periodKey = this._swapModalPeriodKey || this._getCurrentPeriodKey();
     const nextKey = getNextPeriodKey(periodKey);
     const nextLabel = formatPeriodShort(nextKey);
+    const days = pair.pendingDays || pair.transferDays || 1;
     const res = await this.atlasService.saveSwapCarryForwards([
-      this._buildCarryPayloadFromPair(pair, periodKey, nextKey)
+      this._buildCarryPayloadFromPair(pair, periodKey, nextKey, customNote)
     ]);
     if (res && res.success) {
       await this.refreshSwapCarryCache(periodKey);
       if (this._swapCarryCache) this._swapCarryCache.delete(nextKey);
       this.renderSwapDataModal(periodKey);
-      this.showToast(`Carried ${pair.owedBy.name} → ${pair.owedTo.name} (${pair.pendingDays}d) to ${nextLabel}`);
+      this.showToast(`Carried ${pair.owedBy.name} → ${pair.owedTo.name} (${days}d) to ${nextLabel}`);
     } else {
       this.showToast((res && res.message) || 'Failed to carry forward swap', 'error');
     }
@@ -9142,7 +9294,7 @@ class RosterXApp {
 
   async updateSwapCarryStatus(carryId, status) {
     if (!carryId) return;
-    const periodKey = this._getCurrentPeriodKey();
+    const periodKey = this._swapModalPeriodKey || this._getCurrentPeriodKey();
     const res = await this.atlasService.updateSwapCarryForwardStatus(carryId, status);
     if (res && res.success) {
       await this.refreshSwapCarryCache(periodKey);
@@ -9161,6 +9313,11 @@ class RosterXApp {
   }
 
   resolveUnmappedSwapCell(engIndex, dayIndex, newCode) {
+    const liveKey = this._getCurrentPeriodKey();
+    if (this._swapModalPeriodKey && this._swapModalPeriodKey !== liveKey) {
+      this.showToast('Switch the main grid to this month to edit cells directly.', 'error');
+      return;
+    }
     const row = Array.isArray(this.state.gridRoster) ? this.state.gridRoster[engIndex] : null;
     if (!row || !Array.isArray(row.shifts) || dayIndex < 0 || dayIndex >= this.state.totalDays) return;
     const targetCode = String(newCode || '').trim().toUpperCase();
@@ -9179,27 +9336,43 @@ class RosterXApp {
     this.saveCurrentGridRoster();
     this.renderRoster();
     this.atlasService.notifyStatusChange('unsaved');
-    this.renderSwapDataModal(this._getCurrentPeriodKey());
+    this.renderSwapDataModal(liveKey);
     this.showToast(`Mapped ${engName} Day ${dayNum} to [${targetCode}] — click Save & Publish to sync.`);
   }
 
-  renderSwapDataModal(periodKey = this._getCurrentPeriodKey()) {
+  renderSwapDataModal(periodKey = this._swapModalPeriodKey || this._getCurrentPeriodKey(), rosterDataOverride = null) {
     const body = this.dom.swapDataModalBody;
     if (!body) return;
 
+    const liveKey = this._getCurrentPeriodKey();
+    const isViewingLive = periodKey === liveKey;
+    const parsed = parsePeriodKey(periodKey);
+    const activeData = rosterDataOverride || (isViewingLive
+      ? {
+          isLiveGrid: true,
+          year: this.state.currentYear,
+          month: this.state.currentMonth,
+          totalDays: this.state.totalDays,
+          gridRoster: this.state.gridRoster || [],
+          lockedCells: this.state.lockedCells || {}
+        }
+      : (this._swapModalRosterData && this._swapModalRosterData.year === parsed.year && this._swapModalRosterData.month === parsed.month
+          ? this._swapModalRosterData
+          : { isLiveGrid: false, year: parsed.year, month: parsed.month, totalDays: daysInMonth(parsed.year, parsed.month), gridRoster: [], lockedCells: {} }));
+
     const cached = this._getCachedSwapCarry(periodKey);
     const ledger = computeMonthSwapLedger({
-      year: this.state.currentYear,
-      month: this.state.currentMonth,
-      totalDays: this.state.totalDays,
-      gridRoster: this.state.gridRoster || [],
+      year: activeData.year,
+      month: activeData.month,
+      totalDays: activeData.totalDays,
+      gridRoster: activeData.gridRoster || [],
       engineersList: this.state.engineersList || [],
-      lockedCells: this.state.lockedCells || {},
+      lockedCells: activeData.lockedCells || {},
       carriedIn: cached.carried_in || [],
       carriedOut: cached.carried_out || []
     });
     this._lastSwapLedger = ledger;
-    this.updateSwapDataBadge();
+    if (isViewingLive) this.updateSwapDataBadge();
 
     const activeAuthUser = (window.authService && window.authService.getCurrentUser()) || null;
     const isAdmin = Boolean(activeAuthUser && (activeAuthUser.role === 'admin' || activeAuthUser.role === 'administrator' || activeAuthUser.username === 'admin'));
@@ -9219,33 +9392,48 @@ class RosterXApp {
 
     const fmtDateShort = (iso) => {
       const m = String(iso || '').match(/^\d{4}-(\d{2})-(\d{2})$/);
-      if (!m) return iso;
+      if (!m) return String(iso || '—');
       const d = Number(m[2]);
       const mo = Number(m[1]);
       const shortNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
       return `${d} ${shortNames[mo - 1] || ''}`.trim();
     };
 
+    const crossCount = (ledger.crossSwapCycles?.length || 0) + (ledger.crossSwapSuggestions?.length || 0);
+    const directBalancedLegs = (ledger.pairedRows || []).filter(r => r.matchType === 'direct').length;
+    const crossBalancedLegs = (ledger.pairedRows || []).filter(r => r.matchType === 'cross_swap').length;
     const kpiHtml = `
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-        <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+        <div class="p-2.5 sm:p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
           <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Swaps</div>
           <div class="text-xl font-black text-slate-900 dark:text-white font-mono mt-0.5">${ledger.totalSwaps}</div>
         </div>
-        <div class="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60">
-          <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Balanced Pairs</div>
-          <div class="text-xl font-black text-emerald-800 dark:text-emerald-200 font-mono mt-0.5">${ledger.balancedPairs.length}</div>
+        <div class="p-2.5 sm:p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Balanced Legs</div>
+          <div class="text-xl font-black text-emerald-800 dark:text-emerald-200 font-mono mt-0.5">${directBalancedLegs * 2 + crossBalancedLegs}</div>
         </div>
-        <div class="p-3 rounded-xl ${ledger.pendingCount > 0 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'} border">
+        <div class="p-2.5 sm:p-3 rounded-xl ${crossCount > 0 ? 'bg-cyan-50 dark:bg-cyan-950/35 border-cyan-300 dark:border-cyan-700' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'} border">
+          <div class="text-[10px] font-bold uppercase tracking-wider ${crossCount > 0 ? 'text-cyan-800 dark:text-cyan-300' : 'text-slate-500 dark:text-slate-400'}">Cross-Swaps</div>
+          <div class="text-xl font-black ${crossCount > 0 ? 'text-cyan-900 dark:text-cyan-200' : 'text-slate-800 dark:text-slate-200'} font-mono mt-0.5">${crossCount}</div>
+        </div>
+        <div class="p-2.5 sm:p-3 rounded-xl ${ledger.pendingCount > 0 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'} border">
           <div class="text-[10px] font-bold uppercase tracking-wider ${ledger.pendingCount > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}">Pending Swaps</div>
           <div class="text-xl font-black ${ledger.pendingCount > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-slate-800 dark:text-slate-200'} font-mono mt-0.5">${ledger.pendingCount}</div>
         </div>
-        <div class="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60">
+        <div class="p-2.5 sm:p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 col-span-2 sm:col-span-1">
           <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Carried In</div>
           <div class="text-xl font-black text-indigo-800 dark:text-indigo-200 font-mono mt-0.5">${ledger.carriedInTotal}d</div>
         </div>
       </div>
     `;
+
+    // Notice when viewing a saved month with no roster data yet
+    const emptyMonthNotice = (!isViewingLive && (!activeData.gridRoster || activeData.gridRoster.length === 0)) ? `
+      <div class="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
+        <i class="ph ph-info text-base shrink-0 text-slate-500"></i>
+        <span>No saved roster found for <strong>${escapeHtml(formatPeriodShort(periodKey))}</strong>. Showing carried-in / carried-out records only.</span>
+      </div>
+    ` : '';
 
     // Highlighted Pending Section (pending pairs + unmapped codes)
     let pendingCardsHtml = '';
@@ -9255,7 +9443,7 @@ class RosterXApp {
           <i class="ph-fill ph-check-circle text-emerald-600 dark:text-emerald-400 text-xl shrink-0"></i>
           <div>
             <p class="font-bold">All swaps are balanced for ${escapeHtml(formatPeriodShort(periodKey))}!</p>
-            <p class="text-[11px] opacity-85">No pending swaps require re-assignment or carry forward.</p>
+            <p class="text-[11px] opacity-85">Direct pairs and closed cross-swap cycles clear all obligations.</p>
           </div>
         </div>
       `;
@@ -9314,7 +9502,7 @@ class RosterXApp {
             const pName = toProperCase(e.name || e.full_name || e.username || 'Team Member');
             return `<option value="${escapeHtml(pCode)}">${escapeHtml(pName)} (${escapeHtml(pCode)})</option>`;
           }).join('');
-        const fixControlsHtml = (isAdmin && Number.isInteger(ev.engIndex) && Number.isInteger(ev.dayIndex)) ? `
+        const fixControlsHtml = (isAdmin && isViewingLive && Number.isInteger(ev.engIndex) && Number.isInteger(ev.dayIndex)) ? `
           <div class="flex flex-wrap items-center gap-1.5 shrink-0">
             <select data-unmapped-idx="${uIdx}" class="sel-map-orphan rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
               <option value="">Map to engineer…</option>
@@ -9323,7 +9511,7 @@ class RosterXApp {
             </select>
             <button type="button" data-unmapped-idx="${uIdx}" class="btn-apply-orphan-map px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition cursor-pointer">Apply</button>
           </div>
-        ` : '';
+        ` : (isAdmin && !isViewingLive ? `<span class="text-[10px] text-rose-700/80 dark:text-rose-300/80 italic">Open month on main grid to edit</span>` : '');
         return `
         <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/35 border-2 border-rose-300 dark:border-rose-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex flex-wrap items-center gap-1.5">
@@ -9341,30 +9529,59 @@ class RosterXApp {
       pendingCardsHtml = `<div class="space-y-2">${pairCards}${unmappedCards}</div>`;
     }
 
-    // Balanced Pairs Section
-    const balancedHtml = ledger.balancedPairs.length === 0 ? '' : `
+    // Cross-Swap Section: Auto-balanced cycles + Actionable open chain suggestions
+    const cycles = ledger.crossSwapCycles || [];
+    const suggestions = ledger.crossSwapSuggestions || [];
+    const crossSwapHtml = (cycles.length === 0 && suggestions.length === 0) ? '' : `
       <div class="space-y-2">
-        <h4 class="text-xs font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-          <i class="ph-fill ph-scales text-sm"></i> Balanced Pairs (${ledger.balancedPairs.length})
+        <h4 class="text-xs font-black uppercase tracking-wider text-cyan-800 dark:text-cyan-300 flex items-center gap-1.5">
+          <i class="ph-fill ph-git-branch text-sm"></i> Cross-Swap Chains &amp; Cycles (${cycles.length + suggestions.length})
         </h4>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          ${ledger.balancedPairs.map(bp => `
-            <div class="p-2.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between gap-2 text-xs">
-              <div class="min-w-0 truncate">
-                <span class="font-bold text-slate-900 dark:text-white">${escapeHtml(bp.first.name)}</span>
-                <span class="text-emerald-600 dark:text-emerald-400 mx-1">⇄</span>
-                <span class="font-bold text-slate-900 dark:text-white">${escapeHtml(bp.second.name)}</span>
+        <div class="space-y-2">
+          ${cycles.map(c => `
+            <div class="p-3 rounded-xl bg-cyan-50/80 dark:bg-cyan-950/30 border border-cyan-300 dark:border-cyan-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded-full bg-cyan-600 text-white text-[10px] font-black uppercase">${c.length}-way Balanced</span>
+                <span class="font-bold text-slate-900 dark:text-white">${escapeHtml(c.fullSummary)}</span>
               </div>
-              <span class="px-2 py-0.5 rounded-full bg-emerald-200/80 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200 text-[10px] font-black font-mono shrink-0">
-                ${bp.firstTookCount + bp.carriedInFirstToSecondCount} ↔ ${bp.secondTookCount + bp.carriedInSecondToFirstCount}
-              </span>
+              <span class="text-[11px] text-cyan-800 dark:text-cyan-300 font-semibold">Auto-canceled all ${c.length} legs</span>
             </div>
           `).join('')}
+          ${suggestions.map((sug, sIdx) => {
+            const carriedOut = sug.carriedOutDoc;
+            const chainExplain = sug.chainEdges.map(e => `${e.from.name.split(' ')[0]}→${e.to.name.split(' ')[0]}`).join(' & ');
+            const sugBtns = isAdmin ? `
+              <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button type="button" data-sug-idx="${sIdx}" class="btn-carry-cross-sug px-2.5 py-1 rounded-lg ${carriedOut ? 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-cyan-600 hover:bg-cyan-500 text-white'} text-[11px] font-black flex items-center gap-1 shadow-xs transition cursor-pointer">
+                  <i class="ph ph-arrows-merge font-bold"></i> ${carriedOut ? 'Update Cross-Swap' : `Carry ${escapeHtml(sug.owedBy.name.split(' ')[0])} → ${escapeHtml(sug.owedTo.name.split(' ')[0])} (${sug.transferDays}d)`}
+                </button>
+                ${carriedOut ? `<button type="button" data-delete-carry-id="${escapeHtml(carriedOut.carry_id)}" class="btn-delete-carry px-2 py-1 rounded-lg bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[11px] font-bold transition cursor-pointer">Undo</button>` : ''}
+              </div>
+            ` : '';
+            return `
+              <div class="p-3 rounded-xl bg-cyan-50/60 dark:bg-cyan-950/25 border border-dashed border-cyan-400 dark:border-cyan-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="space-y-0.5 min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 text-[10px] font-black uppercase">Suggestion</span>
+                    <strong class="text-slate-900 dark:text-white">${escapeHtml(sug.owedBy.name)}</strong>
+                    <span class="text-cyan-800 dark:text-cyan-300 font-bold">can swap with</span>
+                    <strong class="text-slate-900 dark:text-white">${escapeHtml(sug.owedTo.name)}</strong>
+                    <span class="px-1.5 py-0.5 rounded bg-cyan-600/15 text-cyan-900 dark:text-cyan-200 font-mono text-[10px] font-black">${sug.transferDays}d</span>
+                    ${carriedOut ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">Carried → ${escapeHtml(nextLabel)}</span>` : ''}
+                  </div>
+                  <div class="text-[11px] text-slate-600 dark:text-slate-300">
+                    Chain: <strong>${escapeHtml(sug.chainShort)}</strong> · Clears ${escapeHtml(chainExplain)} (${sug.transferDays}d)
+                  </div>
+                </div>
+                ${sugBtns}
+              </div>
+            `;
+          }).join('')}
         </div>
       </div>
     `;
 
-    // Settled Carry-ins (collapsed neatly if present)
+    // Settled Carry-ins (if present)
     const settledHtml = ledger.carriedInSettled.length === 0 ? '' : `
       <div class="space-y-1.5">
         <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Settled Carry-Ins (${ledger.carriedInSettled.length})</h4>
@@ -9379,43 +9596,96 @@ class RosterXApp {
       </div>
     `;
 
-    // Chronological Swap Events Table
-    const eventsHtml = ledger.events.length === 0 ? `
+    // Side-by-Side Paired Swap Dates Log (replaces Balanced Pairs + single-event list)
+    const pairedRows = ledger.pairedRows || [];
+    const renderLegDate = (leg) => {
+      if (!leg) return '—';
+      if (leg.isCarryIn) {
+        return `${escapeHtml(formatPeriodShort(leg.fromMonth))} <span class="text-[9px] text-indigo-600 dark:text-indigo-400 font-sans font-bold">(In)</span>`;
+      }
+      return `${escapeHtml(fmtDateShort(leg.dateIso))}${leg.isLocked ? ' 🔒' : ''}`;
+    };
+
+    const pairedLogHtml = pairedRows.length === 0 ? `
       <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
-        No swap shift codes (SW*) found on the grid for ${escapeHtml(formatPeriodShort(periodKey))}.
+        No swap shift codes (SW*) found for ${escapeHtml(formatPeriodShort(periodKey))}.
       </div>
     ` : `
       <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
-        <table class="w-full text-left text-xs border-collapse">
-          <thead class="bg-slate-100 dark:bg-slate-800 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-300">
-            <tr>
-              <th class="px-3 py-2 font-black">Date</th>
-              <th class="px-3 py-2 font-black">Engineer (Off)</th>
-              <th class="px-3 py-2 font-black">Code</th>
-              <th class="px-3 py-2 font-black">Covered By</th>
-              <th class="px-3 py-2 font-black text-right">Status</th>
+        <table class="w-full text-left text-[11px] sm:text-xs border-collapse">
+          <thead>
+            <tr class="bg-slate-100/90 dark:bg-slate-800/90 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
+              <th colspan="4" class="px-2.5 py-1.5 font-black text-indigo-700 dark:text-indigo-300 border-r border-slate-300 dark:border-slate-600">Given Swap (Engineer Off)</th>
+              <th colspan="4" class="px-2.5 py-1.5 font-black text-emerald-700 dark:text-emerald-300">Return / Balance Swap</th>
+            </tr>
+            <tr class="bg-slate-50 dark:bg-slate-800/60 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+              <th class="px-2.5 py-1.5 font-black whitespace-nowrap">Date</th>
+              <th class="px-2.5 py-1.5 font-black">Engineer</th>
+              <th class="px-2.5 py-1.5 font-black">Code</th>
+              <th class="px-2.5 py-1.5 font-black border-r border-slate-300 dark:border-slate-600">Covered By</th>
+              <th class="px-2.5 py-1.5 font-black whitespace-nowrap">Return Date</th>
+              <th class="px-2.5 py-1.5 font-black">Returned By</th>
+              <th class="px-2.5 py-1.5 font-black">Code</th>
+              <th class="px-2.5 py-1.5 font-black text-right">Status</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-900">
-            ${ledger.events.map(ev => `
-              <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                <td class="px-3 py-1.5 font-mono font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">${escapeHtml(fmtDateShort(ev.dateIso))}${ev.isLocked ? ' 🔒' : ''}</td>
-                <td class="px-3 py-1.5 font-bold text-slate-900 dark:text-white">${escapeHtml(ev.takerName)}</td>
-                <td class="px-3 py-1.5"><span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 font-mono text-[10px] font-black">${escapeHtml(ev.code)}</span></td>
-                <td class="px-3 py-1.5 text-slate-700 dark:text-slate-300">${escapeHtml(ev.coverName)}</td>
-                <td class="px-3 py-1.5 text-right whitespace-nowrap">
-                  ${ev.isMapped
-                    ? '<span class="px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 text-[10px] font-bold">Tracked</span>'
-                    : '<span class="px-1.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 text-[10px] font-black">Unmapped</span>'}
+            ${pairedRows.map(row => {
+              const l = row.left;
+              const r = row.right;
+              const rowClass = row.matchType === 'cross_swap'
+                ? 'bg-cyan-50/45 dark:bg-cyan-950/20 hover:bg-cyan-50/80 dark:hover:bg-cyan-950/35'
+                : row.matchType === 'pending'
+                  ? 'bg-amber-50/60 dark:bg-amber-950/20 hover:bg-amber-50 dark:hover:bg-amber-950/35'
+                  : row.matchType === 'unmapped'
+                    ? 'bg-rose-50/60 dark:bg-rose-950/20 hover:bg-rose-50 dark:hover:bg-rose-950/35'
+                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/50';
+
+              let statusBadge = '';
+              if (row.matchType === 'direct') {
+                statusBadge = '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">Balanced</span>';
+              } else if (row.matchType === 'cross_swap') {
+                statusBadge = `<span class="px-1.5 py-0.5 rounded-full bg-cyan-100 dark:bg-cyan-950 text-cyan-800 dark:text-cyan-300 text-[10px] font-bold" title="${escapeHtml(row.cycleSummary)}">Cross-Swap (${row.cycleLength}w)</span>`;
+              } else if (row.matchType === 'pending') {
+                statusBadge = row.carriedOutDoc
+                  ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">Carried → ${escapeHtml(nextLabel)}</span>`
+                  : '<span class="px-1.5 py-0.5 rounded-full bg-amber-200 dark:bg-amber-900/70 text-amber-950 dark:text-amber-200 text-[10px] font-black">Pending</span>';
+              } else {
+                statusBadge = '<span class="px-1.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 text-[10px] font-black">Unmapped</span>';
+              }
+
+              const rightCells = r ? `
+                <td class="px-2.5 py-1.5 font-mono font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">${renderLegDate(r)}</td>
+                <td class="px-2.5 py-1.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">${escapeHtml(r.takerName)}</td>
+                <td class="px-2.5 py-1.5"><span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 font-mono text-[10px] font-black">${escapeHtml(r.code)}</span></td>
+              ` : `
+                <td colspan="3" class="px-2.5 py-1.5 italic text-[11px] ${row.matchType === 'unmapped' ? 'text-rose-700 dark:text-rose-300' : 'text-amber-800 dark:text-amber-300'}">
+                  ${row.matchType === 'unmapped'
+                    ? (l.isSelf ? 'Self-reference — remap required' : 'No matching engineer swap code')
+                    : (row.carriedOutDoc
+                        ? `Carried forward to ${escapeHtml(nextLabel)} (awaiting ${escapeHtml(l.coverName)})`
+                        : `Awaiting return swap from ${escapeHtml(l.coverName)}`)}
                 </td>
-              </tr>
-            `).join('')}
+              `;
+
+              return `
+                <tr class="${rowClass}">
+                  <td class="px-2.5 py-1.5 font-mono font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">${renderLegDate(l)}</td>
+                  <td class="px-2.5 py-1.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">${escapeHtml(l.takerName)}</td>
+                  <td class="px-2.5 py-1.5"><span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 font-mono text-[10px] font-black">${escapeHtml(l.code)}</span></td>
+                  <td class="px-2.5 py-1.5 text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-200 dark:border-slate-700">${escapeHtml(l.coverName)}</td>
+                  ${rightCells}
+                  <td class="px-2.5 py-1.5 text-right whitespace-nowrap">${statusBadge}</td>
+                </tr>
+              `;
+            }).join('')}
           </tbody>
         </table>
       </div>
     `;
 
     body.innerHTML = `
+      ${emptyMonthNotice}
       ${kpiHtml}
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
@@ -9426,13 +9696,13 @@ class RosterXApp {
         </div>
         ${pendingCardsHtml}
       </div>
-      ${balancedHtml}
+      ${crossSwapHtml}
       ${settledHtml}
       <div class="space-y-2">
         <h4 class="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-          <i class="ph ph-calendar-dots text-sm"></i> Swap Dates Log (${ledger.events.length})
+          <i class="ph ph-columns text-sm"></i> Swap Dates Log — Side by Side (${pairedRows.length})
         </h4>
-        ${eventsHtml}
+        ${pairedLogHtml}
       </div>
     `;
     triggerReveal(body);
@@ -9444,6 +9714,14 @@ class RosterXApp {
         if (!pair) return;
         btn.disabled = true;
         await this.carryForwardPendingPair(pair);
+      });
+    });
+    body.querySelectorAll('.btn-carry-cross-sug').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const sug = ledger.crossSwapSuggestions[Number(btn.dataset.sugIdx)];
+        if (!sug) return;
+        btn.disabled = true;
+        await this.carryForwardPendingPair(sug, `Cross-swap simplifying: ${sug.chainShort}`);
       });
     });
     body.querySelectorAll('.btn-delete-carry').forEach(btn => {

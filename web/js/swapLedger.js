@@ -232,54 +232,349 @@ export function computeMonthSwapLedger({
     carriedOutMap.set(key, item);
   });
 
-  // 4. Evaluate balance per pair
-  const pendingPairs = [];
+  // 4. Build directed debt legs (grid swaps + active carried-in entries) and run:
+  //    Stage A: Direct mutual pair matching (2-cycles: A <-> B)
+  //    Stage B: Shortest-cycle closed cross-swap cancellation (any length >= 3: A -> B -> C -> A)
+  //    Stage C: Residual direct pending pairs
+  //    Stage D: Open cross-swap chain suggestions (A -> B -> ... -> Z)
+  const pairedRows = [];
   const balancedPairs = [];
+  const residualEdges = new Map(); // edgeKey ("from|to") -> { from, to, legs: [] }
 
+  const makeCarryInLegs = (item, fromEntry, toEntry) => {
+    const count = Math.max(1, Number(item.days_count) || 1);
+    const srcDates = Array.isArray(item.source_dates) ? item.source_dates : [];
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      out.push({
+        source: 'carried_in',
+        day: 0,
+        dateIso: srcDates[i] || srcDates[0] || `${item.from_month || ''}`,
+        fromMonth: item.from_month || '',
+        code: normalizeSwapCode(item.swap_code || toEntry.code || ''),
+        isLocked: false,
+        isMapped: true,
+        isSelf: false,
+        isCarryIn: true,
+        carryId: item.carry_id || '',
+        carryDoc: item,
+        takerKey: fromEntry.key,
+        takerName: fromEntry.name,
+        takerRawName: fromEntry.name,
+        coverKey: toEntry.key,
+        coverName: toEntry.name,
+        coverCode: toEntry.code || normalizeSwapCode(item.swap_code || '')
+      });
+    }
+    return out;
+  };
+
+  const addResidualEdge = (fromEntry, toEntry, legList) => {
+    if (!legList || legList.length === 0) return;
+    const edgeKey = `${fromEntry.key}|${toEntry.key}`;
+    if (!residualEdges.has(edgeKey)) {
+      residualEdges.set(edgeKey, { from: fromEntry, to: toEntry, legs: [] });
+    }
+    residualEdges.get(edgeKey).legs.push(...legList);
+  };
+
+  // Stage A: Direct mutual pair matching (FIFO within each pair)
   pairs.forEach(bucket => {
-    const ci12 = bucket.carriedInFirstToSecond.reduce((acc, x) => acc + Math.max(1, Number(x.days_count) || 1), 0);
-    const ci21 = bucket.carriedInSecondToFirst.reduce((acc, x) => acc + Math.max(1, Number(x.days_count) || 1), 0);
-    const total12 = bucket.firstTookFromSecond.length + ci12;
-    const total21 = bucket.secondTookFromFirst.length + ci21;
-    const net = total12 - total21; // >0 => first owes second; <0 => second owes first
+    const ci12Legs = bucket.carriedInFirstToSecond.flatMap(item => makeCarryInLegs(item, bucket.first, bucket.second));
+    const ci21Legs = bucket.carriedInSecondToFirst.flatMap(item => makeCarryInLegs(item, bucket.second, bucket.first));
+    const legs12 = [...ci12Legs, ...bucket.firstTookFromSecond].sort((a, b) => (a.day || 0) - (b.day || 0));
+    const legs21 = [...ci21Legs, ...bucket.secondTookFromFirst].sort((a, b) => (a.day || 0) - (b.day || 0));
 
-    if (net === 0) {
+    const matchCount = Math.min(legs12.length, legs21.length);
+    for (let i = 0; i < matchCount; i++) {
+      pairedRows.push({
+        matchType: 'direct',
+        status: 'balanced',
+        left: legs12[i],
+        right: legs21[i],
+        cycleId: null,
+        cycleLength: 2,
+        cycleSummary: '',
+        carriedOutDoc: null
+      });
+    }
+
+    const rem12 = legs12.slice(matchCount);
+    const rem21 = legs21.slice(matchCount);
+    if (rem12.length > 0) addResidualEdge(bucket.first, bucket.second, rem12);
+    if (rem21.length > 0) addResidualEdge(bucket.second, bucket.first, rem21);
+
+    if (rem12.length === 0 && rem21.length === 0) {
       balancedPairs.push({
         pairKey: bucket.pairKey,
         first: bucket.first,
         second: bucket.second,
         firstTookCount: bucket.firstTookFromSecond.length,
         secondTookCount: bucket.secondTookFromFirst.length,
-        carriedInFirstToSecondCount: ci12,
-        carriedInSecondToFirstCount: ci21,
+        carriedInFirstToSecondCount: ci12Legs.length,
+        carriedInSecondToFirstCount: ci21Legs.length,
         firstDates: bucket.firstTookFromSecond.map(e => e.dateIso),
         secondDates: bucket.secondTookFromFirst.map(e => e.dateIso)
       });
-    } else {
-      const owedBy = net > 0 ? bucket.first : bucket.second;
-      const owedTo = net > 0 ? bucket.second : bucket.first;
-      const pendingDays = Math.abs(net);
-      const gridDates = (net > 0 ? bucket.firstTookFromSecond : bucket.secondTookFromFirst).map(e => e.dateIso);
-      const carriedInEntries = net > 0 ? bucket.carriedInFirstToSecond : bucket.carriedInSecondToFirst;
-      const carriedInDates = carriedInEntries.flatMap(x => Array.isArray(x.source_dates) ? x.source_dates : []);
-      const carriedOutDoc = carriedOutMap.get(`${owedBy.key}|${owedTo.key}`) || null;
-      const swapCode = owedTo.code || String(getEngineerSwapCode(owedTo.name, engineersList) || '').toUpperCase();
+    }
+  });
 
-      pendingPairs.push({
-        pairKey: bucket.pairKey,
-        owedBy,
-        owedTo,
-        swapCode,
-        pendingDays,
-        firstTookCount: net > 0 ? bucket.firstTookFromSecond.length : bucket.secondTookFromFirst.length,
-        counterTookCount: net > 0 ? bucket.secondTookFromFirst.length : bucket.firstTookFromSecond.length,
-        carriedInDays: net > 0 ? ci12 : ci21,
-        carriedInEntries,
-        sourceDates: Array.from(new Set([...gridDates, ...carriedInDates])).sort(),
-        gridDates,
-        carriedOutDoc
+  // Helper: build adjacency list from residualEdges with non-empty legs
+  const buildAdjacency = () => {
+    const adj = new Map();
+    const nodes = new Map();
+    residualEdges.forEach((edge) => {
+      if (edge.legs.length === 0) return;
+      nodes.set(edge.from.key, edge.from);
+      nodes.set(edge.to.key, edge.to);
+      if (!adj.has(edge.from.key)) adj.set(edge.from.key, []);
+      adj.get(edge.from.key).push(edge.to.key);
+    });
+    return { adj, nodes };
+  };
+
+  // Helper: find shortest directed cycle (length >= 3) via BFS
+  const findShortestCycle = () => {
+    const { adj, nodes } = buildAdjacency();
+    const nodeKeys = Array.from(nodes.keys()).sort();
+    let bestCycle = null;
+
+    for (const start of nodeKeys) {
+      const neighbors = adj.get(start) || [];
+      for (const firstNext of neighbors) {
+        if (firstNext === start) continue;
+        // BFS from firstNext looking for a path back to start
+        const queue = [[firstNext]];
+        const visited = new Set([firstNext]);
+        while (queue.length > 0) {
+          const path = queue.shift();
+          const curr = path[path.length - 1];
+          if (bestCycle && path.length + 1 >= bestCycle.length) continue;
+          const nexts = adj.get(curr) || [];
+          for (const nxt of nexts) {
+            if (nxt === start && path.length >= 2) {
+              const candidate = [start, ...path];
+              if (!bestCycle || candidate.length < bestCycle.length) {
+                bestCycle = candidate;
+              }
+              continue;
+            }
+            if (!visited.has(nxt) && nxt !== start && !path.includes(nxt)) {
+              visited.add(nxt);
+              queue.push([...path, nxt]);
+            }
+          }
+        }
+      }
+    }
+    return bestCycle ? { path: bestCycle, nodes } : null;
+  };
+
+  // Stage B: Cancel all closed cross-swap cycles (any length >= 3)
+  const crossSwapCycles = [];
+  let cycleCounter = 0;
+  while (cycleCounter < 50) {
+    const found = findShortestCycle();
+    if (!found) break;
+    cycleCounter += 1;
+    const { path, nodes } = found;
+    const cycleId = `cx_${periodKey}_${cycleCounter}`;
+    const cycleLegs = [];
+    const cycleNodes = path.map(k => nodes.get(k));
+
+    for (let i = 0; i < path.length; i++) {
+      const fromK = path[i];
+      const toK = path[(i + 1) % path.length];
+      const edge = residualEdges.get(`${fromK}|${toK}`);
+      if (!edge || edge.legs.length === 0) break;
+      cycleLegs.push(edge.legs.shift());
+    }
+    if (cycleLegs.length !== path.length) break;
+
+    const cycleSummary = [...cycleNodes.map(n => n.name.split(' ')[0]), cycleNodes[0].name.split(' ')[0]].join(' → ');
+    const cycleObj = {
+      cycleId,
+      length: cycleLegs.length,
+      nodes: cycleNodes,
+      legs: cycleLegs,
+      summary: cycleSummary,
+      fullSummary: [...cycleNodes.map(n => n.name), cycleNodes[0].name].join(' → ')
+    };
+    crossSwapCycles.push(cycleObj);
+
+    // Pair each cycle leg side-by-side with the next compensating leg in the cycle
+    for (let i = 0; i < cycleLegs.length; i++) {
+      const leg = cycleLegs[i];
+      const nextLeg = cycleLegs[(i + 1) % cycleLegs.length];
+      pairedRows.push({
+        matchType: 'cross_swap',
+        status: 'cross_swap',
+        left: leg,
+        right: nextLeg,
+        cycleId,
+        cycleLength: cycleLegs.length,
+        cycleSummary,
+        carriedOutDoc: null
       });
     }
+  }
+
+  // Stage C: Remaining unmatched legs form residual pendingPairs
+  const pendingPairs = [];
+  residualEdges.forEach((edge) => {
+    if (edge.legs.length === 0) return;
+    const owedBy = edge.from;
+    const owedTo = edge.to;
+    const gridLegs = edge.legs.filter(l => !l.isCarryIn);
+    const carryInLegs = edge.legs.filter(l => l.isCarryIn);
+    const carriedInEntries = [];
+    const seenCarryIds = new Set();
+    carryInLegs.forEach(l => {
+      if (l.carryDoc && !seenCarryIds.has(l.carryId)) {
+        seenCarryIds.add(l.carryId);
+        carriedInEntries.push(l.carryDoc);
+      }
+    });
+
+    const pairKey = [owedBy.key, owedTo.key].sort().join('|');
+    const bucket = pairs.get(pairKey);
+    const isFirstToSecond = bucket ? bucket.first.key === owedBy.key : true;
+    const firstTookCount = bucket
+      ? (isFirstToSecond ? bucket.firstTookFromSecond.length : bucket.secondTookFromFirst.length)
+      : gridLegs.length;
+    const counterTookCount = bucket
+      ? (isFirstToSecond ? bucket.secondTookFromFirst.length : bucket.firstTookFromSecond.length)
+      : 0;
+    const gridDates = gridLegs.map(e => e.dateIso).filter(Boolean);
+    const carryInDates = carryInLegs.map(e => e.dateIso).filter(Boolean);
+    const carriedOutDoc = carriedOutMap.get(`${owedBy.key}|${owedTo.key}`) || null;
+    const swapCode = owedTo.code || normalizeSwapCode(getEngineerSwapCode(owedTo.name, engineersList));
+
+    pendingPairs.push({
+      pairKey,
+      owedBy,
+      owedTo,
+      swapCode,
+      pendingDays: edge.legs.length,
+      firstTookCount,
+      counterTookCount,
+      carriedInDays: carryInLegs.length,
+      carriedInEntries,
+      sourceDates: Array.from(new Set([...gridDates, ...carryInDates])).sort(),
+      gridDates,
+      carriedOutDoc
+    });
+
+    edge.legs.forEach(leg => {
+      pairedRows.push({
+        matchType: 'pending',
+        status: carriedOutDoc ? 'carried_out' : 'pending',
+        left: leg,
+        right: null,
+        owedBy,
+        owedTo,
+        cycleId: null,
+        cycleLength: 0,
+        cycleSummary: '',
+        carriedOutDoc
+      });
+    });
+  });
+
+  // Stage D: Detect open cross-swap chain suggestions (A -> B -> ... -> Z) on the residual DAG
+  const crossSwapSuggestions = [];
+  const { adj: dagAdj, nodes: dagNodes } = buildAdjacency();
+  const seenSuggestionKeys = new Set();
+  const MAX_CHAIN_NODES = 6;
+  const MAX_SUGGESTIONS = 12;
+
+  const findChainsFrom = (path) => {
+    if (crossSwapSuggestions.length >= MAX_SUGGESTIONS) return;
+    const currKey = path[path.length - 1];
+    const nexts = dagAdj.get(currKey) || [];
+    for (const nxt of nexts) {
+      if (path.includes(nxt)) continue;
+      const newPath = [...path, nxt];
+      if (newPath.length >= 3) {
+        const startKey = newPath[0];
+        const endKey = newPath[newPath.length - 1];
+        const sugKey = `${startKey}|${endKey}|${newPath.join('>')}`;
+        // Skip if there's already a direct pending edge or duplicate suggestion for the exact same chain
+        if (!seenSuggestionKeys.has(sugKey) && !residualEdges.has(`${startKey}|${endKey}`)) {
+          seenSuggestionKeys.add(sugKey);
+          const chainEdges = [];
+          let minDays = Infinity;
+          for (let i = 0; i < newPath.length - 1; i++) {
+            const e = residualEdges.get(`${newPath[i]}|${newPath[i + 1]}`);
+            if (e && e.legs.length > 0) {
+              chainEdges.push({ from: e.from, to: e.to, days: e.legs.length, legs: e.legs });
+              minDays = Math.min(minDays, e.legs.length);
+            }
+          }
+          if (chainEdges.length === newPath.length - 1 && minDays >= 1 && minDays < Infinity) {
+            const fromEntry = dagNodes.get(startKey);
+            const toEntry = dagNodes.get(endKey);
+            const chainNodes = newPath.map(k => dagNodes.get(k));
+            const chainShort = chainNodes.map(n => n.name.split(' ')[0]).join(' → ');
+            const chainFull = chainNodes.map(n => n.name).join(' → ');
+            const sourceDates = Array.from(new Set(chainEdges.flatMap(ce => ce.legs.map(l => l.dateIso).filter(Boolean)))).sort();
+            const carriedOutDoc = carriedOutMap.get(`${fromEntry.key}|${toEntry.key}`) || null;
+            crossSwapSuggestions.push({
+              suggestionKey: `${startKey}|${endKey}`,
+              owedBy: fromEntry,
+              owedTo: toEntry,
+              swapCode: toEntry.code || normalizeSwapCode(getEngineerSwapCode(toEntry.name, engineersList)),
+              transferDays: minDays,
+              hopCount: chainEdges.length,
+              chainNodes,
+              chainEdges,
+              chainShort,
+              chainFull,
+              sourceDates,
+              carriedOutDoc
+            });
+          }
+        }
+      }
+      if (newPath.length < MAX_CHAIN_NODES && crossSwapSuggestions.length < MAX_SUGGESTIONS) {
+        findChainsFrom(newPath);
+      }
+    }
+  };
+
+  // Prefer shorter chains (2-hop A -> B -> C first)
+  Array.from(dagNodes.keys()).sort().forEach(startKey => findChainsFrom([startKey]));
+  crossSwapSuggestions.sort((a, b) => a.hopCount - b.hopCount || b.transferDays - a.transferDays || a.owedBy.name.localeCompare(b.owedBy.name));
+
+  // Deduplicate suggestions that recommend the same (owedBy -> owedTo) endpoint pair (keep shortest hop)
+  const uniqueSuggestions = [];
+  const seenEndpoints = new Set();
+  for (const s of crossSwapSuggestions) {
+    if (seenEndpoints.has(s.suggestionKey)) continue;
+    seenEndpoints.add(s.suggestionKey);
+    uniqueSuggestions.push(s);
+  }
+
+  // Stage E: Add unmapped / self-reference swaps into pairedRows
+  unmappedSwaps.forEach(ev => {
+    pairedRows.push({
+      matchType: 'unmapped',
+      status: 'unmapped',
+      left: ev,
+      right: null,
+      cycleId: null,
+      cycleLength: 0,
+      cycleSummary: '',
+      carriedOutDoc: null
+    });
+  });
+
+  // Sort pairedRows chronologically by left event date, then engineer name
+  pairedRows.sort((a, b) => {
+    const dA = String(a.left?.dateIso || '');
+    const dB = String(b.left?.dateIso || '');
+    if (dA !== dB) return dA.localeCompare(dB);
+    return String(a.left?.takerName || '').localeCompare(String(b.left?.takerName || ''));
   });
 
   pendingPairs.sort((a, b) => b.pendingDays - a.pendingDays || a.owedBy.name.localeCompare(b.owedBy.name));
@@ -292,6 +587,9 @@ export function computeMonthSwapLedger({
     totalSwaps: events.length,
     mappedSwaps: events.length - unmappedSwaps.length,
     balancedPairs,
+    crossSwapCycles,
+    crossSwapSuggestions: uniqueSuggestions,
+    pairedRows,
     pendingPairs,
     unmappedSwaps,
     pendingCount: pendingPairs.length + unmappedSwaps.length,
