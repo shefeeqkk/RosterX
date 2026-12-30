@@ -9380,10 +9380,14 @@ class RosterXApp {
     const isAdmin = Boolean(activeAuthUser && (activeAuthUser.role === 'admin' || activeAuthUser.role === 'administrator' || activeAuthUser.username === 'admin'));
     const nextLabel = formatPeriodShort(ledger.nextPeriodKey);
     const prevLabel = formatPeriodShort(getPrevPeriodKey(periodKey));
+    const fmtMonthTiny = (pk) => formatPeriodShort(pk).split(' ')[0] || pk;
+    const nextTiny = fmtMonthTiny(ledger.nextPeriodKey);
+    const prevTiny = fmtMonthTiny(getPrevPeriodKey(periodKey));
 
     if (this.dom.btnSwapCarryAllPending && this.dom.btnSwapCarryAllLabel) {
       if (isAdmin && ledger.pendingPairs.length > 0) {
-        this.dom.btnSwapCarryAllLabel.textContent = `Carry All Pending → ${nextLabel}`;
+        this.dom.btnSwapCarryAllLabel.textContent = `Carry All → ${nextTiny}`;
+        this.dom.btnSwapCarryAllPending.title = `Carry all ${ledger.pendingPairs.length} pending swap(s) to ${nextLabel}`;
         this.dom.btnSwapCarryAllPending.classList.remove('hidden');
         this.dom.btnSwapCarryAllPending.classList.add('inline-flex');
       } else {
@@ -9404,93 +9408,70 @@ class RosterXApp {
     const crossCount = (ledger.crossSwapCycles?.length || 0) + (ledger.crossSwapSuggestions?.length || 0);
     const directBalancedLegs = (ledger.pairedRows || []).filter(r => r.matchType === 'direct').length;
     const crossBalancedLegs = (ledger.pairedRows || []).filter(r => r.matchType === 'cross_swap').length;
+    const balancedTotal = directBalancedLegs * 2 + crossBalancedLegs;
     const kpiHtml = `
-      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-        <div class="p-2.5 sm:p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Swaps</div>
-          <div class="text-xl font-black text-slate-900 dark:text-white font-mono mt-0.5">${ledger.totalSwaps}</div>
-        </div>
-        <div class="p-2.5 sm:p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60">
-          <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Balanced Legs</div>
-          <div class="text-xl font-black text-emerald-800 dark:text-emerald-200 font-mono mt-0.5">${directBalancedLegs * 2 + crossBalancedLegs}</div>
-        </div>
-        <div class="p-2.5 sm:p-3 rounded-xl ${crossCount > 0 ? 'bg-cyan-50 dark:bg-cyan-950/35 border-cyan-300 dark:border-cyan-700' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'} border">
-          <div class="text-[10px] font-bold uppercase tracking-wider ${crossCount > 0 ? 'text-cyan-800 dark:text-cyan-300' : 'text-slate-500 dark:text-slate-400'}">Cross-Swaps</div>
-          <div class="text-xl font-black ${crossCount > 0 ? 'text-cyan-900 dark:text-cyan-200' : 'text-slate-800 dark:text-slate-200'} font-mono mt-0.5">${crossCount}</div>
-        </div>
-        <div class="p-2.5 sm:p-3 rounded-xl ${ledger.pendingCount > 0 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'} border">
-          <div class="text-[10px] font-bold uppercase tracking-wider ${ledger.pendingCount > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400'}">Pending Swaps</div>
-          <div class="text-xl font-black ${ledger.pendingCount > 0 ? 'text-amber-900 dark:text-amber-200' : 'text-slate-800 dark:text-slate-200'} font-mono mt-0.5">${ledger.pendingCount}</div>
-        </div>
-        <div class="p-2.5 sm:p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 col-span-2 sm:col-span-1">
-          <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Carried In</div>
-          <div class="text-xl font-black text-indigo-800 dark:text-indigo-200 font-mono mt-0.5">${ledger.carriedInTotal}d</div>
-        </div>
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px] leading-none">
+        <span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold">Total <strong class="font-mono font-black text-slate-900 dark:text-white">${ledger.totalSwaps}</strong></span>
+        <span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200 font-semibold">Balanced <strong class="font-mono font-black">${balancedTotal}</strong></span>
+        <span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg ${crossCount > 0 ? 'bg-cyan-50 dark:bg-cyan-950/40 border-cyan-300 dark:border-cyan-700 text-cyan-800 dark:text-cyan-200' : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'} border font-semibold">Cross <strong class="font-mono font-black">${crossCount}</strong></span>
+        <span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg ${ledger.pendingCount > 0 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200' : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'} border font-semibold">Pending <strong class="font-mono font-black">${ledger.pendingCount}</strong></span>
+        <span class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 text-indigo-800 dark:text-indigo-200 font-semibold">In <strong class="font-mono font-black">${ledger.carriedInTotal}d</strong></span>
       </div>
     `;
 
     // Notice when viewing a saved month with no roster data yet
     const emptyMonthNotice = (!isViewingLive && (!activeData.gridRoster || activeData.gridRoster.length === 0)) ? `
-      <div class="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
-        <i class="ph ph-info text-base shrink-0 text-slate-500"></i>
-        <span>No saved roster found for <strong>${escapeHtml(formatPeriodShort(periodKey))}</strong>. Showing carried-in / carried-out records only.</span>
+      <div class="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+        <i class="ph ph-info text-sm shrink-0 text-slate-500"></i>
+        <span>No saved roster for <strong>${escapeHtml(formatPeriodShort(periodKey))}</strong> — showing carry-forward records only.</span>
       </div>
     ` : '';
 
-    // Highlighted Pending Section (pending pairs + unmapped codes)
+    // Highlighted Pending Section (compact 2-column grid on desktop)
     let pendingCardsHtml = '';
     if (ledger.pendingPairs.length === 0 && ledger.unmappedSwaps.length === 0) {
       pendingCardsHtml = `
-        <div class="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 text-xs flex items-center gap-2.5">
-          <i class="ph-fill ph-check-circle text-emerald-600 dark:text-emerald-400 text-xl shrink-0"></i>
-          <div>
-            <p class="font-bold">All swaps are balanced for ${escapeHtml(formatPeriodShort(periodKey))}!</p>
-            <p class="text-[11px] opacity-85">Direct pairs and closed cross-swap cycles clear all obligations.</p>
-          </div>
+        <div class="px-3 py-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 text-[11px] flex items-center gap-2">
+          <i class="ph-fill ph-check-circle text-emerald-600 dark:text-emerald-400 text-base shrink-0"></i>
+          <span class="font-bold">All swaps balanced for ${escapeHtml(formatPeriodShort(periodKey))}.</span>
         </div>
       `;
     } else {
       const pairCards = ledger.pendingPairs.map((pair, idx) => {
         const carriedOut = pair.carriedOutDoc;
-        const datesChips = (pair.sourceDates || []).slice(0, 8).map(dt =>
-          `<span class="px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-900/80 border border-amber-300/70 dark:border-amber-700/70 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-200">${escapeHtml(fmtDateShort(dt))}</span>`
+        const datesChips = (pair.sourceDates || []).slice(0, 6).map(dt =>
+          `<span class="px-1 py-px rounded bg-white/90 dark:bg-slate-900/80 border border-amber-300/70 dark:border-amber-700/70 text-[9.5px] font-mono font-bold text-slate-700 dark:text-slate-200 leading-tight">${escapeHtml(fmtDateShort(dt))}</span>`
         ).join('');
         const carryInBadge = pair.carriedInDays > 0
-          ? `<span class="px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 text-[10px] font-bold">Carried from ${escapeHtml(prevLabel)} (+${pair.carriedInDays}d)</span>`
+          ? `<span class="px-1 py-px rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 text-[9.5px] font-bold" title="Carried from ${escapeHtml(prevLabel)}">+${pair.carriedInDays}d ${escapeHtml(prevTiny)}</span>`
           : '';
         const carriedOutBadge = carriedOut
-          ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-[10px] font-bold inline-flex items-center gap-1"><i class="ph-fill ph-check-circle"></i> Carried → ${escapeHtml(nextLabel)} (${carriedOut.days_count}d)</span>`
+          ? `<span class="px-1 py-px rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[9.5px] font-bold" title="Carried to ${escapeHtml(nextLabel)}">✓${escapeHtml(nextTiny)}</span>`
           : '';
         const actionBtns = isAdmin ? `
-          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-            <button type="button" data-carry-pair-idx="${idx}" class="btn-carry-pair px-2.5 py-1 rounded-lg ${carriedOut ? 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100' : 'bg-amber-500 hover:bg-amber-400 text-slate-950'} text-[11px] font-black flex items-center gap-1 shadow-xs transition cursor-pointer">
-              <i class="ph ph-arrow-right font-bold"></i> ${carriedOut ? 'Update Carry' : `Carry → ${escapeHtml(nextLabel)}`}
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" data-carry-pair-idx="${idx}" class="btn-carry-pair px-2 py-0.5 rounded-md ${carriedOut ? 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100' : 'bg-amber-500 hover:bg-amber-400 text-slate-950'} text-[10px] font-black whitespace-nowrap transition cursor-pointer" title="${carriedOut ? `Update carry-forward to ${escapeHtml(nextLabel)}` : `Carry forward to ${escapeHtml(nextLabel)}`}">
+              ${carriedOut ? `↻ ${escapeHtml(nextTiny)}` : `→ ${escapeHtml(nextTiny)}`}
             </button>
-            ${carriedOut ? `<button type="button" data-delete-carry-id="${escapeHtml(carriedOut.carry_id)}" class="btn-delete-carry px-2 py-1 rounded-lg bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[11px] font-bold transition cursor-pointer" title="Remove carry-forward to ${escapeHtml(nextLabel)}">Undo</button>` : ''}
-            ${pair.carriedInEntries.map(ci => `<button type="button" data-settle-carry-id="${escapeHtml(ci.carry_id)}" class="btn-settle-carry px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition cursor-pointer" title="Mark carried-in swap from ${escapeHtml(prevLabel)} as settled">Settle</button>`).join('')}
+            ${carriedOut ? `<button type="button" data-delete-carry-id="${escapeHtml(carriedOut.carry_id)}" class="btn-delete-carry px-1.5 py-0.5 rounded-md bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[10px] font-bold transition cursor-pointer" title="Undo carry-forward to ${escapeHtml(nextLabel)}">Undo</button>` : ''}
+            ${pair.carriedInEntries.map(ci => `<button type="button" data-settle-carry-id="${escapeHtml(ci.carry_id)}" class="btn-settle-carry px-1.5 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition cursor-pointer" title="Mark carried-in swap from ${escapeHtml(prevLabel)} as settled">Settle</button>`).join('')}
           </div>
         ` : '';
 
         return `
-          <div class="p-3 sm:p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border-2 border-amber-300 dark:border-amber-700/80 shadow-xs space-y-2">
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div class="min-w-0 space-y-1">
-                <div class="flex flex-wrap items-center gap-1.5 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
-                  <span>${escapeHtml(pair.owedBy.name)}</span>
-                  <span class="text-[11px] font-bold text-amber-800 dark:text-amber-300">owes</span>
-                  <span>${escapeHtml(pair.owedTo.name)}</span>
-                  <span class="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black font-mono">${pair.pendingDays}d Pending</span>
-                  ${pair.swapCode ? `<span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 text-[10px] font-black font-mono">${escapeHtml(pair.swapCode)}</span>` : ''}
-                </div>
-                <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
-                  <span>Taken: <strong>${pair.firstTookCount}</strong> · Returned: <strong>${pair.counterTookCount}</strong></span>
-                  ${carryInBadge}
-                  ${carriedOutBadge}
-                </div>
-              </div>
-              ${actionBtns}
+          <div class="px-2.5 py-1.5 rounded-lg bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700/80 flex items-center justify-between gap-2">
+            <div class="min-w-0 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]">
+              <span class="font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(pair.owedBy.name)}</span>
+              <span class="text-[10px] font-bold text-amber-800 dark:text-amber-300">→</span>
+              <span class="font-extrabold text-slate-900 dark:text-white truncate">${escapeHtml(pair.owedTo.name)}</span>
+              <span class="px-1.5 py-px rounded-full bg-amber-500 text-slate-950 text-[9.5px] font-black font-mono leading-tight">${pair.pendingDays}d</span>
+              ${pair.swapCode ? `<span class="px-1 py-px rounded bg-slate-900 text-yellow-300 text-[9.5px] font-black font-mono leading-tight">${escapeHtml(pair.swapCode)}</span>` : ''}
+              <span class="text-[9.5px] text-slate-500 dark:text-slate-400 font-mono">T:${pair.firstTookCount} R:${pair.counterTookCount}</span>
+              ${datesChips}
+              ${carryInBadge}
+              ${carriedOutBadge}
             </div>
-            ${datesChips ? `<div class="flex flex-wrap items-center gap-1">${datesChips}</div>` : ''}
+            ${actionBtns}
           </div>
         `;
       }).join('');
@@ -9505,75 +9486,69 @@ class RosterXApp {
             return `<option value="${escapeHtml(pCode)}">${escapeHtml(pName)} (${escapeHtml(pCode)})</option>`;
           }).join('');
         const fixControlsHtml = (isAdmin && isViewingLive && Number.isInteger(ev.engIndex) && Number.isInteger(ev.dayIndex)) ? `
-          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-            <select data-unmapped-idx="${uIdx}" class="sel-map-orphan rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-2 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-rose-400">
-              <option value="">Map to engineer…</option>
+          <div class="flex items-center gap-1 shrink-0">
+            <select data-unmapped-idx="${uIdx}" class="sel-map-orphan rounded-md border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 px-1.5 py-0.5 text-[10px] font-semibold focus:outline-none">
+              <option value="">Map…</option>
               ${peerOptsHtml}
-              <option value="OFF">Convert to OFF</option>
+              <option value="OFF">OFF</option>
             </select>
-            <button type="button" data-unmapped-idx="${uIdx}" class="btn-apply-orphan-map px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition cursor-pointer">Apply</button>
+            <button type="button" data-unmapped-idx="${uIdx}" class="btn-apply-orphan-map px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold transition cursor-pointer">Fix</button>
           </div>
-        ` : (isAdmin && !isViewingLive ? `<span class="text-[10px] text-rose-700/80 dark:text-rose-300/80 italic">Open month on main grid to edit</span>` : '');
+        ` : (isAdmin && !isViewingLive ? `<span class="text-[9.5px] text-rose-700/80 dark:text-rose-300/80 italic shrink-0">Open on grid to fix</span>` : '');
         return `
-        <div class="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/35 border-2 border-rose-300 dark:border-rose-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase">Unmapped Code</span>
+        <div class="px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/35 border border-rose-300 dark:border-rose-800/80 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+          <div class="flex flex-wrap items-center gap-1">
+            <span class="px-1 py-px rounded bg-rose-600 text-white text-[9px] font-black uppercase">Unmapped</span>
             <strong class="text-slate-900 dark:text-white">${escapeHtml(ev.takerName)}</strong>
-            <span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 font-mono text-[10px] font-black">${escapeHtml(ev.code)}</span>
-            <span class="text-slate-600 dark:text-slate-300 font-mono text-[11px]">${escapeHtml(fmtDateShort(ev.dateIso))}</span>
-            <span class="text-[11px] text-rose-700 dark:text-rose-300">${ev.isSelf ? '(Self-reference)' : '(Does not match any engineer swap code)'}</span>
+            <span class="px-1 py-px rounded bg-slate-900 text-yellow-300 font-mono text-[9.5px] font-black">${escapeHtml(ev.code)}</span>
+            <span class="text-slate-600 dark:text-slate-300 font-mono text-[10px]">${escapeHtml(fmtDateShort(ev.dateIso))}</span>
+            ${ev.isSelf ? '<span class="text-[10px] text-rose-700 dark:text-rose-300">(Self)</span>' : ''}
           </div>
           ${fixControlsHtml}
         </div>
       `;
       }).join('');
 
-      pendingCardsHtml = `<div class="space-y-2">${pairCards}${unmappedCards}</div>`;
+      pendingCardsHtml = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-1.5">${pairCards}${unmappedCards}</div>`;
     }
 
-    // Cross-Swap Section: Auto-balanced cycles + Actionable open chain suggestions
+    // Cross-Swap Section: Compact 2-column grid of cycles + open chain suggestions
     const cycles = ledger.crossSwapCycles || [];
     const suggestions = ledger.crossSwapSuggestions || [];
     const crossSwapHtml = (cycles.length === 0 && suggestions.length === 0) ? '' : `
-      <div class="space-y-2">
-        <h4 class="text-xs font-black uppercase tracking-wider text-cyan-800 dark:text-cyan-300 flex items-center gap-1.5">
-          <i class="ph-fill ph-git-branch text-sm"></i> Cross-Swap Chains &amp; Cycles (${cycles.length + suggestions.length})
+      <div class="space-y-1">
+        <h4 class="text-[10px] font-black uppercase tracking-wider text-cyan-800 dark:text-cyan-300 flex items-center gap-1">
+          <i class="ph-fill ph-git-branch text-xs"></i> Cross-Swaps (${cycles.length + suggestions.length})
         </h4>
-        <div class="space-y-2">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-1.5">
           ${cycles.map(c => `
-            <div class="p-3 rounded-xl bg-cyan-50/80 dark:bg-cyan-950/30 border border-cyan-300 dark:border-cyan-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="px-2 py-0.5 rounded-full bg-cyan-600 text-white text-[10px] font-black uppercase">${c.length}-way Balanced</span>
-                <span class="font-bold text-slate-900 dark:text-white">${escapeHtml(c.fullSummary)}</span>
+            <div class="px-2.5 py-1.5 rounded-lg bg-cyan-50/80 dark:bg-cyan-950/30 border border-cyan-300 dark:border-cyan-800/80 flex items-center justify-between gap-2 text-[11px]" title="${escapeHtml(c.fullSummary)}">
+              <div class="flex items-center gap-1.5 min-w-0 truncate">
+                <span class="px-1.5 py-px rounded bg-cyan-600 text-white text-[9px] font-black uppercase shrink-0">${c.length}w OK</span>
+                <span class="font-bold text-slate-900 dark:text-white truncate">${escapeHtml(c.summary)}</span>
               </div>
-              <span class="text-[11px] text-cyan-800 dark:text-cyan-300 font-semibold">Auto-canceled all ${c.length} legs</span>
+              <span class="text-[9.5px] text-cyan-800 dark:text-cyan-300 font-semibold shrink-0">Auto-balanced</span>
             </div>
           `).join('')}
           ${suggestions.map((sug, sIdx) => {
             const carriedOut = sug.carriedOutDoc;
             const chainExplain = sug.chainEdges.map(e => `${e.from.name.split(' ')[0]}→${e.to.name.split(' ')[0]}`).join(' & ');
             const sugBtns = isAdmin ? `
-              <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                <button type="button" data-sug-idx="${sIdx}" class="btn-carry-cross-sug px-2.5 py-1 rounded-lg ${carriedOut ? 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-cyan-600 hover:bg-cyan-500 text-white'} text-[11px] font-black flex items-center gap-1 shadow-xs transition cursor-pointer">
-                  <i class="ph ph-arrows-merge font-bold"></i> ${carriedOut ? 'Update Cross-Swap' : `Carry ${escapeHtml(sug.owedBy.name.split(' ')[0])} → ${escapeHtml(sug.owedTo.name.split(' ')[0])} (${sug.transferDays}d)`}
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-sug-idx="${sIdx}" class="btn-carry-cross-sug px-2 py-0.5 rounded-md ${carriedOut ? 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-cyan-600 hover:bg-cyan-500 text-white'} text-[10px] font-black whitespace-nowrap transition cursor-pointer" title="Carry shortcut to ${escapeHtml(nextLabel)} (clears ${escapeHtml(chainExplain)})">
+                  ${carriedOut ? `↻ ${escapeHtml(nextTiny)}` : `Carry ${escapeHtml(sug.owedBy.name.split(' ')[0])}→${escapeHtml(sug.owedTo.name.split(' ')[0])}`}
                 </button>
-                ${carriedOut ? `<button type="button" data-delete-carry-id="${escapeHtml(carriedOut.carry_id)}" class="btn-delete-carry px-2 py-1 rounded-lg bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[11px] font-bold transition cursor-pointer">Undo</button>` : ''}
+                ${carriedOut ? `<button type="button" data-delete-carry-id="${escapeHtml(carriedOut.carry_id)}" class="btn-delete-carry px-1.5 py-0.5 rounded-md bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[10px] font-bold transition cursor-pointer">Undo</button>` : ''}
               </div>
             ` : '';
             return `
-              <div class="p-3 rounded-xl bg-cyan-50/60 dark:bg-cyan-950/25 border border-dashed border-cyan-400 dark:border-cyan-700 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div class="space-y-0.5 min-w-0">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 text-[10px] font-black uppercase">Suggestion</span>
-                    <strong class="text-slate-900 dark:text-white">${escapeHtml(sug.owedBy.name)}</strong>
-                    <span class="text-cyan-800 dark:text-cyan-300 font-bold">can swap with</span>
-                    <strong class="text-slate-900 dark:text-white">${escapeHtml(sug.owedTo.name)}</strong>
-                    <span class="px-1.5 py-0.5 rounded bg-cyan-600/15 text-cyan-900 dark:text-cyan-200 font-mono text-[10px] font-black">${sug.transferDays}d</span>
-                    ${carriedOut ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">Carried → ${escapeHtml(nextLabel)}</span>` : ''}
-                  </div>
-                  <div class="text-[11px] text-slate-600 dark:text-slate-300">
-                    Chain: <strong>${escapeHtml(sug.chainShort)}</strong> · Clears ${escapeHtml(chainExplain)} (${sug.transferDays}d)
-                  </div>
+              <div class="px-2.5 py-1.5 rounded-lg bg-cyan-50/60 dark:bg-cyan-950/25 border border-dashed border-cyan-400 dark:border-cyan-700 flex items-center justify-between gap-2 text-[11px]" title="Chain: ${escapeHtml(sug.chainFull)} · Clears ${escapeHtml(chainExplain)} (${sug.transferDays}d)">
+                <div class="flex flex-wrap items-center gap-1 min-w-0">
+                  <span class="px-1 py-px rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 text-[9px] font-black uppercase">Try</span>
+                  <strong class="text-slate-900 dark:text-white">${escapeHtml(sug.owedBy.name.split(' ')[0])}→${escapeHtml(sug.owedTo.name.split(' ')[0])}</strong>
+                  <span class="px-1 py-px rounded bg-cyan-600/15 text-cyan-900 dark:text-cyan-200 font-mono text-[9.5px] font-black">${sug.transferDays}d</span>
+                  <span class="text-[10px] text-slate-500 dark:text-slate-400 truncate">(${escapeHtml(sug.chainShort)})</span>
+                  ${carriedOut ? `<span class="px-1 py-px rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[9.5px] font-bold">✓${escapeHtml(nextTiny)}</span>` : ''}
                 </div>
                 ${sugBtns}
               </div>
@@ -9583,52 +9558,50 @@ class RosterXApp {
       </div>
     `;
 
-    // Settled Carry-ins (if present)
+    // Settled Carry-ins (ultra-slim single-line chips)
     const settledHtml = ledger.carriedInSettled.length === 0 ? '' : `
-      <div class="space-y-1.5">
-        <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Settled Carry-Ins (${ledger.carriedInSettled.length})</h4>
-        <div class="space-y-1">
-          ${ledger.carriedInSettled.map(ci => `
-            <div class="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span class="text-slate-600 dark:text-slate-300 line-through">${escapeHtml(ci.owed_by_name)} owes ${escapeHtml(ci.owed_to_name)} (${ci.days_count}d from ${escapeHtml(formatPeriodShort(ci.from_month))})</span>
-              ${isAdmin ? `<button type="button" data-reopen-carry-id="${escapeHtml(ci.carry_id)}" class="btn-reopen-carry text-indigo-700 dark:text-indigo-300 font-bold underline cursor-pointer">Re-open</button>` : '<span class="text-emerald-600 font-bold">Settled</span>'}
-            </div>
-          `).join('')}
-        </div>
+      <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+        <span class="font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Settled (${ledger.carriedInSettled.length}):</span>
+        ${ledger.carriedInSettled.map(ci => `
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+            <span class="line-through">${escapeHtml(String(ci.owed_by_name || '').split(' ')[0])}→${escapeHtml(String(ci.owed_to_name || '').split(' ')[0])} (${ci.days_count}d ${escapeHtml(fmtMonthTiny(ci.from_month))})</span>
+            ${isAdmin ? `<button type="button" data-reopen-carry-id="${escapeHtml(ci.carry_id)}" class="btn-reopen-carry text-indigo-700 dark:text-indigo-300 font-bold underline cursor-pointer">Undo</button>` : ''}
+          </span>
+        `).join('')}
       </div>
     `;
 
-    // Side-by-Side Paired Swap Dates Log (replaces Balanced Pairs + single-event list)
+    // Side-by-Side Paired Swap Dates Log (dense table)
     const pairedRows = ledger.pairedRows || [];
     const renderLegDate = (leg) => {
       if (!leg) return '—';
       if (leg.isCarryIn) {
-        return `${escapeHtml(formatPeriodShort(leg.fromMonth))} <span class="text-[9px] text-indigo-600 dark:text-indigo-400 font-sans font-bold">(In)</span>`;
+        return `${escapeHtml(fmtMonthTiny(leg.fromMonth))} <span class="text-[8.5px] text-indigo-600 dark:text-indigo-400 font-sans font-bold">(In)</span>`;
       }
-      return `${escapeHtml(fmtDateShort(leg.dateIso))}${leg.isLocked ? ' 🔒' : ''}`;
+      return `${escapeHtml(fmtDateShort(leg.dateIso))}${leg.isLocked ? '🔒' : ''}`;
     };
 
     const pairedLogHtml = pairedRows.length === 0 ? `
-      <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
+      <div class="px-3 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-center text-[11px] text-slate-500 dark:text-slate-400">
         No swap shift codes (SW*) found for ${escapeHtml(formatPeriodShort(periodKey))}.
       </div>
     ` : `
-      <div class="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
-        <table class="w-full text-left text-[11px] sm:text-xs border-collapse">
+      <div class="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
+        <table class="w-full text-left text-[11px] border-collapse">
           <thead>
-            <tr class="bg-slate-100/90 dark:bg-slate-800/90 text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
-              <th colspan="4" class="px-2.5 py-1.5 font-black text-indigo-700 dark:text-indigo-300 border-r border-slate-300 dark:border-slate-600">Given Swap (Engineer Off)</th>
-              <th colspan="4" class="px-2.5 py-1.5 font-black text-emerald-700 dark:text-emerald-300">Return / Balance Swap</th>
+            <tr class="bg-slate-100/90 dark:bg-slate-800/90 text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
+              <th colspan="4" class="px-2 py-1 font-black text-indigo-700 dark:text-indigo-300 border-r border-slate-300 dark:border-slate-600">Given Swap</th>
+              <th colspan="4" class="px-2 py-1 font-black text-emerald-700 dark:text-emerald-300">Return / Balance</th>
             </tr>
-            <tr class="bg-slate-50 dark:bg-slate-800/60 text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
-              <th class="px-2.5 py-1.5 font-black whitespace-nowrap">Date</th>
-              <th class="px-2.5 py-1.5 font-black">Engineer</th>
-              <th class="px-2.5 py-1.5 font-black">Code</th>
-              <th class="px-2.5 py-1.5 font-black border-r border-slate-300 dark:border-slate-600">Covered By</th>
-              <th class="px-2.5 py-1.5 font-black whitespace-nowrap">Return Date</th>
-              <th class="px-2.5 py-1.5 font-black">Returned By</th>
-              <th class="px-2.5 py-1.5 font-black">Code</th>
-              <th class="px-2.5 py-1.5 font-black text-right">Status</th>
+            <tr class="bg-slate-50 dark:bg-slate-800/60 text-[9.5px] uppercase tracking-wider text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+              <th class="px-2 py-1 font-black whitespace-nowrap">Date</th>
+              <th class="px-2 py-1 font-black">Engineer</th>
+              <th class="px-2 py-1 font-black">Code</th>
+              <th class="px-2 py-1 font-black border-r border-slate-300 dark:border-slate-600">Covered By</th>
+              <th class="px-2 py-1 font-black whitespace-nowrap">Return</th>
+              <th class="px-2 py-1 font-black">By</th>
+              <th class="px-2 py-1 font-black">Code</th>
+              <th class="px-2 py-1 font-black text-right">Status</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-900">
@@ -9645,39 +9618,39 @@ class RosterXApp {
 
               let statusBadge = '';
               if (row.matchType === 'direct') {
-                statusBadge = '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">Balanced</span>';
+                statusBadge = '<span class="px-1.5 py-px rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[9.5px] font-bold">OK</span>';
               } else if (row.matchType === 'cross_swap') {
-                statusBadge = `<span class="px-1.5 py-0.5 rounded-full bg-cyan-100 dark:bg-cyan-950 text-cyan-800 dark:text-cyan-300 text-[10px] font-bold" title="${escapeHtml(row.cycleSummary)}">Cross-Swap (${row.cycleLength}w)</span>`;
+                statusBadge = `<span class="px-1.5 py-px rounded-full bg-cyan-100 dark:bg-cyan-950 text-cyan-800 dark:text-cyan-300 text-[9.5px] font-bold" title="${escapeHtml(row.cycleSummary)}">Cross ${row.cycleLength}w</span>`;
               } else if (row.matchType === 'pending') {
                 statusBadge = row.carriedOutDoc
-                  ? `<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">Carried → ${escapeHtml(nextLabel)}</span>`
-                  : '<span class="px-1.5 py-0.5 rounded-full bg-amber-200 dark:bg-amber-900/70 text-amber-950 dark:text-amber-200 text-[10px] font-black">Pending</span>';
+                  ? `<span class="px-1.5 py-px rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[9.5px] font-bold">→ ${escapeHtml(nextTiny)}</span>`
+                  : '<span class="px-1.5 py-px rounded-full bg-amber-200 dark:bg-amber-900/70 text-amber-950 dark:text-amber-200 text-[9.5px] font-black">Pending</span>';
               } else {
-                statusBadge = '<span class="px-1.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 text-[10px] font-black">Unmapped</span>';
+                statusBadge = '<span class="px-1.5 py-px rounded-full bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300 text-[9.5px] font-black">Unmapped</span>';
               }
 
               const rightCells = r ? `
-                <td class="px-2.5 py-1.5 font-mono font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">${renderLegDate(r)}</td>
-                <td class="px-2.5 py-1.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">${escapeHtml(r.takerName)}</td>
-                <td class="px-2.5 py-1.5"><span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 font-mono text-[10px] font-black">${escapeHtml(r.code)}</span></td>
+                <td class="px-2 py-1 font-mono font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">${renderLegDate(r)}</td>
+                <td class="px-2 py-1 font-bold text-slate-900 dark:text-white whitespace-nowrap">${escapeHtml(r.takerName)}</td>
+                <td class="px-2 py-1"><span class="px-1 py-px rounded bg-slate-900 text-yellow-300 font-mono text-[9.5px] font-black">${escapeHtml(r.code)}</span></td>
               ` : `
-                <td colspan="3" class="px-2.5 py-1.5 italic text-[11px] ${row.matchType === 'unmapped' ? 'text-rose-700 dark:text-rose-300' : 'text-amber-800 dark:text-amber-300'}">
+                <td colspan="3" class="px-2 py-1 italic text-[10px] ${row.matchType === 'unmapped' ? 'text-rose-700 dark:text-rose-300' : 'text-amber-800 dark:text-amber-300'}">
                   ${row.matchType === 'unmapped'
-                    ? (l.isSelf ? 'Self-reference — remap required' : 'No matching engineer swap code')
+                    ? (l.isSelf ? 'Self-ref — fix required' : 'Unknown swap code')
                     : (row.carriedOutDoc
-                        ? `Carried forward to ${escapeHtml(nextLabel)} (awaiting ${escapeHtml(l.coverName)})`
-                        : `Awaiting return swap from ${escapeHtml(l.coverName)}`)}
+                        ? `Carried → ${escapeHtml(nextTiny)} (${escapeHtml(l.coverName.split(' ')[0])})`
+                        : `Awaiting ${escapeHtml(l.coverName.split(' ')[0])}`)}
                 </td>
               `;
 
               return `
                 <tr class="${rowClass}">
-                  <td class="px-2.5 py-1.5 font-mono font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">${renderLegDate(l)}</td>
-                  <td class="px-2.5 py-1.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">${escapeHtml(l.takerName)}</td>
-                  <td class="px-2.5 py-1.5"><span class="px-1.5 py-0.5 rounded bg-slate-900 text-yellow-300 font-mono text-[10px] font-black">${escapeHtml(l.code)}</span></td>
-                  <td class="px-2.5 py-1.5 text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-200 dark:border-slate-700">${escapeHtml(l.coverName)}</td>
+                  <td class="px-2 py-1 font-mono font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">${renderLegDate(l)}</td>
+                  <td class="px-2 py-1 font-bold text-slate-900 dark:text-white whitespace-nowrap">${escapeHtml(l.takerName)}</td>
+                  <td class="px-2 py-1"><span class="px-1 py-px rounded bg-slate-900 text-yellow-300 font-mono text-[9.5px] font-black">${escapeHtml(l.code)}</span></td>
+                  <td class="px-2 py-1 text-slate-700 dark:text-slate-300 whitespace-nowrap border-r border-slate-200 dark:border-slate-700">${escapeHtml(l.coverName)}</td>
                   ${rightCells}
-                  <td class="px-2.5 py-1.5 text-right whitespace-nowrap">${statusBadge}</td>
+                  <td class="px-2 py-1 text-right whitespace-nowrap">${statusBadge}</td>
                 </tr>
               `;
             }).join('')}
@@ -9689,20 +9662,19 @@ class RosterXApp {
     body.innerHTML = `
       ${emptyMonthNotice}
       ${kpiHtml}
-      <div class="space-y-2">
+      <div class="space-y-1">
         <div class="flex items-center justify-between gap-2">
-          <h4 class="text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-            <i class="ph-fill ph-warning-circle text-sm"></i> Pending Swaps (${ledger.pendingCount})
+          <h4 class="text-[10px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1">
+            <i class="ph-fill ph-warning-circle text-xs"></i> Pending (${ledger.pendingCount})
           </h4>
-          ${ledger.pendingPairs.length > 0 ? `<span class="text-[11px] text-slate-500 dark:text-slate-400">Carry forward to track in ${escapeHtml(nextLabel)}</span>` : ''}
         </div>
         ${pendingCardsHtml}
       </div>
       ${crossSwapHtml}
       ${settledHtml}
-      <div class="space-y-2">
-        <h4 class="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-          <i class="ph ph-columns text-sm"></i> Swap Dates Log — Side by Side (${pairedRows.length})
+      <div class="space-y-1">
+        <h4 class="text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1">
+          <i class="ph ph-columns text-xs"></i> Swap Dates Log (${pairedRows.length})
         </h4>
         ${pairedLogHtml}
       </div>

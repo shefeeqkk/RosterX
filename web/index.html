@@ -4664,52 +4664,50 @@
   </div>
 
   <!-- MODAL: Monthly Swap Data Ledger & Carry Forward -->
-  <div id="swapDataModal" role="dialog" aria-modal="true" aria-labelledby="swapDataModalTitle" class="hidden fixed inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-xs p-2 sm:p-4">
-    <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-indigo-200/80 dark:border-slate-700 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden animate-scale-in">
+  <div id="swapDataModal" role="dialog" aria-modal="true" aria-labelledby="swapDataModalTitle" class="hidden fixed inset-0 z-[120] flex items-center justify-center bg-black/55 backdrop-blur-xs p-1.5 sm:p-2.5">
+    <div class="bg-white dark:bg-slate-900 rounded-xl sm:rounded-2xl shadow-2xl border border-indigo-200/80 dark:border-slate-700 w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden animate-scale-in">
       <!-- Header -->
-      <div class="flex flex-wrap items-center justify-between gap-2.5 px-4 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 shrink-0 bg-slate-50/80 dark:bg-slate-900">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-lg shrink-0">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0 bg-slate-50/80 dark:bg-slate-900">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-lg bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-sm shrink-0">
             <i class="ph ph-arrows-left-right font-bold"></i>
           </div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <h3 id="swapDataModalTitle" class="font-black text-slate-900 dark:text-white text-sm sm:text-base truncate">Swap Data</h3>
-              <span id="swapModalSourceBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0"></span>
-            </div>
-            <p id="swapDataModalSubtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Direct &amp; cross-swap ledger, pending re-assignments &amp; carry-forward tracker</p>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <h3 id="swapDataModalTitle" class="font-black text-slate-900 dark:text-white text-sm truncate">Swap Data</h3>
+            <span id="swapModalSourceBadge" class="hidden px-1.5 py-px rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0"></span>
+            <p id="swapDataModalSubtitle" class="hidden lg:block text-[10px] text-slate-500 dark:text-slate-400 truncate border-l border-slate-300 dark:border-slate-700 pl-2">Direct &amp; cross-swap ledger</p>
           </div>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <div class="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-xs">
-            <button id="btnSwapModalPrevMonth" type="button" aria-label="Previous month" title="Previous month" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer">
-              <i class="ph ph-caret-left font-bold text-xs"></i>
+        <div class="flex items-center gap-1 shrink-0">
+          <div class="inline-flex items-center rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs">
+            <button id="btnSwapModalPrevMonth" type="button" aria-label="Previous month" title="Previous month" class="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer">
+              <i class="ph ph-caret-left font-bold text-[11px]"></i>
             </button>
-            <select id="swapModalMonthSelect" aria-label="Select month for Swap Data" class="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 px-1.5 py-1 focus:outline-none cursor-pointer"></select>
-            <button id="btnSwapModalNextMonth" type="button" aria-label="Next month" title="Next month" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer">
-              <i class="ph ph-caret-right font-bold text-xs"></i>
+            <select id="swapModalMonthSelect" aria-label="Select month for Swap Data" class="bg-transparent text-[11px] font-bold text-slate-800 dark:text-slate-100 px-1 py-0.5 focus:outline-none cursor-pointer"></select>
+            <button id="btnSwapModalNextMonth" type="button" aria-label="Next month" title="Next month" class="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer">
+              <i class="ph ph-caret-right font-bold text-[11px]"></i>
             </button>
           </div>
-          <button id="btnCloseSwapDataModal" type="button" aria-label="Close Swap Data modal" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1.5 rounded-lg text-lg leading-none transition cursor-pointer">
+          <button id="btnCloseSwapDataModal" type="button" aria-label="Close Swap Data modal" class="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded-lg text-base leading-none transition cursor-pointer">
             <i class="ph ph-x"></i>
           </button>
         </div>
       </div>
 
       <!-- Body -->
-      <div id="swapDataModalBody" class="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 min-h-[220px]">
+      <div id="swapDataModalBody" class="flex-1 overflow-y-auto px-3 sm:px-4 py-2.5 space-y-2.5 min-h-[160px]">
         <!-- Skeleton shimmer rendered dynamically while fetching carry-forwards -->
       </div>
 
       <!-- Footer -->
-      <div class="px-4 sm:px-6 py-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 shrink-0 bg-slate-50/60 dark:bg-slate-900">
-        <span id="swapDataFooterHint">Direct swaps &amp; closed cross-swap cycles (A→B→C→A) auto-balance; open chains suggest shortcuts.</span>
-        <div class="flex items-center gap-2">
-          <button id="btnSwapCarryAllPending" type="button" class="hidden px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs items-center gap-1.5 shadow-sm transition cursor-pointer">
+      <div class="px-3 sm:px-4 py-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400 shrink-0 bg-slate-50/60 dark:bg-slate-900">
+        <span id="swapDataFooterHint" class="hidden sm:inline truncate">Closed cycles (A→B→C→A) auto-balance; open chains suggest shortcuts.</span>
+        <div class="flex items-center gap-1.5 ml-auto">
+          <button id="btnSwapCarryAllPending" type="button" class="hidden px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] items-center gap-1 shadow-xs transition cursor-pointer">
             <i class="ph ph-arrow-right font-bold"></i>
-            <span id="btnSwapCarryAllLabel">Carry All Pending</span>
+            <span id="btnSwapCarryAllLabel">Carry All</span>
           </button>
-          <button id="btnCloseSwapDataFooter" type="button" class="px-3.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs transition cursor-pointer">
+          <button id="btnCloseSwapDataFooter" type="button" class="px-3 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-[11px] transition cursor-pointer">
             Close
           </button>
         </div>
@@ -4718,7 +4716,7 @@
   </div>
 
   <!-- Master Application Script (ES Module) -->
-  <script type="module" src="js/app.js?v=2.15.1"></script>
+  <script type="module" src="js/app.js?v=2.15.2"></script>
 
 </body>
 
