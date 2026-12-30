@@ -601,3 +601,208 @@ export function computeMonthSwapLedger({
     events
   };
 }
+
+const DUTY_SHIFTS = new Set(['FS', 'FG', 'G', 'SG', 'SS', 'NS']);
+const DAYTIME_SHIFTS = new Set(['FS', 'FG', 'G', 'SG', 'SS']);
+
+/**
+ * Find candidate dates in the given month to execute a cross-swap closing an open chain
+ * (A -> B -> ... -> C, where A = owedBy owes C = owedTo).
+ *
+ * To close the cycle (adding edge C -> A so everyone balances to 0):
+ * - C (`owedTo`) takes OFF using SW<A>
+ * - A (`owedBy`) covers C's original duty shift (`Sc`)
+ *
+ * Includes BOTH:
+ * 1. `off_coverage`: A is currently OFF (zero coverage loss, ranked first)
+ * 2. `shift_trade`: A is on a different unlocked duty shift `Sa` (shows exact coverage delta)
+ */
+export function findCrossSwapCandidateDates({
+  owedBy,
+  owedTo,
+  gridRoster = [],
+  engineersList = [],
+  year,
+  month,
+  totalDays,
+  lockedCells = {},
+  constraints = {}
+}) {
+  if (!owedBy || !owedTo || !Array.isArray(gridRoster) || gridRoster.length === 0) {
+    return { candidates: [], takerSwapCode: '', takerRowIndex: -1, coverRowIndex: -1, takerName: '', coverName: '' };
+  }
+
+  const days = Number(totalDays) || new Date(year, month, 0).getDate();
+  const findRowIdx = (entry) => {
+    const k = String(entry.key || entry.username || '').trim().toLowerCase();
+    const n = String(entry.name || '').trim().toLowerCase();
+    return gridRoster.findIndex(r => {
+      if (!r) return false;
+      const ru = String(r.username || '').trim().toLowerCase();
+      const rn = String(r.name || '').trim().toLowerCase();
+      return (k && ru === k) || (n && rn === n) || (k && rn === k);
+    });
+  };
+
+  // Remember: to close chain A -> B -> C, C (owedTo) takes SW<A> and A (owedBy) covers C's shift
+  const takerRowIndex = findRowIdx(owedTo);
+  const coverRowIndex = findRowIdx(owedBy);
+  if (takerRowIndex < 0 || coverRowIndex < 0 || takerRowIndex === coverRowIndex) {
+    return { candidates: [], takerSwapCode: '', takerRowIndex, coverRowIndex, takerName: owedTo.name || '', coverName: owedBy.name || '' };
+  }
+
+  const takerRow = gridRoster[takerRowIndex];
+  const coverRow = gridRoster[coverRowIndex];
+  const coverMeta = (Array.isArray(engineersList) ? engineersList : []).find(e => {
+    if (!e) return false;
+    const cu = String(coverRow.username || '').trim().toLowerCase();
+    const cn = String(coverRow.name || '').trim().toLowerCase();
+    const eu = String(e.username || '').trim().toLowerCase();
+    const en = String(e.name || e.full_name || '').trim().toLowerCase();
+    return (cu && eu === cu) || (cn && en === cn);
+  }) || null;
+  const takerSwapCode = normalizeSwapCode(getEngineerSwapCode(coverMeta || coverRow.name || owedBy.name, engineersList));
+
+  const isCellLocked = (engName, dayIdx) => {
+    if (!lockedCells || !engName) return false;
+    const dayNum = dayIdx + 1;
+    if (lockedCells[engName] && lockedCells[engName][dayNum]) return true;
+    return Boolean(lockedCells[`${engName}_${dayIdx}`]);
+  };
+
+  const getShift = (row, idx) => {
+    if (!row || !Array.isArray(row.shifts) || idx < 0 || idx >= days) return '';
+    return String(row.shifts[idx] || '').trim().toUpperCase();
+  };
+
+  const minNight = Math.max(0, Number(constraints?.nightHeadcount ?? 1));
+  const minFs = Math.max(0, Number(constraints?.fsMin ?? 1));
+  const minSs = Math.max(0, Number(constraints?.ssMin ?? 1));
+  const minDayOverlap = Math.max(0, Number(constraints?.daytimeOverlapMin ?? 3));
+  const maxConsec = Math.max(1, Number(constraints?.maxConsecutiveDays ?? 6));
+  const postNightRest = Math.max(1, Number(constraints?.postNightRestDays ?? 2));
+
+  const calcConsecutiveIfWorking = (row, dayIdx) => {
+    let left = 0;
+    for (let i = dayIdx - 1; i >= 0; i--) {
+      if (DUTY_SHIFTS.has(getShift(row, i))) left++;
+      else break;
+    }
+    let right = 0;
+    for (let i = dayIdx + 1; i < days; i++) {
+      if (DUTY_SHIFTS.has(getShift(row, i))) right++;
+      else break;
+    }
+    return left + 1 + right;
+  };
+
+  const violatesPostNightRest = (row, dayIdx, newShift) => {
+    if (!DAYTIME_SHIFTS.has(newShift)) return false;
+    for (let back = 1; back <= postNightRest; back++) {
+      if (getShift(row, dayIdx - back) === 'NS') return true;
+    }
+    return false;
+  };
+
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const candidates = [];
+
+  for (let d = 0; d < days; d++) {
+    const dayNum = d + 1;
+    const dateIso = `${year}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+    const weekday = dayNames[new Date(year, month - 1, dayNum).getDay()] || '';
+
+    if (isCellLocked(takerRow.name, d) || isCellLocked(coverRow.name, d)) continue;
+
+    const takerShift = getShift(takerRow, d);
+    const coverShift = getShift(coverRow, d);
+
+    // Taker (C) must be working a duty shift so A can cover it
+    if (!DUTY_SHIFTS.has(takerShift)) continue;
+
+    const isOffCover = coverShift === 'OFF';
+    const isShiftTrade = DUTY_SHIFTS.has(coverShift) && coverShift !== takerShift;
+    if (!isOffCover && !isShiftTrade) continue;
+
+    const warnings = [];
+    const restRisk = violatesPostNightRest(coverRow, d, takerShift);
+    if (restRisk) warnings.push('Post-night rest');
+
+    let consecCount = 0;
+    if (isOffCover) {
+      consecCount = calcConsecutiveIfWorking(coverRow, d);
+      if (consecCount > maxConsec) warnings.push(`${consecCount}d streak`);
+    }
+
+    const deltas = [];
+    let coverageCaution = false;
+    if (isShiftTrade) {
+      // Count shifts on day d before swap
+      const counts = { FS: 0, FG: 0, G: 0, SG: 0, SS: 0, NS: 0, DAY: 0 };
+      gridRoster.forEach(r => {
+        const s = getShift(r, d);
+        if (s in counts) counts[s]++;
+        if (DAYTIME_SHIFTS.has(s)) counts.DAY++;
+      });
+      const before = counts[coverShift];
+      const after = before - 1;
+      const minForShift = coverShift === 'NS' ? minNight : (coverShift === 'FS' ? minFs : (coverShift === 'SS' ? minSs : 0));
+      const droppedBelow = minForShift > 0 && after < minForShift;
+      if (droppedBelow) coverageCaution = true;
+      deltas.push({ code: coverShift, before, after, belowMin: droppedBelow });
+
+      // If cover leaves NS/DAY for a different bucket, show DAY delta if it changed
+      if (DAYTIME_SHIFTS.has(coverShift) && !DAYTIME_SHIFTS.has(takerShift)) {
+        const dayAfter = counts.DAY - 1;
+        const dayBelow = dayAfter < minDayOverlap;
+        if (dayBelow) coverageCaution = true;
+        deltas.push({ code: 'DAY', before: counts.DAY, after: dayAfter, belowMin: dayBelow });
+      }
+      if (droppedBelow) {
+        warnings.push(`${coverShift} ${before}→${after}`);
+      } else {
+        warnings.push(`${coverShift} ${before}→${after}`);
+      }
+    }
+
+    const isSafe = !restRisk && !coverageCaution && (isOffCover ? consecCount <= maxConsec : true);
+    const impactLabel = isOffCover
+      ? (warnings.length === 0 ? 'Safe · 0 loss' : warnings.join(' · '))
+      : (coverageCaution ? `Caution · ${deltas.map(x => `${x.code} ${x.before}→${x.after}`).join(', ')}` : `OK · ${deltas.map(x => `${x.code} ${x.before}→${x.after}`).join(', ')}`);
+
+    candidates.push({
+      day: dayNum,
+      dayIndex: d,
+      dateIso,
+      weekday,
+      type: isOffCover ? 'off_coverage' : 'shift_trade',
+      takerRowIndex,
+      coverRowIndex,
+      takerName: toProperCase(takerRow.name || owedTo.name),
+      takerRawName: takerRow.name,
+      coverName: toProperCase(coverRow.name || owedBy.name),
+      coverRawName: coverRow.name,
+      takerBefore: takerShift,
+      takerAfter: takerSwapCode,
+      coverBefore: coverShift,
+      coverAfter: takerShift,
+      level: isSafe ? 'safe' : 'caution',
+      impactLabel,
+      deltas,
+      warnings,
+      score: (isOffCover ? 0 : 100) + (isSafe ? 0 : 50) + (restRisk ? 25 : 0) + (coverageCaution ? 20 : 0) + warnings.length * 5
+    });
+  }
+
+  candidates.sort((a, b) => a.score - b.score || a.day - b.day);
+
+  return {
+    candidates,
+    takerSwapCode,
+    takerRowIndex,
+    coverRowIndex,
+    takerName: toProperCase(takerRow.name || owedTo.name),
+    coverName: toProperCase(coverRow.name || owedBy.name)
+  };
+}
+

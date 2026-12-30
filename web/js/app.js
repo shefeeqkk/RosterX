@@ -59,10 +59,11 @@ import { AtlasService } from './atlasService.js?v=2.14.0';
 import { ExcelService } from './excelService.js?v=2.14.1';
 import {
   computeMonthSwapLedger,
+  findCrossSwapCandidateDates,
   formatPeriodShort,
   getNextPeriodKey,
   getPrevPeriodKey
-} from './swapLedger.js?v=2.15.0';
+} from './swapLedger.js?v=2.16.0';
 import { initGlobalModalGuard } from './modalGuard.js?v=2.15.3';
 import { 
   currentPeriodKey, 
@@ -3638,6 +3639,49 @@ class RosterXApp {
 
 
 
+  _normalizeRosterRow(e, targetTotalDays = this.state.totalDays, fallbackBlank = false) {
+    let shifts = e.shifts;
+    if (!fallbackBlank && shifts && !Array.isArray(shifts) && typeof shifts === 'object') {
+      shifts = shiftsMapToArray(shifts, targetTotalDays);
+    }
+    const defEng = this.findLiveEngineerMatch(e) || {};
+    const resolvedUsername = String(defEng.username || e.username || '').trim().toLowerCase();
+    const resolvedName = defEng.name || e.name || resolvedUsername;
+    return {
+      username: resolvedUsername,
+      name: resolvedName,
+      shifts: fallbackBlank ? new Array(targetTotalDays).fill('') : (Array.isArray(shifts) ? [...shifts] : []),
+      status: e.status || defEng.status || 'Active',
+      role: e.role || defEng.role || 'engineer',
+      default_weekly_offs: defEng.default_weekly_offs || e.default_weekly_offs || ['Saturday', 'Sunday']
+    };
+  }
+
+  _dedupeRosterRowsByUsername(rows) {
+    const countNonEmpty = (r) => Array.isArray(r.shifts) ? r.shifts.filter(s => s && String(s).trim() !== '').length : 0;
+    const result = [];
+    const indexByKey = new Map();
+    rows.forEach(r => {
+      const u = String(r.username || '').trim().toLowerCase();
+      const n = String(r.name || '').trim().toLowerCase();
+      const key = u ? `u:${u}` : (n ? `n:${n}` : '');
+      if (!key) {
+        result.push(r);
+        return;
+      }
+      if (!indexByKey.has(key)) {
+        indexByKey.set(key, result.length);
+        result.push(r);
+      } else {
+        const idx = indexByKey.get(key);
+        if (countNonEmpty(r) > countNonEmpty(result[idx])) {
+          result[idx] = r;
+        }
+      }
+    });
+    return result;
+  }
+
   async loadGridRosterForPeriod(year, month) {
 
     this.state.currentYear = year;
@@ -3656,48 +3700,8 @@ class RosterXApp {
 
 
 
-    const normalizeRosterRow = (e, fallbackBlank = false) => {
-      let shifts = e.shifts;
-      if (!fallbackBlank && shifts && !Array.isArray(shifts) && typeof shifts === 'object') {
-        shifts = shiftsMapToArray(shifts, this.state.totalDays);
-      }
-      const defEng = this.findLiveEngineerMatch(e) || {};
-      const resolvedUsername = String(defEng.username || e.username || '').trim().toLowerCase();
-      const resolvedName = defEng.name || e.name || resolvedUsername;
-      return {
-        username: resolvedUsername,
-        name: resolvedName,
-        shifts: fallbackBlank ? new Array(this.state.totalDays).fill('') : (Array.isArray(shifts) ? [...shifts] : []),
-        status: e.status || defEng.status || 'Active',
-        role: e.role || defEng.role || 'engineer',
-        default_weekly_offs: defEng.default_weekly_offs || e.default_weekly_offs || ['Saturday', 'Sunday']
-      };
-    };
-
-    const dedupeByUsername = (rows) => {
-      const countNonEmpty = (r) => Array.isArray(r.shifts) ? r.shifts.filter(s => s && String(s).trim() !== '').length : 0;
-      const result = [];
-      const indexByKey = new Map();
-      rows.forEach(r => {
-        const u = String(r.username || '').trim().toLowerCase();
-        const n = String(r.name || '').trim().toLowerCase();
-        const key = u ? `u:${u}` : (n ? `n:${n}` : '');
-        if (!key) {
-          result.push(r);
-          return;
-        }
-        if (!indexByKey.has(key)) {
-          indexByKey.set(key, result.length);
-          result.push(r);
-        } else {
-          const idx = indexByKey.get(key);
-          if (countNonEmpty(r) > countNonEmpty(result[idx])) {
-            result[idx] = r;
-          }
-        }
-      });
-      return result;
-    };
+    const normalizeRosterRow = (e, fallbackBlank = false) => this._normalizeRosterRow(e, this.state.totalDays, fallbackBlank);
+    const dedupeByUsername = (rows) => this._dedupeRosterRowsByUsername(rows);
 
     // 1. Attempt to fetch remote shifts from MongoDB Atlas via /api/roster/<selectedMonth>
 
@@ -9108,6 +9112,7 @@ class RosterXApp {
     if (periodKey === liveKey) {
       return {
         isLiveGrid: true,
+        rosterStatus: String(this.state.currentRosterStatus || 'published').trim().toLowerCase(),
         year: this.state.currentYear,
         month: this.state.currentMonth,
         totalDays: this.state.totalDays,
@@ -9126,14 +9131,21 @@ class RosterXApp {
     const month = parsed.month;
     const totalDays = daysInMonth(year, month);
     let gridRoster = [];
+    let rosterStatus = 'empty';
 
     try {
       const remoteDoc = await this.atlasService.getRoster(periodKey);
-      if (remoteDoc && Array.isArray(remoteDoc.engineers) && remoteDoc.engineers.length > 0) {
-        const remoteEngineers = dedupeByUsername(remoteDoc.engineers.map(e => normalizeRosterRow(e, false)));
+      const rawRows = remoteDoc && Array.isArray(remoteDoc.engineers) && remoteDoc.engineers.length > 0
+        ? remoteDoc.engineers
+        : (remoteDoc && Array.isArray(remoteDoc.roster) && remoteDoc.roster.length > 0 ? remoteDoc.roster : []);
+      if (rawRows.length > 0) {
+        const remoteEngineers = this._dedupeRosterRowsByUsername(
+          rawRows.map(e => this._normalizeRosterRow(e, totalDays, false))
+        );
         gridRoster = this.sortGridRosterByWeekOffs(
           this.filterGridEngineersForPeriod(remoteEngineers, year, month)
         );
+        rosterStatus = String(remoteDoc.status || 'published').trim().toLowerCase();
       }
     } catch (err) {
       console.warn(`[SwapData] Remote fetch failed for ${periodKey}:`, err);
@@ -9145,10 +9157,13 @@ class RosterXApp {
         if (raw) {
           const arr = JSON.parse(raw);
           if (Array.isArray(arr) && arr.length > 0) {
-            const norm = dedupeByUsername(arr.map(e => normalizeRosterRow(e, false)));
+            const norm = this._dedupeRosterRowsByUsername(
+              arr.map(e => this._normalizeRosterRow(e, totalDays, false))
+            );
             gridRoster = this.sortGridRosterByWeekOffs(
               this.filterGridEngineersForPeriod(norm, year, month)
             );
+            rosterStatus = 'draft';
           }
         }
       } catch (e) {
@@ -9166,9 +9181,35 @@ class RosterXApp {
       }
     }
 
-    const data = { isLiveGrid: false, year, month, totalDays, gridRoster, lockedCells };
-    this._swapModalRosterCache.set(periodKey, data);
+    const data = { isLiveGrid: false, rosterStatus, year, month, totalDays, gridRoster, lockedCells };
+    if (gridRoster.length > 0) {
+      this._swapModalRosterCache.set(periodKey, data);
+    }
     return data;
+  }
+
+  _updateSwapModalStatusBadge(isLive, rosterStatus) {
+    const badge = this.dom.swapModalSourceBadge;
+    if (!badge) return;
+    badge.classList.remove('hidden');
+    const st = String(rosterStatus || '').trim().toLowerCase();
+    if (isLive) {
+      badge.textContent = st === 'draft' ? 'Live · Draft' : 'Live · Published';
+      badge.className = st === 'draft'
+        ? 'px-1.5 py-px rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
+        : 'px-1.5 py-px rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800';
+      return;
+    }
+    if (st === 'draft') {
+      badge.textContent = 'Saved Draft';
+      badge.className = 'px-1.5 py-px rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700';
+    } else if (st === 'published') {
+      badge.textContent = 'Published';
+      badge.className = 'px-1.5 py-px rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700';
+    } else {
+      badge.textContent = 'No Roster';
+      badge.className = 'px-1.5 py-px rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700';
+    }
   }
 
   async switchSwapDataModalMonth(periodKey) {
@@ -9177,6 +9218,9 @@ class RosterXApp {
     if (!body) return;
 
     this._swapModalPeriodKey = periodKey;
+    this._activeCrossSwapPreviewKey = null;
+    this._crossSwapPreviewSelectedDays = new Set();
+    this._crossSwapPreviewFilter = 'all';
     this._populateSwapModalMonthSelect(periodKey);
 
     const nextKey = getNextPeriodKey(periodKey);
@@ -9186,7 +9230,7 @@ class RosterXApp {
       this.dom.swapDataModalTitle.textContent = `Swap Data — ${periodLabel}`;
     }
     if (this.dom.swapDataModalSubtitle) {
-      this.dom.swapDataModalSubtitle.textContent = `Direct & cross-swap ledger, pending re-assignments & carry forward to ${nextLabel}`;
+      this.dom.swapDataModalSubtitle.textContent = `Direct & cross-swap ledger · ${nextLabel}`;
     }
     if (this.dom.btnSwapCarryAllPending) {
       this.dom.btnSwapCarryAllPending.classList.add('hidden');
@@ -9196,13 +9240,8 @@ class RosterXApp {
     const isLive = periodKey === this._getCurrentPeriodKey();
     if (this.dom.swapModalSourceBadge) {
       this.dom.swapModalSourceBadge.classList.remove('hidden');
-      if (isLive) {
-        this.dom.swapModalSourceBadge.textContent = 'Live Grid';
-        this.dom.swapModalSourceBadge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0 bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800';
-      } else {
-        this.dom.swapModalSourceBadge.textContent = 'Saved DB';
-        this.dom.swapModalSourceBadge.className = 'px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700';
-      }
+      this.dom.swapModalSourceBadge.textContent = isLive ? 'Live Grid' : 'Loading…';
+      this.dom.swapModalSourceBadge.className = 'px-1.5 py-px rounded-full text-[9px] font-bold uppercase tracking-wide shrink-0 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700';
     }
 
     setBusy(body, true);
@@ -9222,6 +9261,7 @@ class RosterXApp {
     // Ignore stale async response if user switched again while loading
     if (this._swapModalPeriodKey !== periodKey) return;
     this._swapModalRosterData = rosterData;
+    this._updateSwapModalStatusBadge(isLive, rosterData?.rosterStatus);
     this.renderSwapDataModal(periodKey, rosterData);
   }
 
@@ -9342,6 +9382,65 @@ class RosterXApp {
     this.showToast(`Mapped ${engName} Day ${dayNum} to [${targetCode}] — click Save & Publish to sync.`);
   }
 
+  assignCrossSwapInGrid(sug) {
+    if (!sug) return;
+    const liveKey = this._getCurrentPeriodKey();
+    if (this._swapModalPeriodKey && this._swapModalPeriodKey !== liveKey) {
+      this.showToast('Open this month on the main grid before assigning.', 'error');
+      return;
+    }
+    const selectedDays = this._crossSwapPreviewSelectedDays instanceof Set ? this._crossSwapPreviewSelectedDays : new Set();
+    if (selectedDays.size === 0) {
+      this.showToast('Select at least one candidate date first.', 'error');
+      return;
+    }
+
+    const previewInfo = findCrossSwapCandidateDates({
+      owedBy: sug.owedBy,
+      owedTo: sug.owedTo,
+      gridRoster: this.state.gridRoster || [],
+      engineersList: this.state.engineersList || [],
+      year: this.state.currentYear,
+      month: this.state.currentMonth,
+      totalDays: this.state.totalDays,
+      lockedCells: this.state.lockedCells || {},
+      constraints: this.state.constraints || {}
+    });
+
+    const chosen = (previewInfo.candidates || []).filter(c => selectedDays.has(c.day));
+    if (chosen.length === 0) {
+      this.showToast('Selected dates are no longer available. Please refresh preview.', 'error');
+      return;
+    }
+
+    const takerRow = this.state.gridRoster[previewInfo.takerRowIndex];
+    const coverRow = this.state.gridRoster[previewInfo.coverRowIndex];
+    if (!takerRow || !coverRow) return;
+
+    const dayList = chosen.map(c => `Day ${c.day}`).join(', ');
+    this.recordHistorySnapshot(`Cross-swap ${takerRow.name} (${previewInfo.takerSwapCode}) ↔ ${coverRow.name} on ${dayList}`);
+
+    chosen.forEach(c => {
+      // C (owedTo) takes SW<A> (locked); A (owedBy) covers C's original shift (locked)
+      takerRow.shifts[c.dayIndex] = c.takerAfter;
+      coverRow.shifts[c.dayIndex] = c.coverAfter;
+      if (!this.state.lockedCells[takerRow.name]) this.state.lockedCells[takerRow.name] = {};
+      if (!this.state.lockedCells[coverRow.name]) this.state.lockedCells[coverRow.name] = {};
+      this.state.lockedCells[takerRow.name][c.day] = true;
+      this.state.lockedCells[coverRow.name][c.day] = true;
+    });
+
+    this.saveLockedCells();
+    this.saveCurrentGridRoster();
+    this._activeCrossSwapPreviewKey = null;
+    this._crossSwapPreviewSelectedDays = new Set();
+    if (this._swapModalRosterCache) this._swapModalRosterCache.delete(liveKey);
+    this.renderRoster();
+    this.atlasService.notifyStatusChange('unsaved');
+    this.renderSwapDataModal(liveKey);
+    this.showToast(`Assigned cross-swap on ${dayList}: ${takerRow.name} → ${previewInfo.takerSwapCode}, ${coverRow.name} covers. Click Save Draft or Save & Publish to sync.`);
+  }
+
   renderSwapDataModal(periodKey = this._swapModalPeriodKey || this._getCurrentPeriodKey(), rosterDataOverride = null) {
     const body = this.dom.swapDataModalBody;
     if (!body) return;
@@ -9352,6 +9451,7 @@ class RosterXApp {
     const activeData = rosterDataOverride || (isViewingLive
       ? {
           isLiveGrid: true,
+          rosterStatus: String(this.state.currentRosterStatus || 'published').trim().toLowerCase(),
           year: this.state.currentYear,
           month: this.state.currentMonth,
           totalDays: this.state.totalDays,
@@ -9360,7 +9460,8 @@ class RosterXApp {
         }
       : (this._swapModalRosterData && this._swapModalRosterData.year === parsed.year && this._swapModalRosterData.month === parsed.month
           ? this._swapModalRosterData
-          : { isLiveGrid: false, year: parsed.year, month: parsed.month, totalDays: daysInMonth(parsed.year, parsed.month), gridRoster: [], lockedCells: {} }));
+          : { isLiveGrid: false, rosterStatus: 'empty', year: parsed.year, month: parsed.month, totalDays: daysInMonth(parsed.year, parsed.month), gridRoster: [], lockedCells: {} }));
+    this._updateSwapModalStatusBadge(isViewingLive, activeData.rosterStatus);
 
     const cached = this._getCachedSwapCarry(periodKey);
     const ledger = computeMonthSwapLedger({
@@ -9512,9 +9613,93 @@ class RosterXApp {
       pendingCardsHtml = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-1.5">${pairCards}${unmappedCards}</div>`;
     }
 
-    // Cross-Swap Section: Compact 2-column grid of cycles + open chain suggestions
+    // Cross-Swap Section: Compact 2-column grid of cycles + open chain suggestions with Preview & Assign
     const cycles = ledger.crossSwapCycles || [];
     const suggestions = ledger.crossSwapSuggestions || [];
+    const activePreviewSug = this._activeCrossSwapPreviewKey
+      ? suggestions.find(s => s.suggestionKey === this._activeCrossSwapPreviewKey) || null
+      : null;
+
+    let crossPreviewPanelHtml = '';
+    if (activePreviewSug) {
+      const previewInfo = findCrossSwapCandidateDates({
+        owedBy: activePreviewSug.owedBy,
+        owedTo: activePreviewSug.owedTo,
+        gridRoster: activeData.gridRoster || [],
+        engineersList: this.state.engineersList || [],
+        year: activeData.year,
+        month: activeData.month,
+        totalDays: activeData.totalDays,
+        lockedCells: activeData.lockedCells || {},
+        constraints: this.state.constraints || {}
+      });
+      const filterMode = this._crossSwapPreviewFilter || 'all';
+      const allCands = previewInfo.candidates || [];
+      const offCount = allCands.filter(c => c.type === 'off_coverage').length;
+      const tradeCount = allCands.filter(c => c.type === 'shift_trade').length;
+      const shownCands = filterMode === 'off'
+        ? allCands.filter(c => c.type === 'off_coverage')
+        : (filterMode === 'trade' ? allCands.filter(c => c.type === 'shift_trade') : allCands);
+      const selectedDays = this._crossSwapPreviewSelectedDays instanceof Set ? this._crossSwapPreviewSelectedDays : new Set();
+      const maxPick = Math.max(1, activePreviewSug.transferDays || 1);
+      const takerFirst = previewInfo.takerName.split(' ')[0] || activePreviewSug.owedTo.name.split(' ')[0];
+      const coverFirst = previewInfo.coverName.split(' ')[0] || activePreviewSug.owedBy.name.split(' ')[0];
+
+      const panelActionsHtml = !isViewingLive
+        ? `<button type="button" data-open-month-key="${escapeHtml(periodKey)}" class="btn-open-month-for-cross px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black transition cursor-pointer">Open ${escapeHtml(fmtMonthTiny(periodKey))} on Grid to Assign</button>`
+        : (shownCands.length > 0 && isAdmin
+            ? `<button type="button" id="btnAssignCrossSwapSelected" class="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black disabled:opacity-40 transition cursor-pointer" ${selectedDays.size === 0 ? 'disabled' : ''}>Assign (${selectedDays.size}/${maxPick})</button>`
+            : '');
+
+      const candRowsHtml = shownCands.length === 0
+        ? `<div class="px-2.5 py-2 text-[11px] text-slate-500 dark:text-slate-400 italic">No unlocked matching swap dates found for this filter in ${escapeHtml(formatPeriodShort(periodKey))}.</div>`
+        : `<div class="max-h-44 overflow-y-auto divide-y divide-cyan-200/70 dark:divide-cyan-900/60 bg-white dark:bg-slate-900 rounded-lg border border-cyan-200 dark:border-cyan-800/70">
+            ${shownCands.map(c => {
+              const checked = selectedDays.has(c.day);
+              const typeBadge = c.type === 'off_coverage'
+                ? '<span class="px-1 py-px rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[9px] font-black uppercase">OFF Cover</span>'
+                : '<span class="px-1 py-px rounded bg-violet-100 dark:bg-violet-950 text-violet-800 dark:text-violet-300 text-[9px] font-black uppercase">Trade</span>';
+              const impactBadge = c.level === 'safe'
+                ? `<span class="px-1.5 py-px rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[9.5px] font-bold whitespace-nowrap">✓ ${escapeHtml(c.impactLabel)}</span>`
+                : `<span class="px-1.5 py-px rounded-full bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-300 text-[9.5px] font-bold whitespace-nowrap">⚠ ${escapeHtml(c.impactLabel)}</span>`;
+              return `
+                <label class="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px] ${isViewingLive && isAdmin ? 'cursor-pointer hover:bg-cyan-50/70 dark:hover:bg-cyan-950/30' : ''} ${checked ? 'bg-emerald-50/80 dark:bg-emerald-950/25' : ''}">
+                  <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                    ${isViewingLive && isAdmin ? `<input type="checkbox" class="chk-cross-cand rounded border-cyan-400 text-emerald-600 focus:ring-cyan-400" data-day="${c.day}" data-max-pick="${maxPick}" ${checked ? 'checked' : ''} />` : ''}
+                    <span class="font-mono font-black text-slate-800 dark:text-slate-100 whitespace-nowrap">${escapeHtml(fmtDateShort(c.dateIso))} <span class="font-normal text-slate-500">${escapeHtml(c.weekday)}</span></span>
+                    ${typeBadge}
+                    <span class="text-slate-700 dark:text-slate-200 font-mono whitespace-nowrap"><strong>${escapeHtml(takerFirst)}</strong>: ${escapeHtml(c.takerBefore)}→<span class="px-1 py-px rounded bg-slate-900 text-yellow-300 text-[9px] font-black">${escapeHtml(c.takerAfter)}</span></span>
+                    <span class="text-slate-400">·</span>
+                    <span class="text-slate-700 dark:text-slate-200 font-mono whitespace-nowrap"><strong>${escapeHtml(coverFirst)}</strong>: ${escapeHtml(c.coverBefore)}→<strong>${escapeHtml(c.coverAfter)}</strong></span>
+                  </div>
+                  ${impactBadge}
+                </label>
+              `;
+            }).join('')}
+          </div>`;
+
+      crossPreviewPanelHtml = `
+        <div class="mt-1.5 p-2 rounded-lg bg-cyan-50/90 dark:bg-slate-800/80 border border-cyan-400/80 dark:border-cyan-700 space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-black text-cyan-900 dark:text-cyan-200">Close Chain: ${escapeHtml(takerFirst)} takes ${escapeHtml(previewInfo.takerSwapCode)} (${escapeHtml(coverFirst)} covers)</span>
+              <span class="text-slate-500 dark:text-slate-400">· Pick up to ${maxPick}d</span>
+              <div class="inline-flex items-center rounded-md border border-cyan-300 dark:border-cyan-800 bg-white/80 dark:bg-slate-900 p-px text-[9.5px] font-bold">
+                <button type="button" data-filter="all" class="btn-cross-filter px-1.5 py-0.5 rounded ${filterMode === 'all' ? 'bg-cyan-600 text-white' : 'text-slate-600 dark:text-slate-300'} cursor-pointer">All (${allCands.length})</button>
+                <button type="button" data-filter="off" class="btn-cross-filter px-1.5 py-0.5 rounded ${filterMode === 'off' ? 'bg-emerald-600 text-white' : 'text-slate-600 dark:text-slate-300'} cursor-pointer">OFF (${offCount})</button>
+                <button type="button" data-filter="trade" class="btn-cross-filter px-1.5 py-0.5 rounded ${filterMode === 'trade' ? 'bg-violet-600 text-white' : 'text-slate-600 dark:text-slate-300'} cursor-pointer">Trade (${tradeCount})</button>
+              </div>
+            </div>
+            <div class="flex items-center gap-1">
+              ${panelActionsHtml}
+              <button type="button" id="btnCloseCrossPreview" class="px-1.5 py-1 rounded-md bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold cursor-pointer">Cancel</button>
+            </div>
+          </div>
+          ${candRowsHtml}
+        </div>
+      `;
+    }
+
     const crossSwapHtml = (cycles.length === 0 && suggestions.length === 0) ? '' : `
       <div class="space-y-1">
         <h4 class="text-[10px] font-black uppercase tracking-wider text-cyan-800 dark:text-cyan-300 flex items-center gap-1">
@@ -9531,30 +9716,27 @@ class RosterXApp {
             </div>
           `).join('')}
           ${suggestions.map((sug, sIdx) => {
-            const carriedOut = sug.carriedOutDoc;
             const chainExplain = sug.chainEdges.map(e => `${e.from.name.split(' ')[0]}→${e.to.name.split(' ')[0]}`).join(' & ');
+            const isActivePrev = this._activeCrossSwapPreviewKey === sug.suggestionKey;
             const sugBtns = isAdmin ? `
-              <div class="flex items-center gap-1 shrink-0">
-                <button type="button" data-sug-idx="${sIdx}" class="btn-carry-cross-sug px-2 py-0.5 rounded-md ${carriedOut ? 'bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-100' : 'bg-cyan-600 hover:bg-cyan-500 text-white'} text-[10px] font-black whitespace-nowrap transition cursor-pointer" title="Carry shortcut to ${escapeHtml(nextLabel)} (clears ${escapeHtml(chainExplain)})">
-                  ${carriedOut ? `↻ ${escapeHtml(nextTiny)}` : `Carry ${escapeHtml(sug.owedBy.name.split(' ')[0])}→${escapeHtml(sug.owedTo.name.split(' ')[0])}`}
-                </button>
-                ${carriedOut ? `<button type="button" data-delete-carry-id="${escapeHtml(carriedOut.carry_id)}" class="btn-delete-carry px-1.5 py-0.5 rounded-md bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 text-[10px] font-bold transition cursor-pointer">Undo</button>` : ''}
-              </div>
+              <button type="button" data-sug-idx="${sIdx}" class="btn-preview-cross-sug px-2 py-0.5 rounded-md ${isActivePrev ? 'bg-slate-800 dark:bg-cyan-300 text-white dark:text-slate-950' : 'bg-cyan-600 hover:bg-cyan-500 text-white'} text-[10px] font-black whitespace-nowrap inline-flex items-center gap-1 transition cursor-pointer shrink-0" title="Preview & assign dates to close ${escapeHtml(chainExplain)}">
+                <i class="ph ph-calendar-check"></i> ${isActivePrev ? 'Hide Preview' : 'Preview & Assign'}
+              </button>
             ` : '';
             return `
-              <div class="px-2.5 py-1.5 rounded-lg bg-cyan-50/60 dark:bg-cyan-950/25 border border-dashed border-cyan-400 dark:border-cyan-700 flex items-center justify-between gap-2 text-[11px]" title="Chain: ${escapeHtml(sug.chainFull)} · Clears ${escapeHtml(chainExplain)} (${sug.transferDays}d)">
+              <div class="px-2.5 py-1.5 rounded-lg bg-cyan-50/60 dark:bg-cyan-950/25 border ${isActivePrev ? 'border-cyan-600 ring-1 ring-cyan-400/60' : 'border-dashed border-cyan-400 dark:border-cyan-700'} flex items-center justify-between gap-2 text-[11px]" title="Chain: ${escapeHtml(sug.chainFull)} · Clears ${escapeHtml(chainExplain)} (${sug.transferDays}d)">
                 <div class="flex flex-wrap items-center gap-1 min-w-0">
                   <span class="px-1 py-px rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 text-[9px] font-black uppercase">Try</span>
                   <strong class="text-slate-900 dark:text-white">${escapeHtml(sug.owedBy.name.split(' ')[0])}→${escapeHtml(sug.owedTo.name.split(' ')[0])}</strong>
                   <span class="px-1 py-px rounded bg-cyan-600/15 text-cyan-900 dark:text-cyan-200 font-mono text-[9.5px] font-black">${sug.transferDays}d</span>
                   <span class="text-[10px] text-slate-500 dark:text-slate-400 truncate">(${escapeHtml(sug.chainShort)})</span>
-                  ${carriedOut ? `<span class="px-1 py-px rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[9.5px] font-bold">✓${escapeHtml(nextTiny)}</span>` : ''}
                 </div>
                 ${sugBtns}
               </div>
             `;
           }).join('')}
         </div>
+        ${crossPreviewPanelHtml}
       </div>
     `;
 
@@ -9690,12 +9872,79 @@ class RosterXApp {
         await this.carryForwardPendingPair(pair);
       });
     });
-    body.querySelectorAll('.btn-carry-cross-sug').forEach(btn => {
-      btn.addEventListener('click', async () => {
+    body.querySelectorAll('.btn-preview-cross-sug').forEach(btn => {
+      btn.addEventListener('click', () => {
         const sug = ledger.crossSwapSuggestions[Number(btn.dataset.sugIdx)];
         if (!sug) return;
+        if (this._activeCrossSwapPreviewKey === sug.suggestionKey) {
+          this._activeCrossSwapPreviewKey = null;
+          this._crossSwapPreviewSelectedDays = new Set();
+        } else {
+          this._activeCrossSwapPreviewKey = sug.suggestionKey;
+          this._crossSwapPreviewFilter = 'all';
+          this._crossSwapPreviewSelectedDays = new Set();
+        }
+        this.renderSwapDataModal(periodKey, activeData);
+      });
+    });
+    const btnCloseCrossPrev = body.querySelector('#btnCloseCrossPreview');
+    if (btnCloseCrossPrev) {
+      btnCloseCrossPrev.addEventListener('click', () => {
+        this._activeCrossSwapPreviewKey = null;
+        this._crossSwapPreviewSelectedDays = new Set();
+        this.renderSwapDataModal(periodKey, activeData);
+      });
+    }
+    body.querySelectorAll('.btn-cross-filter').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this._crossSwapPreviewFilter = btn.dataset.filter || 'all';
+        this.renderSwapDataModal(periodKey, activeData);
+      });
+    });
+    body.querySelectorAll('.chk-cross-cand').forEach(chk => {
+      chk.addEventListener('change', () => {
+        if (!(this._crossSwapPreviewSelectedDays instanceof Set)) {
+          this._crossSwapPreviewSelectedDays = new Set();
+        }
+        const day = Number(chk.dataset.day);
+        const maxPick = Math.max(1, Number(chk.dataset.maxPick) || 1);
+        if (chk.checked) {
+          if (this._crossSwapPreviewSelectedDays.size >= maxPick) {
+            // Keep selection capped at maxPick (replace oldest selection for effortless UX)
+            const first = this._crossSwapPreviewSelectedDays.values().next().value;
+            this._crossSwapPreviewSelectedDays.delete(first);
+          }
+          this._crossSwapPreviewSelectedDays.add(day);
+        } else {
+          this._crossSwapPreviewSelectedDays.delete(day);
+        }
+        this.renderSwapDataModal(periodKey, activeData);
+      });
+    });
+    const btnAssignCross = body.querySelector('#btnAssignCrossSwapSelected');
+    if (btnAssignCross && activePreviewSug) {
+      btnAssignCross.addEventListener('click', () => {
+        this.assignCrossSwapInGrid(activePreviewSug);
+      });
+    }
+    body.querySelectorAll('.btn-open-month-for-cross').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const targetKey = btn.dataset.openMonthKey;
+        if (!targetKey) return;
+        const keepSugKey = this._activeCrossSwapPreviewKey;
         btn.disabled = true;
-        await this.carryForwardPendingPair(sug, `Cross-swap simplifying: ${sug.chainShort}`);
+        if (this.dom.monthSelect) {
+          this.dom.monthSelect.value = targetKey;
+        }
+        const parsedTarget = parsePeriodKey(targetKey);
+        await this.loadGridRosterForPeriod(parsedTarget.year, parsedTarget.month);
+        if (typeof this.renderRoster === 'function') this.renderRoster();
+        this._swapModalPeriodKey = targetKey;
+        this._activeCrossSwapPreviewKey = keepSugKey;
+        this._crossSwapPreviewSelectedDays = new Set();
+        this._updateSwapModalStatusBadge(true, this.state.currentRosterStatus);
+        this.renderSwapDataModal(targetKey);
+        this.showToast(`Opened ${formatPeriodShort(targetKey)} on grid — select date(s) to assign cross-swap.`);
       });
     });
     body.querySelectorAll('.btn-delete-carry').forEach(btn => {
