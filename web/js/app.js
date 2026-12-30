@@ -4961,19 +4961,162 @@ class RosterXApp {
     }
     if (hideUI && this.dom.batchShiftActionBar) {
       this.dom.batchShiftActionBar.classList.add('hidden');
+      this.dom.batchShiftActionBar.classList.remove('is-entering');
+      this.dom.batchShiftActionBar.removeAttribute('data-positioned');
+      this.unbindBatchBarRepositionListeners();
+    }
+  }
+
+  bindBatchBarRepositionListeners() {
+    if (this._batchBarListenersBound) return;
+    this._batchBarListenersBound = true;
+    this._batchBarRafId = null;
+    this._onBatchBarViewportChange = () => {
+      if (this._batchBarRafId) return;
+      this._batchBarRafId = (typeof requestAnimationFrame === 'function')
+        ? requestAnimationFrame(() => {
+            this._batchBarRafId = null;
+            this.positionBatchShiftActionBar();
+          })
+        : setTimeout(() => {
+            this._batchBarRafId = null;
+            this.positionBatchShiftActionBar();
+          }, 16);
+    };
+    window.addEventListener('scroll', this._onBatchBarViewportChange, { passive: true, capture: true });
+    window.addEventListener('resize', this._onBatchBarViewportChange, { passive: true });
+  }
+
+  unbindBatchBarRepositionListeners() {
+    if (!this._batchBarListenersBound) return;
+    this._batchBarListenersBound = false;
+    if (this._batchBarRafId) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this._batchBarRafId);
+      else clearTimeout(this._batchBarRafId);
+      this._batchBarRafId = null;
+    }
+    if (this._onBatchBarViewportChange) {
+      window.removeEventListener('scroll', this._onBatchBarViewportChange, { capture: true });
+      window.removeEventListener('resize', this._onBatchBarViewportChange);
+    }
+  }
+
+  positionBatchShiftActionBar() {
+    const bar = this.dom.batchShiftActionBar;
+    if (!bar || bar.classList.contains('hidden')) return;
+
+    const selectedEls = Array.from(document.querySelectorAll('.shift-cell-selected'));
+    if (selectedEls.length === 0) return;
+
+    let minTop = Infinity;
+    let maxBottom = -Infinity;
+    let minLeft = Infinity;
+    let maxRight = -Infinity;
+
+    selectedEls.forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return;
+      if (r.top < minTop) minTop = r.top;
+      if (r.bottom > maxBottom) maxBottom = r.bottom;
+      if (r.left < minLeft) minLeft = r.left;
+      if (r.right > maxRight) maxRight = r.right;
+    });
+
+    if (!Number.isFinite(minTop)) return;
+
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 720;
+    const padX = 12;
+    const padTop = 10;
+    const padBottom = 16;
+    const gap = 12;
+
+    const barRect = bar.getBoundingClientRect();
+    const barW = bar.offsetWidth || barRect.width || 360;
+    const barH = bar.offsetHeight || barRect.height || 42;
+
+    // Respect sticky Roster Matrix table header when visible
+    let effectiveTopLimit = padTop;
+    const thead = document.querySelector('#rosterTable thead');
+    if (thead) {
+      const thRect = thead.getBoundingClientRect();
+      if (thRect.bottom > padTop && thRect.top < vh * 0.5) {
+        effectiveTopLimit = Math.max(padTop, thRect.bottom + 6);
+      }
+    }
+
+    // Vertical placement: prefer above selection -> flip below -> dock top clear of sticky header
+    let placement = 'above';
+    let top = minTop - barH - gap;
+
+    if (top < effectiveTopLimit) {
+      const belowTop = maxBottom + gap;
+      if (belowTop + barH <= vh - padBottom) {
+        placement = 'below';
+        top = belowTop;
+      } else {
+        placement = 'docked-top';
+        top = effectiveTopLimit;
+      }
+    }
+
+    // Hard clamp inside viewport bounds
+    const maxTop = Math.max(padTop, vh - barH - padBottom);
+    top = Math.min(Math.max(top, padTop), maxTop);
+
+    // Horizontal placement: center on selected bounding box, clamped safely inside viewport
+    const selCenterX = (minLeft + maxRight) / 2;
+    let left = placement === 'docked-top'
+      ? (vw - barW) / 2
+      : selCenterX - barW / 2;
+    const maxLeft = Math.max(padX, vw - barW - padX);
+    left = Math.min(Math.max(left, padX), maxLeft);
+
+    // Aim arrow pointer precisely at selection center (clamped away from rounded corners)
+    const arrowRawX = selCenterX - left;
+    const arrowX = Math.min(Math.max(arrowRawX, 18), Math.max(18, barW - 18));
+
+    bar.setAttribute('data-placement', placement);
+    bar.style.left = `${Math.round(left)}px`;
+    bar.style.top = `${Math.round(top)}px`;
+    bar.style.setProperty('--arrow-x', `${Math.round(arrowX)}px`);
+
+    // Enable smooth damped slide only AFTER initial placement (prevents flying from 0,0)
+    if (!bar.hasAttribute('data-positioned')) {
+      requestAnimationFrame(() => {
+        if (!bar.classList.contains('hidden')) {
+          bar.setAttribute('data-positioned', 'true');
+        }
+      });
     }
   }
 
   updateBatchSelectionUI() {
-    if (!this.dom.batchShiftActionBar) return;
+    const bar = this.dom.batchShiftActionBar;
+    if (!bar) return;
     const count = this._selectedCellsMap ? this._selectedCellsMap.size : 0;
     if (count > 1) {
+      const wasHidden = bar.classList.contains('hidden');
       if (this.dom.batchShiftSelectionCount) {
-        this.dom.batchShiftSelectionCount.textContent = `${count} Days Selected`;
+        this.dom.batchShiftSelectionCount.textContent = `${count} sel`;
+        this.dom.batchShiftSelectionCount.setAttribute('aria-label', `${count} days selected`);
       }
-      this.dom.batchShiftActionBar.classList.remove('hidden');
+      if (wasHidden) {
+        bar.removeAttribute('data-positioned');
+        bar.classList.remove('hidden');
+        this.positionBatchShiftActionBar();
+        bar.classList.remove('is-entering');
+        void bar.offsetWidth;
+        bar.classList.add('is-entering');
+        this.bindBatchBarRepositionListeners();
+      } else {
+        this.positionBatchShiftActionBar();
+      }
     } else {
-      this.dom.batchShiftActionBar.classList.add('hidden');
+      bar.classList.add('hidden');
+      bar.classList.remove('is-entering');
+      bar.removeAttribute('data-positioned');
+      this.unbindBatchBarRepositionListeners();
     }
   }
 

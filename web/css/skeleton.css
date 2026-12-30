@@ -231,3 +231,264 @@ html.dark .rx-shimmer-indigo {
     forced-color-adjust: none;
   }
 }
+
+/* =====================================================================
+ * Frosted Translucent Compact Batch Shift Popover (#batchShiftActionBar)
+ * - Auto-positioned near selected cells (above / below / docked-top)
+ * - Theme-adaptive glass matching Light & Dark tokens.css
+ * - Spring pop-in & damped reposition strictly under reduced-motion guard
+ * ===================================================================== */
+.rx-batch-popover {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  max-width: calc(100vw - 16px);
+  padding: 6px 8px 6px 10px;
+  border-radius: 16px;
+  color: var(--nm-text, #1E293B);
+  background: rgba(255, 255, 255, 0.78);
+  background: color-mix(in oklab, var(--nm-surface, #EEF2F6) 72%, rgba(255, 255, 255, 0.92));
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-color: color-mix(in oklab, var(--nm-text, #1E293B) 12%, rgba(255, 255, 255, 0.8));
+  box-shadow:
+    0 14px 34px rgba(15, 23, 42, 0.16),
+    0 4px 12px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  will-change: transform, opacity;
+  transform-origin: var(--arrow-x, 50%) 100%;
+}
+
+html.dark .rx-batch-popover,
+html[data-theme="dark"] .rx-batch-popover {
+  color: var(--nm-text, #F8FAFC);
+  background: rgba(15, 23, 42, 0.72);
+  background: color-mix(in oklab, #0F172A 68%, transparent);
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow:
+    0 18px 40px rgba(2, 6, 23, 0.56),
+    0 4px 14px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.rx-batch-popover.hidden {
+  display: none !important;
+}
+
+.rx-batch-popover[data-placement="above"] {
+  transform-origin: var(--arrow-x, 50%) 100%;
+}
+
+.rx-batch-popover[data-placement="below"] {
+  transform-origin: var(--arrow-x, 50%) 0%;
+}
+
+.rx-batch-popover[data-placement="docked-top"] {
+  transform-origin: 50% 0%;
+}
+
+/* Pointer arrow aimed toward selected cells */
+.rx-batch-popover-arrow {
+  position: absolute;
+  left: var(--arrow-x, 50%);
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  background: inherit;
+  -webkit-backdrop-filter: inherit;
+  backdrop-filter: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-color: color-mix(in oklab, var(--nm-text, #1E293B) 12%, rgba(255, 255, 255, 0.8));
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 2px;
+}
+
+html.dark .rx-batch-popover-arrow,
+html[data-theme="dark"] .rx-batch-popover-arrow {
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+.rx-batch-popover[data-placement="above"] .rx-batch-popover-arrow {
+  bottom: -6px;
+  border-top: 0;
+  border-left: 0;
+}
+
+.rx-batch-popover[data-placement="below"] .rx-batch-popover-arrow {
+  top: -6px;
+  border-bottom: 0;
+  border-right: 0;
+}
+
+.rx-batch-popover[data-placement="docked-top"] .rx-batch-popover-arrow {
+  display: none;
+}
+
+.rx-batch-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  border-right: 1px solid color-mix(in oklab, var(--nm-text, #1E293B) 12%, transparent);
+  flex-shrink: 0;
+}
+
+html.dark .rx-batch-meta,
+html[data-theme="dark"] .rx-batch-meta {
+  border-right-color: rgba(255, 255, 255, 0.14);
+}
+
+.rx-batch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--nm-accent, #174EAC);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--nm-accent, #174EAC) 22%, transparent);
+  flex-shrink: 0;
+}
+
+.rx-batch-count {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--nm-text, #1E293B);
+}
+
+html.dark .rx-batch-count,
+html[data-theme="dark"] .rx-batch-count {
+  color: #F8FAFC;
+}
+
+.rx-batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rx-batch-actions::-webkit-scrollbar {
+  display: none;
+}
+
+.rx-batch-btn {
+  padding: 4px 8px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  transition: transform var(--nm-duration-fast, 150ms) var(--nm-ease-out, ease-out), filter var(--nm-duration-fast, 150ms) ease;
+}
+
+.rx-batch-btn:hover {
+  filter: brightness(1.06);
+}
+
+.rx-batch-btn:active {
+  transform: scale(0.94);
+}
+
+.rx-batch-btn-clear {
+  background: color-mix(in oklab, var(--nm-text, #1E293B) 10%, transparent);
+  color: var(--nm-text, #1E293B);
+  border-color: color-mix(in oklab, var(--nm-text, #1E293B) 14%, transparent);
+}
+
+html.dark .rx-batch-btn-clear,
+html[data-theme="dark"] .rx-batch-btn-clear {
+  background: rgba(148, 163, 184, 0.22);
+  color: #F1F5F9;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+.rx-batch-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 0;
+  background: transparent;
+  color: var(--nm-text-muted, #64748B);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color var(--nm-duration-fast, 150ms) ease, color var(--nm-duration-fast, 150ms) ease, transform var(--nm-duration-fast, 150ms) ease;
+}
+
+.rx-batch-close:hover {
+  background: color-mix(in oklab, var(--nm-text, #1E293B) 10%, transparent);
+  color: var(--nm-text, #1E293B);
+}
+
+html.dark .rx-batch-close:hover,
+html[data-theme="dark"] .rx-batch-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+}
+
+.rx-batch-close:active {
+  transform: scale(0.92);
+}
+
+@media (max-width: 640px) {
+  .rx-batch-popover {
+    flex-wrap: wrap;
+    padding: 7px 8px;
+    gap: 6px;
+    border-radius: 14px;
+  }
+  .rx-batch-actions {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .rx-batch-meta {
+    padding-right: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rx-batch-popover[data-positioned="true"] {
+    transition:
+      left 200ms var(--nm-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+      top 200ms var(--nm-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+
+  .rx-batch-popover.is-entering {
+    animation: rx-batch-pop-in var(--nm-duration-base, 240ms) var(--nm-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) both;
+  }
+}
+
+@keyframes rx-batch-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.93) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@media (forced-colors: active) {
+  .rx-batch-popover,
+  .rx-batch-popover-arrow {
+    background: Canvas !important;
+    border: 1px solid CanvasText !important;
+    color: CanvasText !important;
+  }
+}
