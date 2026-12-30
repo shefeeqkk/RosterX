@@ -4331,13 +4331,13 @@ class RosterXApp {
 
       daysContainerTd.colSpan = this.state.totalDays;
 
-      daysContainerTd.className = 'p-0 border-b border-slate-300';
+      daysContainerTd.className = 'p-0 border-b border-slate-300 h-[42px] align-middle';
 
 
 
       const flexRow = document.createElement('div');
 
-      flexRow.className = 'flex';
+      flexRow.className = 'flex h-[42px] items-stretch';
 
 
 
@@ -4478,12 +4478,12 @@ class RosterXApp {
 
       // 4. Stats Columns
       const wrkTd = document.createElement('td');
-      wrkTd.className = 'cell-box font-black text-sm bg-slate-50 text-slate-900 border-l border-b border-slate-300';
+      wrkTd.className = 'cell-box font-black text-sm bg-slate-50 text-slate-900 border-l border-b border-slate-300 h-[42px] align-middle py-0';
       wrkTd.textContent = totalWorking;
       tr.appendChild(wrkTd);
 
       const nsTd = document.createElement('td');
-      nsTd.className = 'cell-box font-black text-sm bg-indigo-50/50 text-indigo-950 border-l border-b border-slate-300';
+      nsTd.className = 'cell-box font-black text-sm bg-indigo-50/50 text-indigo-950 border-l border-b border-slate-300 h-[42px] align-middle py-0';
       nsTd.textContent = totalNight;
       tr.appendChild(nsTd);
 
@@ -4503,19 +4503,19 @@ class RosterXApp {
         const isDeviated = expectedMonthlyOffs > 0 && actualWeeklyAndSwapOffs !== expectedMonthlyOffs;
         const starMark = isDeviated ? `<span class="text-rose-600 dark:text-rose-400 font-black ml-0.5 text-xs inline-block leading-none" title="Swap + Weekly Off count deviates from monthly expected baseline (${actualWeeklyAndSwapOffs} vs ${expectedMonthlyOffs})">*</span>` : '';
         const expLabel = expectedMonthlyOffs > 0 ? `<span class="text-[8px] opacity-75">/${expectedMonthlyOffs}</span>` : '';
-        offTd.className = 'off-stats-col-admin font-black text-sm bg-amber-50/50 dark:bg-amber-950/30 text-amber-950 dark:text-amber-200 border-l border-b border-slate-300 dark:border-slate-700 text-center px-1';
+        offTd.className = 'off-stats-col-admin font-black text-sm bg-amber-50/50 dark:bg-amber-950/30 text-amber-950 dark:text-amber-200 border-l border-b border-slate-300 dark:border-slate-700 text-center px-1 py-0 h-[42px] align-middle whitespace-nowrap overflow-hidden';
         offTd.innerHTML = `
-          <div class="flex flex-col items-center justify-center py-0.5 leading-none select-none cursor-pointer" onclick="window.app?.openMonthlyOffsAuditModal?.()" title="Total Rest Days: ${totalOff}${isDeviated ? ' (Weekly Offs + Swaps: ' + actualWeeklyAndSwapOffs + ' deviates from ' + expectedMonthlyOffs + ' baseline)' : ''} (Weekly Offs: ${totalWeeklyOff}, Swap Offs: ${totalSwaps}, Approved Leaves: ${totalLeaves} | Expected Monthly Offs: ${expectedMonthlyOffs}) - Click to inspect calendar breakdown">
-            <span class="text-sm font-black text-amber-950 dark:text-amber-200 flex items-center justify-center">${totalOff}${starMark}</span>
-            <div class="flex items-center gap-0.5 text-[9px] font-extrabold tracking-tight mt-0.5 text-slate-500">
-              <span class="px-1 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/60 text-yellow-800 dark:text-yellow-300" title="Weekly Offs: ${totalWeeklyOff} (Expected: ${expectedMonthlyOffs} based on calendar)">${totalWeeklyOff}${expLabel} OFF</span>
-              <span class="px-1 py-0.5 rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-300" title="Approved Leaves: ${totalLeaves}">${totalLeaves} L</span>
-              <span class="px-1 py-0.5 rounded bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-300" title="Swap Offs: ${totalSwaps}">${totalSwaps} SW</span>
+          <div class="flex flex-col items-center justify-center h-[42px] leading-none select-none cursor-pointer overflow-hidden" onclick="window.app?.openMonthlyOffsAuditModal?.()" title="Total Rest Days: ${totalOff}${isDeviated ? ' (Weekly Offs + Swaps: ' + actualWeeklyAndSwapOffs + ' deviates from ' + expectedMonthlyOffs + ' baseline)' : ''} (Weekly Offs: ${totalWeeklyOff}, Swap Offs: ${totalSwaps}, Approved Leaves: ${totalLeaves} | Expected Monthly Offs: ${expectedMonthlyOffs}) - Click to inspect calendar breakdown">
+            <span class="text-xs font-black text-amber-950 dark:text-amber-200 flex items-center justify-center leading-none">${totalOff}${starMark}</span>
+            <div class="flex flex-nowrap items-center justify-center gap-0.5 text-[9px] font-extrabold tracking-tight mt-0.5 text-slate-500 whitespace-nowrap">
+              <span class="px-1 py-px rounded bg-yellow-100 dark:bg-yellow-900/60 text-yellow-800 dark:text-yellow-300 whitespace-nowrap" title="Weekly Offs: ${totalWeeklyOff} (Expected: ${expectedMonthlyOffs} based on calendar)">${totalWeeklyOff}${expLabel} OFF</span>
+              <span class="px-1 py-px rounded bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-300 whitespace-nowrap" title="Approved Leaves: ${totalLeaves}">${totalLeaves} L</span>
+              <span class="px-1 py-px rounded bg-purple-100 dark:bg-purple-900/60 text-purple-800 dark:text-purple-300 whitespace-nowrap" title="Swap Offs: ${totalSwaps}">${totalSwaps} SW</span>
             </div>
           </div>
         `;
       } else {
-        offTd.className = 'cell-box font-black text-sm bg-amber-50/50 text-amber-950 border-l border-b border-slate-300';
+        offTd.className = 'cell-box font-black text-sm bg-amber-50/50 text-amber-950 border-l border-b border-slate-300 h-[42px] align-middle py-0';
         offTd.textContent = totalOff;
         offTd.title = `Total Off Days: ${totalOff}`;
       }
@@ -4527,7 +4527,7 @@ class RosterXApp {
 
       const statusTd = document.createElement('td');
 
-      statusTd.className = 'status-col bg-slate-50 border-l border-b border-slate-300 px-2 py-1 text-center';
+      statusTd.className = 'status-col bg-slate-50 border-l border-b border-slate-300 px-2 py-0 h-[42px] align-middle text-center';
 
       
 
