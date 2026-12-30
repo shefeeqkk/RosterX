@@ -83,3 +83,14 @@ Both the Admin Operations Console and Native Android app adhere to the synchroni
 | `L` | Approved Leave | Full 24h leave | Leave | Pre-approved time off |
 | `SW*` | Swapped Duty | Variable | Swap | Format: `SW` + Engineer Initial (e.g., `SWM`, `SWDY`) |
 
+---
+
+## 5. Motion, Taste & Skeleton Loading States
+
+All loading placeholders, micro-interactions, easing physics, and reduced-motion rules are governed by the companion skill:
+[`rosterx-motion`](../rosterx-motion/SKILL.md).
+
+### Quick Reference:
+- **Zero-Bloat Stack:** Pure CSS + vanilla JS modules (`web/css/tokens.css`, `web/css/skeleton.css`) — no React or npm animation libraries.
+- **Skeleton Over Blank:** Async surfaces (Coverage Radar, Telemetry, Audit Stream, Roster Matrix, Team Directory, Recovery Snapshots & Preview, Leave Approvals, Credential Tracker, Broadcast History) render Neumorphic shimmer placeholders (`aria-busy="true"`, `aria-hidden="true"`, empty-at-load `role="status"` live region) and reveal content with `.rx-reveal` only once the fetch resolves.
+- **Motion Tokens:** `--nm-ease-out`, `--nm-ease-spring` (`linear()` with `cubic-bezier()` fallback), `--nm-skeleton-tone`, and `--nm-skeleton-highlight` derived via `color-mix(in oklab, ...)` for automatic light/dark parity.

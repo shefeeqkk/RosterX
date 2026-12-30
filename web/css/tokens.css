@@ -59,9 +59,32 @@
   /* Animation & Motion */
   --nm-transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   --nm-spring: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  --nm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --nm-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --nm-duration-fast: 150ms;
+  --nm-duration-base: 240ms;
+  --nm-duration-slow: 360ms;
+  --nm-shimmer-duration: 1.8s;
+
+  /* Skeleton Shimmer Surface Tokens (Light baseline) */
+  --nm-skeleton-tone: #DDE4EC;
+  --nm-skeleton-highlight: #F5F8FB;
+  --nm-skeleton-tone: color-mix(in oklab, var(--nm-surface) 88%, var(--nm-text));
+  --nm-skeleton-highlight: color-mix(in oklab, var(--nm-surface) 97%, white);
 
   /* Touch Target Baseline (WCAG 2.5.8 / 2.5.5) */
   --target-size: 28px;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --nm-ease-spring: linear(
+      0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%,
+      1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%,
+      1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%,
+      0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1
+    );
+  }
 }
 
 @media (pointer: coarse) {
@@ -103,6 +126,10 @@ html.dark {
   --nm-divider: rgba(51, 65, 85, 0.6);
   --nm-card-bg: #1E293B;
   --nm-accent-cyan: #38BDF8;
+  --nm-skeleton-tone: #2D3B50;
+  --nm-skeleton-highlight: #41526B;
+  --nm-skeleton-tone: color-mix(in oklab, var(--nm-surface) 88%, var(--nm-text));
+  --nm-skeleton-highlight: color-mix(in oklab, var(--nm-surface) 74%, var(--nm-text));
   --nm-shadow-floating: 0 16px 36px rgba(2, 6, 23, 0.72), 0 4px 14px rgba(0, 0, 0, 0.50), inset 0 0 0 1px rgba(148, 163, 184, 0.18);
 }
 
@@ -130,6 +157,10 @@ html[data-theme="light"] {
   --nm-divider: rgba(203, 213, 225, 0.6);
   --nm-card-bg: #EEF2F6;
   --nm-accent-cyan: #0284C7;
+  --nm-skeleton-tone: #DDE4EC;
+  --nm-skeleton-highlight: #F5F8FB;
+  --nm-skeleton-tone: color-mix(in oklab, var(--nm-surface) 88%, var(--nm-text));
+  --nm-skeleton-highlight: color-mix(in oklab, var(--nm-surface) 97%, white);
 }
 
 /* Automatic System Mode when theme is 'system' or unset (no-JS safe) */
@@ -149,6 +180,10 @@ html[data-theme="light"] {
     --nm-divider: rgba(51, 65, 85, 0.6);
     --nm-card-bg: #1E293B;
     --nm-accent-cyan: #38BDF8;
+    --nm-skeleton-tone: #2D3B50;
+    --nm-skeleton-highlight: #41526B;
+    --nm-skeleton-tone: color-mix(in oklab, var(--nm-surface) 88%, var(--nm-text));
+    --nm-skeleton-highlight: color-mix(in oklab, var(--nm-surface) 74%, var(--nm-text));
     --nm-shadow-floating: 0 16px 36px rgba(2, 6, 23, 0.72), 0 4px 14px rgba(0, 0, 0, 0.50), inset 0 0 0 1px rgba(148, 163, 184, 0.18);
   }
 }

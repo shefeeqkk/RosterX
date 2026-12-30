@@ -69,13 +69,23 @@ import {
   getIstNow
 } from './dateUtils.js';
 import { themeController } from './themeController.js?v=2.0.5';
-import { broadcastController } from './broadcastController.js?v=2.0.5';
+import { broadcastController } from './broadcastController.js?v=2.13.0';
 import { registerPwaServiceWorker, mountIosInstallBanner } from './pwaHelper.js?v=2.0.5';
 import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5';
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
-import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
-import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
+import { CredentialTrackerController } from './credentialTracker.js?v=2.13.0';
+import { LeaveApprovalsController } from './leaveController.js?v=2.13.0';
 import { ShiftGeneratorController } from './shiftGenerator.js?v=2.12.2';
+import {
+  announceLoading,
+  setBusy,
+  triggerReveal,
+  renderRadarSkeleton,
+  renderRuleAuditSkeleton,
+  renderAuditStreamSkeleton,
+  renderTeamDirectorySkeleton,
+  renderRosterMatrixSkeleton
+} from './skeleton.js?v=2.13.0';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -907,11 +917,29 @@ class RosterXApp {
       );
     }
 
+    const hadCachedRoster = Array.isArray(this.state.gridRoster) && this.state.gridRoster.length > 0 &&
+      this.state.gridRoster.some(e => Array.isArray(e.shifts) && e.shifts.some(s => String(s || '').trim() !== ''));
+    this._isInitialSyncPending = !hadCachedRoster;
+    this._isTeamSyncPending = !(Array.isArray(this.state.engineersList) && this.state.engineersList.length > 0);
+
     try {
       this.renderHeaders();
-      this.renderRoster();
+      if (this._isInitialSyncPending && this.dom.rosterTableBody) {
+        setBusy(this.dom.rosterTableBody, true);
+        this.dom.rosterTableBody.innerHTML = renderRosterMatrixSkeleton(7, this.state.totalDays);
+      } else {
+        this.renderRoster();
+      }
       this.updateShiftFilterUI();
-      this.runRuleAudit();
+      if (!this._isInitialSyncPending) {
+        this.runRuleAudit();
+      } else {
+        const dashAudit = document.getElementById('dashRuleAuditContainer');
+        if (dashAudit) {
+          setBusy(dashAudit, true);
+          dashAudit.innerHTML = renderRuleAuditSkeleton();
+        }
+      }
     } catch (renderErr) {
       console.error('Initial optimistic render failed (continuing startup sync):', renderErr);
     }
@@ -920,9 +948,11 @@ class RosterXApp {
     (async () => {
       try {
         await this.syncEngineersFromAtlas();
+        this._isTeamSyncPending = false;
         this.ensureEngineerUsernames();
         await this.syncConstraintsFromAtlas();
         await this.loadGridRosterForPeriod(this.state.currentYear, this.state.currentMonth);
+        this._isInitialSyncPending = false;
 
         this.updateActiveRulesBanner();
         this.updateTeamBadge();
@@ -935,7 +965,14 @@ class RosterXApp {
           this.renderTeamTab();
         }
       } catch (err) {
+        this._isTeamSyncPending = false;
+        this._isInitialSyncPending = false;
         console.warn('Atlas background sync error:', err);
+        this.renderRoster();
+        this.runRuleAudit();
+        if (this.activeTab === 'team') {
+          this.renderTeamTab();
+        }
       }
     })();
 
@@ -1273,6 +1310,15 @@ class RosterXApp {
   }
 
   async refreshDashboardTelemetry() {
+    const telGrid = document.getElementById('diagnosticsTelemetryGrid');
+    const auditBox = document.getElementById('dashboardAuditStreamContainer');
+    if (telGrid && !this._hasTelemetryLoaded) setBusy(telGrid, true);
+    if (auditBox && !this._hasAuditStreamLoaded) {
+      setBusy(auditBox, true);
+      auditBox.innerHTML = renderAuditStreamSkeleton(4);
+      announceLoading('auditStreamLoadingStatus', 'Loading operational audit stream');
+    }
+
     try {
       const [serverTel, userTel] = await Promise.all([
         this.atlasService.getServerTelemetry(),
@@ -1295,7 +1341,11 @@ class RosterXApp {
 
         const atlasStatusEl = document.getElementById('telemetryAtlasStatus');
         if (atlasStatusEl && serverTel.atlas) {
-          atlasStatusEl.textContent = serverTel.atlas.status.includes('CONNECTED') ? 'ONLINE' : 'OFFLINE';
+          const isOnline = serverTel.atlas.status.includes('CONNECTED');
+          atlasStatusEl.textContent = isOnline ? 'ONLINE' : 'OFFLINE';
+          atlasStatusEl.className = isOnline
+            ? 'text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase'
+            : 'text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase';
         }
 
         const collEl = document.getElementById('telemetryCollections');
@@ -1339,12 +1389,26 @@ class RosterXApp {
           winEl.textContent = `1h: ${userTel.active_windows.last_1h || 0} • 7d: ${userTel.active_windows.last_7d || 0}`;
         }
 
+        this._hasAuditStreamLoaded = true;
         this.renderAuditStream(userTel.recent_audit_log || []);
+      }
+
+      if (serverTel || userTel) {
+        this._hasTelemetryLoaded = true;
+        if (telGrid) {
+          setBusy(telGrid, false);
+          triggerReveal(telGrid);
+        }
       }
 
       await this.renderTodayNocCoverageRadar();
     } catch (e) {
       console.warn('Failed to refresh dashboard telemetry:', e);
+      if (telGrid) setBusy(telGrid, false);
+      if (auditBox && !this._hasAuditStreamLoaded) {
+        this._hasAuditStreamLoaded = true;
+        this.renderAuditStream([]);
+      }
     }
   }
 
@@ -1356,10 +1420,6 @@ class RosterXApp {
     const todayPeriodKey = `${todayYear}-${String(todayMonth).padStart(2, '0')}`;
 
     const dateLabel = document.getElementById('radarDateLabel');
-    if (dateLabel) {
-      dateLabel.textContent = `Live shift assignments for today: ${todayFormatted('long')}`;
-    }
-
     const morningContainer = document.getElementById('radarMorningEngineers');
     const afternoonContainer = document.getElementById('radarAfternoonEngineers');
     const nightContainer = document.getElementById('radarNightEngineers');
@@ -1374,13 +1434,24 @@ class RosterXApp {
 
     if (!morningContainer && !fsContainer) return;
 
+    const radarContainers = [morningContainer, afternoonContainer, nightContainer, noDutyContainer].filter(Boolean);
+    const setRadarLoading = () => {
+      if (morningContainer) morningContainer.innerHTML = renderRadarSkeleton(2, 'rx-shimmer-emerald');
+      if (afternoonContainer) afternoonContainer.innerHTML = renderRadarSkeleton(1, 'rx-shimmer-amber');
+      if (nightContainer) nightContainer.innerHTML = renderRadarSkeleton(1, 'rx-shimmer-indigo');
+      if (noDutyContainer) noDutyContainer.innerHTML = renderRadarSkeleton(2, 'rx-shimmer-slate');
+      radarContainers.forEach(c => setBusy(c, true));
+      announceLoading('radarLoadingStatus', 'Loading today\'s shift coverage');
+    };
+
     let sourceRoster = [];
-    if (this.state.currentYear === todayYear && this.state.currentMonth === todayMonth && this.state.gridRoster && this.state.gridRoster.length > 0) {
+    if (this.state.currentYear === todayYear && this.state.currentMonth === todayMonth && this.state.gridRoster && this.state.gridRoster.length > 0 && !this._isInitialSyncPending) {
       this.state.todayRoster = this.state.gridRoster;
       sourceRoster = this.state.gridRoster;
     } else if (this.state.todayRoster && this.state.todayRoster.length > 0) {
       sourceRoster = this.state.todayRoster;
     } else {
+      setRadarLoading();
       // Explicitly load current month roster from MongoDB Atlas to guarantee zero synthetic or mismatched data
       try {
         const remoteDoc = await this.atlasService.getRoster(todayPeriodKey);
@@ -1402,6 +1473,10 @@ class RosterXApp {
       } catch (eRadar) {
         console.warn('[CoverageRadar] Failed to fetch current month roster:', eRadar);
       }
+    }
+
+    if (dateLabel) {
+      dateLabel.textContent = `Live shift assignments for today: ${todayFormatted('long')}`;
     }
 
     const morningList = [];
@@ -1457,9 +1532,9 @@ class RosterXApp {
       div.innerHTML = `
         <div class="flex items-center gap-1.5 truncate">
           <span class="w-1.5 h-1.5 rounded-full bg-current shrink-0"></span>
-          <span class="truncate">${item.name}</span>
+          <span class="truncate">${escapeHtml(item.name)}</span>
         </div>
-        <span class="text-[10px] font-mono font-black px-1.5 py-0.5 rounded ${badgeBgClass} ml-1 shrink-0">${item.code}</span>
+        <span class="text-[10px] font-mono font-black px-1.5 py-0.5 rounded ${badgeBgClass} ml-1 shrink-0">${escapeHtml(item.code)}</span>
       `;
       return div;
     };
@@ -1531,24 +1606,34 @@ class RosterXApp {
         });
       }
     }
+
+    radarContainers.forEach(c => {
+      setBusy(c, false);
+      triggerReveal(c);
+    });
+    const totalAssigned = morningList.length + afternoonList.length + nightList.length;
+    announceLoading('radarLoadingStatus', `Coverage loaded: ${totalAssigned} on duty, ${noDutyList.length} resting`);
   }
 
   renderAuditStream(records) {
     const container = document.getElementById('dashboardAuditStreamContainer');
     if (!container) return;
 
+    setBusy(container, false);
     try {
       if (!Array.isArray(records) || records.length === 0) {
         container.innerHTML = `
-          <div class="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-slate-400 text-xs font-medium">
-            <i class="ph ph-clock-counter-clockwise text-2xl mb-1 text-slate-300 block"></i>
+          <div class="p-6 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-center text-slate-400 text-xs font-medium">
+            <i class="ph ph-clock-counter-clockwise text-2xl mb-1 text-slate-300 dark:text-slate-600 block"></i>
             No recent audit events recorded for this operational cycle
           </div>
         `;
+        announceLoading('auditStreamLoadingStatus', 'No recent audit events recorded');
         return;
       }
 
       container.innerHTML = '';
+      triggerReveal(container);
       records.slice(0, 30).forEach(rec => {
         try {
           const isAndroid = rec.platform === 'Android App';
@@ -1609,6 +1694,8 @@ class RosterXApp {
   }
 
   async refreshDiagnosticsPanel() {
+    const telGrid = document.getElementById('diagnosticsTelemetryGrid');
+    if (telGrid && !this._hasTelemetryLoaded) setBusy(telGrid, true);
     try {
       const [serverTel, userTel] = await Promise.all([
         this.atlasService.getServerTelemetry(),
@@ -1630,7 +1717,11 @@ class RosterXApp {
 
         const atlasStatusEl = document.getElementById('telemetryAtlasStatus');
         if (atlasStatusEl && serverTel.atlas) {
-          atlasStatusEl.textContent = serverTel.atlas.status.includes('CONNECTED') ? 'ONLINE' : 'OFFLINE';
+          const isOnline = serverTel.atlas.status.includes('CONNECTED');
+          atlasStatusEl.textContent = isOnline ? 'ONLINE' : 'OFFLINE';
+          atlasStatusEl.className = isOnline
+            ? 'text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase'
+            : 'text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase';
         }
 
         const collEl = document.getElementById('telemetryCollections');
@@ -1673,10 +1764,17 @@ class RosterXApp {
         }
       }
 
+      if (telGrid && (serverTel || userTel)) {
+        this._hasTelemetryLoaded = true;
+        setBusy(telGrid, false);
+        triggerReveal(telGrid);
+      }
+
       if (!this.diagnosticsLogsCollapsed) {
         await this.loadDiagnosticsTerminal();
       }
     } catch (e) {
+      if (telGrid) setBusy(telGrid, false);
       console.warn('Failed to refresh diagnostics panel:', e);
     }
   }
@@ -1892,6 +1990,12 @@ class RosterXApp {
   renderTeamTab() {
     const list = document.getElementById('tabTeamDirectoryList');
     if (!list) return;
+    if (this._isTeamSyncPending && (!Array.isArray(this.state.engineersList) || this.state.engineersList.length === 0)) {
+      setBusy(list, true);
+      list.innerHTML = renderTeamDirectorySkeleton(5);
+      return;
+    }
+    setBusy(list, false);
     const engineers = this.state.engineersList || [];
     if (engineers.length === 0) {
       list.innerHTML = `
@@ -1903,6 +2007,7 @@ class RosterXApp {
       return;
     }
     list.innerHTML = '';
+    triggerReveal(list);
     engineers.forEach(eng => {
       const card = document.createElement('div');
       card.className = 'flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 transition text-xs flex-wrap gap-2';
@@ -4139,8 +4244,11 @@ class RosterXApp {
   renderRoster() {
 
     const tbody = this.dom.rosterTableBody;
+    if (!tbody) return;
 
+    setBusy(tbody, false);
     tbody.innerHTML = '';
+    triggerReveal(tbody);
 
 
 
@@ -4657,6 +4765,9 @@ class RosterXApp {
 
 
     const dashContainer = document.getElementById('dashRuleAuditContainer');
+    if (dashContainer) {
+      setBusy(dashContainer, false);
+    }
 
     if (allViolations.length > 0) {
       this.dom.ruleAuditAlertBanner.classList.remove('hidden');
@@ -4688,16 +4799,18 @@ class RosterXApp {
             </div>
           </div>
         `;
+        triggerReveal(dashContainer);
       }
     } else {
       this.dom.ruleAuditAlertBanner.classList.add('hidden');
       if (dashContainer) {
         dashContainer.innerHTML = `
-          <div class="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2.5">
-            <i class="ph ph-check-circle text-emerald-600 text-xl shrink-0"></i>
+          <div class="p-4 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2.5">
+            <i class="ph ph-check-circle text-emerald-600 dark:text-emerald-400 text-xl shrink-0"></i>
             <span>No rule violations detected — all shifts comply with NOC operational directives.</span>
           </div>
         `;
+        triggerReveal(dashContainer);
       }
     }
 
@@ -6625,13 +6738,19 @@ class RosterXApp {
 
     const month = parseInt(mStr, 10);
 
+    const targetDays = new Date(year, month, 0).getDate();
+    if (this.dom.rosterTableBody) {
+      setBusy(this.dom.rosterTableBody, true);
+      const rowCount = Math.max(5, Math.min(12, (this.state.gridRoster && this.state.gridRoster.length) || 7));
+      this.dom.rosterTableBody.innerHTML = renderRosterMatrixSkeleton(rowCount, targetDays);
+    }
 
-
-    await this.loadGridRosterForPeriod(year, month);
-
-    this.renderHeaders();
-
-    this.renderRoster();
+    try {
+      await this.loadGridRosterForPeriod(year, month);
+    } finally {
+      this.renderHeaders();
+      this.renderRoster();
+    }
 
     this.showToast(`Switched view to ${val}`);
 
@@ -8394,6 +8513,9 @@ class RosterXApp {
     }
 
     this.renderRecoveryPreviewDiff(monthId, backupMeta, detailRes.backup);
+    if (this.dom.recoveryPreviewTableContainer) {
+      triggerReveal(this.dom.recoveryPreviewTableContainer);
+    }
   }
 
   async exportRecoverySnapshotToExcel(monthId, backupMeta, fullBackup = null, triggerBtn = null) {
@@ -8528,6 +8650,7 @@ class RosterXApp {
           </div>
         `;
       }).join('');
+      triggerReveal(this.dom.recoverySnapshotsList);
 
       this.dom.recoverySnapshotsList.querySelectorAll('.btn-preview-snapshot').forEach(btn => {
         btn.addEventListener('click', () => {

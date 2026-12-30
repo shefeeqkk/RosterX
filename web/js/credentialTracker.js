@@ -11,6 +11,7 @@
 
 import { escapeHtml, getAuthHeaders, openNeumorphicDialog, closeNeumorphicDialog } from './pwaHelper.js';
 import { withButtonLoading } from './loadingButton.js';
+import { renderCredentialCardsSkeleton, renderAuditLogsSkeleton, triggerReveal } from './skeleton.js?v=2.13.0';
 
 function formatCredDate(iso) {
   if (!iso) return '—';
@@ -138,7 +139,7 @@ export class CredentialTrackerController {
     });
 
     if (this.loading && this.trackers.length === 0) {
-      return `<div class="rx-card" style="text-align:center;padding:32px;color:var(--nm-text-muted);">Loading credential trackers...</div>`;
+      return `<div aria-busy="true">${renderCredentialCardsSkeleton(3)}</div>`;
     }
     if (grouped.size === 0) {
       return `
@@ -560,7 +561,7 @@ export class CredentialTrackerController {
       document.body.appendChild(dialog);
     }
     dialog.style.cssText = 'box-sizing:border-box;width:min(94vw,540px);max-width:94vw;max-height:85vh;padding:0;overflow:hidden;border-radius:20px;';
-    dialog.innerHTML = `<div class="rx-modal-scroll" style="box-sizing:border-box;max-height:85vh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px;"><div style="text-align:center;padding:24px;color:var(--nm-text-muted);">Loading audit logs...</div></div>`;
+    dialog.innerHTML = `<div class="rx-modal-scroll" aria-busy="true" style="box-sizing:border-box;max-height:85vh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px;">${renderAuditLogsSkeleton(4)}</div>`;
     openNeumorphicDialog(dialog);
 
     try {
@@ -642,6 +643,7 @@ export class CredentialTrackerController {
           </div>
         </div>
       `;
+      triggerReveal(dialog.querySelector('.rx-modal-scroll'));
       dialog.querySelector('[data-rx-close]')?.addEventListener('click', () => closeNeumorphicDialog(dialog));
     } catch (err) {
       dialog.innerHTML = `

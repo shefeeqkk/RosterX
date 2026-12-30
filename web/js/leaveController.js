@@ -12,6 +12,7 @@
 
 import { escapeHtml, getAuthHeaders, getApiBase } from './pwaHelper.js';
 import { withButtonLoading } from './loadingButton.js';
+import { renderLeaveQueueSkeleton, renderAuditStreamSkeleton, setBusy, triggerReveal } from './skeleton.js?v=2.13.0';
 
 function getIstNow() {
   const d = new Date();
@@ -123,7 +124,7 @@ export class LeaveController {
         </div>
 
         ${this.isLoadingTeamLeaves ? `
-          <div class="rx-card" style="text-align:center;padding:28px;color:var(--nm-text-muted);font-size:13px;">Loading approved leaves...</div>
+          <div aria-busy="true">${renderAuditStreamSkeleton(3)}</div>
         ` : sortedDates.length === 0 ? `
           <div class="rx-card" style="text-align:center;padding:28px;">
             <i class="ph ph-calendar-check" style="font-size:30px;color:var(--nm-text-muted);display:block;margin-bottom:6px;"></i>
@@ -648,6 +649,7 @@ export class LeaveApprovalsController {
 
   async load() {
     this.isLoading = true;
+    this.render();
     try {
       const [queueResp, settingsResp] = await Promise.all([
         fetch(`${getApiBase()}/leave/admin-queue`, { headers: getAuthHeaders() }),
@@ -676,6 +678,7 @@ export class LeaveApprovalsController {
     } finally {
       this.isLoading = false;
       this.render();
+      if (this.container) triggerReveal(this.container);
     }
   }
 
@@ -765,7 +768,9 @@ export class LeaveApprovalsController {
           </button>
         </div>
 
-        ${this.activeTab === 'pending' ? `
+        ${this.isLoading ? `
+          <div aria-busy="true">${renderLeaveQueueSkeleton(3)}</div>
+        ` : this.activeTab === 'pending' ? `
           <!-- PENDING QUEUE -->
           <div style="display:flex;flex-direction:column;gap:12px;">
             ${this.pendingRequests.length === 0 ? `

@@ -1,0 +1,233 @@
+/**
+ * RosterX — Accessible Neumorphic Skeleton Shimmer & Motion Utilities (skeleton.css)
+ *
+ * Standards:
+ * - Zero-dependency pure CSS matching tokens.css (--nm-skeleton-tone / --nm-skeleton-highlight)
+ * - Shimmer gradient & sweep gated strictly under @media (prefers-reduced-motion: no-preference)
+ * - Forced-colors safe on placeholder elements only (never outer container)
+ * - Smooth ease-out reveal crossfade (.rx-reveal) with clamped --i stagger
+ */
+
+.rx-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Base Neumorphic skeleton placeholder */
+.rx-skeleton,
+.rx-shimmer-bar,
+.rx-shimmer-chip,
+.rx-shimmer-circle {
+  --_sk-tone: var(--nm-skeleton-tone, #DDE4EC);
+  --_sk-hi: var(--nm-skeleton-highlight, #F5F8FB);
+  display: block;
+  background-color: var(--_sk-tone);
+  border-radius: 8px;
+  color: transparent !important;
+  user-select: none;
+  pointer-events: none;
+}
+
+.rx-shimmer-bar {
+  height: 12px;
+  width: 100%;
+  border-radius: 6px;
+}
+
+.rx-shimmer-bar-lg {
+  height: 22px;
+  border-radius: 8px;
+}
+
+.rx-shimmer-bar-sm {
+  height: 9px;
+  border-radius: 5px;
+}
+
+.rx-shimmer-chip {
+  height: 30px;
+  width: 100%;
+  border-radius: 10px;
+}
+
+.rx-shimmer-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.rx-shimmer-pill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--_sk-tone, var(--nm-skeleton-tone)) 60%, transparent);
+  background: color-mix(in oklab, var(--nm-surface) 82%, transparent);
+}
+
+/* Subtle pillar tints so Coverage Radar skeletons harmonize with their cards */
+.rx-shimmer-emerald {
+  --_sk-tone: color-mix(in oklab, #10B981 18%, var(--nm-surface));
+  --_sk-hi: color-mix(in oklab, #10B981 6%, white);
+}
+html.dark .rx-shimmer-emerald {
+  --_sk-tone: color-mix(in oklab, #10B981 22%, #0F172A);
+  --_sk-hi: color-mix(in oklab, #10B981 36%, #1E293B);
+}
+
+.rx-shimmer-amber {
+  --_sk-tone: color-mix(in oklab, #F59E0B 20%, var(--nm-surface));
+  --_sk-hi: color-mix(in oklab, #F59E0B 7%, white);
+}
+html.dark .rx-shimmer-amber {
+  --_sk-tone: color-mix(in oklab, #F59E0B 22%, #0F172A);
+  --_sk-hi: color-mix(in oklab, #F59E0B 36%, #1E293B);
+}
+
+.rx-shimmer-indigo {
+  --_sk-tone: color-mix(in oklab, #6366F1 20%, var(--nm-surface));
+  --_sk-hi: color-mix(in oklab, #6366F1 7%, white);
+}
+html.dark .rx-shimmer-indigo {
+  --_sk-tone: color-mix(in oklab, #6366F1 24%, #0F172A);
+  --_sk-hi: color-mix(in oklab, #6366F1 38%, #1E293B);
+}
+
+.rx-shimmer-slate {
+  --_sk-tone: var(--nm-skeleton-tone);
+  --_sk-hi: var(--nm-skeleton-highlight);
+}
+
+/* Inline metric skeleton (Telemetry KPI value slots) */
+.rx-metric-skeleton {
+  display: inline-block;
+  min-width: 72px;
+  height: 22px;
+  vertical-align: middle;
+  border-radius: 7px;
+}
+
+.rx-metric-skeleton-sm {
+  display: inline-block;
+  min-width: 110px;
+  height: 10px;
+  vertical-align: middle;
+  border-radius: 5px;
+}
+
+/* Skeleton card container (matches RosterX soft card spacing) */
+.rx-shimmer-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--nm-border);
+  background: color-mix(in oklab, var(--nm-surface) 94%, transparent);
+}
+
+.rx-shimmer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Roster Matrix skeleton cells */
+.rx-skeleton-tr td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--nm-divider);
+}
+
+.rx-skeleton-cell {
+  width: 24px;
+  height: 22px;
+  margin: 0 auto;
+  border-radius: 6px;
+}
+
+/* Busy container state: lock pointer events gently without dimming content opacity to 0 */
+[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* Shimmer sweep strictly under prefers-reduced-motion: no-preference */
+@media (prefers-reduced-motion: no-preference) {
+  .rx-skeleton,
+  .rx-shimmer-bar,
+  .rx-shimmer-chip,
+  .rx-shimmer-circle {
+    background-image: linear-gradient(
+      110deg,
+      var(--_sk-tone) 30%,
+      var(--_sk-hi) 48%,
+      var(--_sk-hi) 52%,
+      var(--_sk-tone) 70%
+    );
+    background-size: 240% 100%;
+    background-position: 120% 0;
+    background-attachment: fixed;
+    animation: rx-shimmer-sweep var(--nm-shimmer-duration, 1.8s) linear infinite;
+  }
+
+  .rx-shimmer-fast {
+    animation-duration: 1.25s;
+  }
+
+  /* Smooth fade + subtle lift reveal when data lands */
+  .rx-reveal {
+    animation: rx-content-reveal var(--nm-duration-base, 240ms) var(--nm-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
+    animation-delay: calc(min(var(--i, 0), 8) * 28ms);
+  }
+}
+
+@keyframes rx-shimmer-sweep {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+@keyframes rx-content-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Tactile press feedback (React Bits-inspired micro-interaction) */
+.rx-pressable {
+  transition: transform var(--nm-duration-fast, 150ms) var(--nm-ease-out, ease-out), box-shadow var(--nm-duration-fast, 150ms) ease;
+}
+
+.rx-pressable:active {
+  transform: scale(0.97);
+}
+
+/* Forced-Colors (Windows High Contrast): apply strictly to individual placeholders */
+@media (forced-colors: active) {
+  .rx-skeleton,
+  .rx-shimmer-bar,
+  .rx-shimmer-chip,
+  .rx-shimmer-circle {
+    background: Canvas !important;
+    border: 1px solid GrayText !important;
+    forced-color-adjust: none;
+  }
+}

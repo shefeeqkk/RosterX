@@ -106,8 +106,9 @@
   <script src="https://cdn.tailwindcss.com"></script>
 
   <!-- RosterX Neumorphic (Soft UI) Universal Design System Tokens & Adaptive Mobile/iOS PWA Shell -->
-  <link rel="stylesheet" href="css/tokens.css?v=2.0.6">
+  <link rel="stylesheet" href="css/tokens.css?v=2.13.0">
   <link rel="stylesheet" href="css/neumorphic.css?v=2.0.6">
+  <link rel="stylesheet" href="css/skeleton.css?v=2.13.0">
   <link rel="stylesheet" href="css/mobile-shell.css?v=2.5.3">
 
   <script src="js/tailwind-neumorphic.js"></script>
@@ -577,13 +578,16 @@
             </div>
             <div>
               <h3 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">Today's Shift Coverage Radar</h3>
-              <p class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400" id="radarDateLabel">Computing live active shift assignments...</p>
+              <p class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400" id="radarDateLabel">
+                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="display:inline-block;width:190px;vertical-align:middle;" aria-hidden="true"></span>
+              </p>
             </div>
           </div>
           <span class="text-[10px] sm:text-xs font-mono font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700">
             Target: ≥3 Day / 1 Night
           </span>
         </div>
+        <p id="radarLoadingStatus" class="rx-sr-only" role="status" aria-live="polite"></p>
 
         <!-- Radar Shifts Grid (4 Pillars: Morning, Afternoon, Night, No Duty) -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
@@ -596,8 +600,15 @@
               <span class="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 font-bold">FS · FG · G · SG</span>
             </div>
             <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">07:30 – 20:00 (Peak Operations)</div>
-            <div id="radarMorningEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]">
-              <div class="text-[11px] text-slate-400 italic">No engineers assigned</div>
+            <div id="radarMorningEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
+              <div class="rx-shimmer-pill-row" aria-hidden="true">
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:68%;height:12px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+              </div>
+              <div class="rx-shimmer-pill-row" aria-hidden="true">
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:54%;height:12px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+              </div>
             </div>
             <!-- Backward compatibility hidden anchors -->
             <div id="radarFsEngineers" class="hidden"></div>
@@ -613,8 +624,11 @@
               <span class="text-[10px] font-mono text-amber-700 dark:text-amber-300 font-bold">SS</span>
             </div>
             <div class="text-[10px] text-amber-600 dark:text-amber-400 font-mono">13:00 – 22:00 (Evening Handoff)</div>
-            <div id="radarAfternoonEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]">
-              <div class="text-[11px] text-slate-400 italic">No engineers assigned</div>
+            <div id="radarAfternoonEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
+              <div class="rx-shimmer-pill-row" aria-hidden="true">
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-amber" style="width:62%;height:12px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-amber" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+              </div>
             </div>
             <!-- Backward compatibility hidden anchor -->
             <div id="radarSsEngineers" class="hidden"></div>
@@ -629,8 +643,11 @@
               <span class="text-[10px] font-mono text-indigo-700 dark:text-indigo-300 font-bold">NS (Solo Duty)</span>
             </div>
             <div class="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono">21:00 – 07:30 (+1 Overnight)</div>
-            <div id="radarNightEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]">
-              <div class="text-[11px] text-slate-400 italic">No engineers assigned</div>
+            <div id="radarNightEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
+              <div class="rx-shimmer-pill-row" aria-hidden="true">
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-indigo" style="width:58%;height:12px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-indigo" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+              </div>
             </div>
             <!-- Backward compatibility hidden anchor -->
             <div id="radarNsEngineers" class="hidden"></div>
@@ -645,8 +662,15 @@
               <span class="text-[10px] font-mono text-slate-600 dark:text-slate-400 font-bold">OFF · L · SW*</span>
             </div>
             <div class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Rest Days & Approved Leave</div>
-            <div id="radarNoDutyEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]">
-              <div class="text-[11px] text-slate-400 italic">No engineers resting</div>
+            <div id="radarNoDutyEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
+              <div class="rx-shimmer-pill-row" aria-hidden="true">
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:60%;height:12px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:32px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+              </div>
+              <div class="rx-shimmer-pill-row" aria-hidden="true">
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:48%;height:12px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:32px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+              </div>
             </div>
             <!-- Backward compatibility hidden anchor -->
             <div id="radarOffEngineers" class="hidden"></div>
@@ -672,10 +696,15 @@
             <i class="ph ph-list-checks text-sm"></i> Full Audit Details
           </button>
         </div>
-        <div id="dashRuleAuditContainer">
-          <div class="p-3 sm:p-4 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2">
-            <i class="ph ph-check-circle text-emerald-600 dark:text-emerald-400 text-lg shrink-0"></i>
-            <span>No rule violations detected — all shifts comply with NOC operational directives.</span>
+        <div id="dashRuleAuditContainer" aria-busy="true">
+          <div class="rx-shimmer-card" aria-hidden="true" style="padding:14px 16px;">
+            <div style="display:flex;align-items:center;gap:12px;width:100%;">
+              <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
+              <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
+                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:52%;height:12px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:34%;"></span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -690,12 +719,39 @@
             <h3 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">Real-Time Operational Audit Stream</h3>
             <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono">Live Database Audit Stream</span>
           </div>
-          <span class="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono" id="auditStreamTimestamp">Last checked: Just now</span>
+          <span class="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono" id="auditStreamTimestamp">Last checked: Syncing…</span>
         </div>
-        <div id="dashboardAuditStreamContainer" class="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-          <div class="p-4 sm:p-6 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-center text-slate-400 text-xs font-medium">
-            <i class="ph ph-clock-counter-clockwise text-xl sm:text-2xl mb-1 text-slate-300 dark:text-slate-600 block"></i>
-            No recent audit events recorded for this operational cycle
+        <p id="auditStreamLoadingStatus" class="rx-sr-only" role="status" aria-live="polite"></p>
+        <div id="dashboardAuditStreamContainer" class="space-y-2 max-h-[460px] overflow-y-auto pr-1" aria-busy="true">
+          <div class="rx-shimmer-card" aria-hidden="true" style="padding:11px 14px;">
+            <div style="display:flex;align-items:center;gap:10px;flex:1;">
+              <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
+              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:58%;height:11px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:32%;"></span>
+              </div>
+            </div>
+            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
+          </div>
+          <div class="rx-shimmer-card" aria-hidden="true" style="padding:11px 14px;">
+            <div style="display:flex;align-items:center;gap:10px;flex:1;">
+              <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
+              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:46%;height:11px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:28%;"></span>
+              </div>
+            </div>
+            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
+          </div>
+          <div class="rx-shimmer-card" aria-hidden="true" style="padding:11px 14px;">
+            <div style="display:flex;align-items:center;gap:10px;flex:1;">
+              <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
+              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:64%;height:11px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:36%;"></span>
+              </div>
+            </div>
+            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
           </div>
         </div>
       </div>
@@ -1051,10 +1107,31 @@
 
           <!-- Table Body: Engineers -->
 
-          <tbody id="rosterTableBody" class="divide-y divide-slate-200 bg-white font-mono">
-
-            <!-- Populated via Javascript -->
-
+          <tbody id="rosterTableBody" class="divide-y divide-slate-200 bg-white font-mono" aria-busy="true">
+            <tr class="rx-skeleton-tr" aria-hidden="true">
+              <td class="name-col sticky left-0 z-20 border-r border-b border-slate-300 px-3 py-2 text-left nm-table-sticky-col"><span class="rx-shimmer-bar" style="width:74%;height:13px;"></span></td>
+              <td colspan="31" class="px-2 py-2"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:100%;height:20px;border-radius:6px;"></span></td>
+              <td class="border-l border-slate-300 px-1"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:24px;height:14px;margin:0 auto;"></span></td>
+              <td class="border-l border-slate-300 px-1"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:24px;height:14px;margin:0 auto;"></span></td>
+              <td class="border-l border-slate-300 px-1"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:24px;height:14px;margin:0 auto;"></span></td>
+              <td class="border-l border-slate-300 px-2"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:52px;height:18px;border-radius:9999px;margin:0 auto;"></span></td>
+            </tr>
+            <tr class="rx-skeleton-tr" aria-hidden="true">
+              <td class="name-col sticky left-0 z-20 border-r border-b border-slate-300 px-3 py-2 text-left nm-table-sticky-col"><span class="rx-shimmer-bar" style="width:60%;height:13px;"></span></td>
+              <td colspan="31" class="px-2 py-2"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:100%;height:20px;border-radius:6px;"></span></td>
+              <td class="border-l border-slate-300 px-1"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:24px;height:14px;margin:0 auto;"></span></td>
+              <td class="border-l border-slate-300 px-1"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:24px;height:14px;margin:0 auto;"></span></td>
+              <td class="border-l border-slate-300 px-1"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:24px;height:14px;margin:0 auto;"></span></td>
+              <td class="border-l border-slate-300 px-2"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:52px;height:18px;border-radius:9999px;margin:0 auto;"></span></td>
+            </tr>
+            <tr class="rx-skeleton-tr" aria-hidden="true">
+              <td class="name-col sticky left-0 z-20 border-r border-b border-slate-300 px-3 py-2 text-left nm-table-sticky-col"><span class="rx-shimmer-bar" style="width:82%;height:13px;"></span></td>
+              <td colspan="31" class="px-2 py-2"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:100%;height:20px;border-radius:6px;"></span></td>
+              <td class="border-l border-slate-300 px-1"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:24px;height:14px;margin:0 auto;"></span></td>
+              <td class="border-l border-slate-300 px-1"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:24px;height:14px;margin:0 auto;"></span></td>
+              <td class="border-l border-slate-300 px-1"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:24px;height:14px;margin:0 auto;"></span></td>
+              <td class="border-l border-slate-300 px-2"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:52px;height:18px;border-radius:9999px;margin:0 auto;"></span></td>
+            </tr>
           </tbody>
 
 
@@ -1135,11 +1212,36 @@
           </div>
         </div>
 
-        <div id="tabTeamDirectoryList" class="space-y-2.5">
-          <!-- Populated dynamically via renderTeamTab() -->
-          <div class="p-6 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center text-slate-400 dark:text-slate-500 text-xs font-medium">
-            <i class="ph ph-users text-2xl mb-1 text-slate-300 dark:text-slate-600 block"></i>
-            Loading Team Directory...
+        <div id="tabTeamDirectoryList" class="space-y-2.5" aria-busy="true">
+          <div class="rx-shimmer-card" aria-hidden="true">
+            <div style="display:flex;align-items:center;gap:12px;flex:1;">
+              <span class="rx-shimmer-circle" style="width:36px;height:36px;"></span>
+              <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
+                <span class="rx-shimmer-bar" style="width:38%;height:13px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:52%;"></span>
+              </div>
+            </div>
+            <span class="rx-shimmer-bar" style="width:88px;height:28px;border-radius:8px;flex-shrink:0;"></span>
+          </div>
+          <div class="rx-shimmer-card" aria-hidden="true">
+            <div style="display:flex;align-items:center;gap:12px;flex:1;">
+              <span class="rx-shimmer-circle" style="width:36px;height:36px;"></span>
+              <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
+                <span class="rx-shimmer-bar" style="width:32%;height:13px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:46%;"></span>
+              </div>
+            </div>
+            <span class="rx-shimmer-bar" style="width:88px;height:28px;border-radius:8px;flex-shrink:0;"></span>
+          </div>
+          <div class="rx-shimmer-card" aria-hidden="true">
+            <div style="display:flex;align-items:center;gap:12px;flex:1;">
+              <span class="rx-shimmer-circle" style="width:36px;height:36px;"></span>
+              <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
+                <span class="rx-shimmer-bar" style="width:42%;height:13px;"></span>
+                <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:50%;"></span>
+              </div>
+            </div>
+            <span class="rx-shimmer-bar" style="width:88px;height:28px;border-radius:8px;flex-shrink:0;"></span>
           </div>
         </div>
       </div>
@@ -1348,15 +1450,15 @@
         </div>
 
         <!-- Live Server Hardware Telemetry Grid -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 my-3">
+        <div id="diagnosticsTelemetryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 my-3" aria-busy="true">
           <!-- Card 1: Process Uptime -->
           <div class="bg-slate-50/80 dark:bg-slate-800/60 rounded-xl p-3.5 border border-slate-200/90 dark:border-slate-700 shadow-2xs space-y-1.5">
             <div class="flex items-center justify-between text-slate-500 dark:text-slate-400">
               <span class="text-[10px] font-bold uppercase tracking-wider">Host Uptime</span>
               <i class="ph ph-clock-countdown text-blue-600 dark:text-blue-400 text-base"></i>
             </div>
-            <div id="telemetryUptime" class="text-xl font-black text-slate-900 dark:text-white font-mono tracking-tight">--:--:--</div>
-            <div id="telemetryEnv" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono">Python -- • OS --</div>
+            <div id="telemetryUptime" class="text-xl font-black text-slate-900 dark:text-white font-mono tracking-tight"><span class="rx-shimmer-bar rx-metric-skeleton rx-shimmer-fast" aria-hidden="true"></span></div>
+            <div id="telemetryEnv" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono"><span class="rx-shimmer-bar rx-metric-skeleton-sm rx-shimmer-fast" aria-hidden="true"></span></div>
           </div>
 
           <!-- Card 2: MongoDB Atlas Ping -->
@@ -1366,10 +1468,10 @@
               <i class="ph ph-database text-emerald-600 dark:text-emerald-400 text-base"></i>
             </div>
             <div class="flex items-baseline gap-2">
-              <div id="telemetryPing" class="text-xl font-black text-emerald-700 dark:text-emerald-400 font-mono tracking-tight">-- ms</div>
-              <span id="telemetryAtlasStatus" class="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">Live</span>
+              <div id="telemetryPing" class="text-xl font-black text-emerald-700 dark:text-emerald-400 font-mono tracking-tight"><span class="rx-shimmer-bar rx-metric-skeleton rx-shimmer-fast" aria-hidden="true"></span></div>
+              <span id="telemetryAtlasStatus" class="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase">Sync…</span>
             </div>
-            <div id="telemetryCollections" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono">Eng: -- • Rosters: --</div>
+            <div id="telemetryCollections" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono"><span class="rx-shimmer-bar rx-metric-skeleton-sm rx-shimmer-fast" aria-hidden="true"></span></div>
           </div>
 
           <!-- Card 3: Registered Engineers & Platform Breakdown -->
@@ -1378,8 +1480,8 @@
               <span class="text-[10px] font-bold uppercase tracking-wider">Team Directory</span>
               <i class="ph ph-users-three text-indigo-600 dark:text-indigo-400 text-base"></i>
             </div>
-            <div id="telemetryTotalUsers" class="text-xl font-black text-indigo-950 dark:text-indigo-200 font-mono tracking-tight">-- Active</div>
-            <div id="telemetryPlatforms" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono">Web: -- • Android: --</div>
+            <div id="telemetryTotalUsers" class="text-xl font-black text-indigo-950 dark:text-indigo-200 font-mono tracking-tight"><span class="rx-shimmer-bar rx-metric-skeleton rx-shimmer-fast" aria-hidden="true"></span></div>
+            <div id="telemetryPlatforms" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono"><span class="rx-shimmer-bar rx-metric-skeleton-sm rx-shimmer-fast" aria-hidden="true"></span></div>
           </div>
 
           <!-- Card 4: Active Activity Windows -->
@@ -1388,8 +1490,8 @@
               <span class="text-[10px] font-bold uppercase tracking-wider">Active Activity</span>
               <i class="ph ph-pulse text-amber-600 dark:text-amber-400 text-base"></i>
             </div>
-            <div id="telemetryActive24h" class="text-xl font-black text-amber-950 dark:text-amber-200 font-mono tracking-tight">-- Users</div>
-            <div id="telemetryActiveWindows" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono">1h: -- • 7d: --</div>
+            <div id="telemetryActive24h" class="text-xl font-black text-amber-950 dark:text-amber-200 font-mono tracking-tight"><span class="rx-shimmer-bar rx-metric-skeleton rx-shimmer-fast" aria-hidden="true"></span></div>
+            <div id="telemetryActiveWindows" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono"><span class="rx-shimmer-bar rx-metric-skeleton-sm rx-shimmer-fast" aria-hidden="true"></span></div>
           </div>
 
           <!-- Card 5: Host RSS Memory -->
@@ -1398,8 +1500,8 @@
               <span class="text-[10px] font-bold uppercase tracking-wider">Resident RSS</span>
               <i class="ph ph-cpu text-purple-600 dark:text-purple-400 text-base"></i>
             </div>
-            <div id="telemetryMemory" class="text-xl font-black text-purple-950 dark:text-purple-200 font-mono tracking-tight">-- MB</div>
-            <div id="telemetryNetwork" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono">Port 8000 • Render</div>
+            <div id="telemetryMemory" class="text-xl font-black text-purple-950 dark:text-purple-200 font-mono tracking-tight"><span class="rx-shimmer-bar rx-metric-skeleton rx-shimmer-fast" aria-hidden="true"></span></div>
+            <div id="telemetryNetwork" class="text-[10px] text-slate-500 dark:text-slate-400 truncate font-mono"><span class="rx-shimmer-bar rx-metric-skeleton-sm rx-shimmer-fast" aria-hidden="true"></span></div>
           </div>
         </div>
 
@@ -1851,12 +1953,19 @@
         </div>
 
         <!-- History Items Feed -->
-        <div id="broadcastHistoryList" class="space-y-3">
-          <!-- Populated dynamically -->
+        <div id="broadcastHistoryList" class="space-y-3" aria-busy="true">
+          <div class="rx-shimmer-card" aria-hidden="true" style="flex-direction:column;align-items:stretch;gap:10px;padding:16px;">
+            <span class="rx-shimmer-bar" style="width:48%;height:14px;"></span>
+            <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:82%;"></span>
+          </div>
+          <div class="rx-shimmer-card" aria-hidden="true" style="flex-direction:column;align-items:stretch;gap:10px;padding:16px;">
+            <span class="rx-shimmer-bar" style="width:40%;height:14px;"></span>
+            <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:74%;"></span>
+          </div>
         </div>
 
         <!-- Empty History State -->
-        <div id="broadcastHistoryEmpty" class="text-center py-12 space-y-2">
+        <div id="broadcastHistoryEmpty" class="hidden text-center py-12 space-y-2">
           <div class="w-12 h-12 rounded-full bg-purple-100 dark:bg-purple-950/80 flex items-center justify-center text-purple-600 dark:text-purple-400 mx-auto text-xl">
             <i class="ph ph-megaphone-simple"></i>
           </div>
@@ -3839,9 +3948,48 @@
 
       <!-- List View -->
       <div id="recoveryListView" class="py-3 flex-1 overflow-y-auto min-h-[160px]">
-        <div id="recoverySnapshotsLoading" class="hidden py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-          <i class="ph ph-spinner animate-spin text-2xl text-amber-600 mb-2 inline-block"></i>
-          <p>Fetching last 5 recovery snapshots from Database...</p>
+        <div id="recoverySnapshotsLoading" class="hidden py-2" aria-busy="true">
+          <div class="rx-shimmer-stack" aria-hidden="true">
+            <div class="rx-shimmer-card">
+              <div style="display:flex;align-items:center;gap:12px;flex:1;">
+                <span class="rx-shimmer-circle" style="width:36px;height:36px;border-radius:10px;"></span>
+                <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
+                  <span class="rx-shimmer-bar" style="width:48%;height:13px;"></span>
+                  <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:68%;"></span>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                <span class="rx-shimmer-bar" style="width:64px;height:28px;border-radius:8px;"></span>
+                <span class="rx-shimmer-bar" style="width:64px;height:28px;border-radius:8px;"></span>
+              </div>
+            </div>
+            <div class="rx-shimmer-card">
+              <div style="display:flex;align-items:center;gap:12px;flex:1;">
+                <span class="rx-shimmer-circle" style="width:36px;height:36px;border-radius:10px;"></span>
+                <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
+                  <span class="rx-shimmer-bar" style="width:42%;height:13px;"></span>
+                  <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:60%;"></span>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                <span class="rx-shimmer-bar" style="width:64px;height:28px;border-radius:8px;"></span>
+                <span class="rx-shimmer-bar" style="width:64px;height:28px;border-radius:8px;"></span>
+              </div>
+            </div>
+            <div class="rx-shimmer-card">
+              <div style="display:flex;align-items:center;gap:12px;flex:1;">
+                <span class="rx-shimmer-circle" style="width:36px;height:36px;border-radius:10px;"></span>
+                <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
+                  <span class="rx-shimmer-bar" style="width:45%;height:13px;"></span>
+                  <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:64%;"></span>
+                </div>
+              </div>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                <span class="rx-shimmer-bar" style="width:64px;height:28px;border-radius:8px;"></span>
+                <span class="rx-shimmer-bar" style="width:64px;height:28px;border-radius:8px;"></span>
+              </div>
+            </div>
+          </div>
         </div>
         <div id="recoverySnapshotsEmpty" class="hidden py-8 text-center text-xs text-slate-500 dark:text-slate-400">
           <i class="ph ph-archive text-3xl text-slate-300 dark:text-slate-600 mb-2 inline-block"></i>
@@ -3872,9 +4020,14 @@
             <span>Changed only</span>
           </label>
         </div>
-        <div id="recoveryPreviewLoading" class="hidden py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-          <i class="ph ph-spinner animate-spin text-2xl text-indigo-600 mb-2 inline-block"></i>
-          <p>Loading snapshot preview...</p>
+        <div id="recoveryPreviewLoading" class="hidden py-3 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950 overflow-hidden" aria-busy="true">
+          <div class="rx-shimmer-stack" aria-hidden="true" style="padding:12px;">
+            <span class="rx-shimmer-bar" style="width:100%;height:24px;border-radius:6px;"></span>
+            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:100%;height:20px;border-radius:6px;"></span>
+            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:100%;height:20px;border-radius:6px;"></span>
+            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:100%;height:20px;border-radius:6px;"></span>
+            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:94%;height:20px;border-radius:6px;"></span>
+          </div>
         </div>
         <div id="recoveryPreviewTableContainer" class="flex-1 overflow-auto border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950 min-h-[200px]">
           <!-- Dynamically populated read-only shift matrix -->
@@ -4570,7 +4723,7 @@
   </div>
 
   <!-- Master Application Script (ES Module) -->
-  <script type="module" src="js/app.js?v=2.12.2"></script>
+  <script type="module" src="js/app.js?v=2.13.0"></script>
 
 </body>
 

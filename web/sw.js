@@ -5,11 +5,12 @@
  * - Stale-while-revalidate for static media assets (images, icons, manifest)
  * - Safe instant activation on new deployments
  */
-const CACHE_NAME = 'rosterx-pwa-v2.12.2';
+const CACHE_NAME = 'rosterx-pwa-v2.13.0';
 const STATIC_ASSETS = [
   '/manifest.webmanifest',
   '/css/tokens.css',
   '/css/neumorphic.css',
+  '/css/skeleton.css',
   '/css/mobile-shell.css',
   '/assets/logo.png',
   '/assets/favicon.png',

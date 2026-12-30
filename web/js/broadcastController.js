@@ -12,6 +12,8 @@
  * 8. Audit-Preserving Soft Retraction
  */
 
+import { renderBroadcastHistorySkeleton, setBusy, triggerReveal } from './skeleton.js?v=2.13.0';
+
 function escapeHtml(str) {
   if (!str) return '';
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -995,13 +997,29 @@ export class BroadcastController {
 
   async loadHistory(forceToast = false) {
     if (!this.atlasService) return;
-    const res = await this.atlasService.getNotifications();
-    if (res && res.success && res.notifications) {
-      this.history = res.notifications.filter(n => !this.isExpiredCelebration(n));
-      this.renderHistory();
-      if (forceToast) {
-        this.showToast(`Loaded ${this.history.length} broadcast records`, 'success');
+    const list = this.dom.historyList;
+    const empty = this.dom.historyEmpty;
+    if (list && (!Array.isArray(this.history) || this.history.length === 0 || forceToast)) {
+      empty?.classList.add('hidden');
+      setBusy(list, true);
+      list.innerHTML = renderBroadcastHistorySkeleton(3);
+    }
+    try {
+      const res = await this.atlasService.getNotifications();
+      if (res && res.success && res.notifications) {
+        this.history = res.notifications.filter(n => !this.isExpiredCelebration(n));
+        this.renderHistory();
+        if (forceToast) {
+          this.showToast(`Loaded ${this.history.length} broadcast records`, 'success');
+        }
+      } else {
+        this.renderHistory();
       }
+    } catch (e) {
+      console.warn('Failed to load broadcast history:', e);
+      this.renderHistory();
+    } finally {
+      setBusy(list, false);
     }
   }
 
@@ -1043,6 +1061,7 @@ export class BroadcastController {
     const badge = this.dom.historyCountBadge;
     if (!list) return;
 
+    setBusy(list, false);
     if (badge) badge.textContent = `${this.history.length} Dispatched`;
 
     if (!this.history || this.history.length === 0) {
@@ -1053,6 +1072,7 @@ export class BroadcastController {
 
     empty?.classList.add('hidden');
     list.innerHTML = '';
+    triggerReveal(list);
 
     const priorityColors = {
       urgent: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-200 dark:border-red-800',
