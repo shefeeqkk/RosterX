@@ -6,7 +6,7 @@
  * and seamless one-click grid application.
  */
 
-import { SHIFTS, getEngineerSwapCode } from './constants.js?v=1.0';
+import { SHIFTS, getEngineerSwapCode } from './constants.js?v=2.12.2';
 import {
   currentPeriodKey,
   parsePeriodKey,
@@ -1731,7 +1731,7 @@ Rules:
     const day1Assignments = result.engineers.map(e => ({
       name: e.name,
       role: e.role,
-      shiftCode: e.shifts[0] || 'OFF',
+      shiftCode: e.shifts[0] || '',
       note: 'Day 1 Schedule'
     }));
 
@@ -1814,8 +1814,8 @@ Rules:
       if (!healedEng || !Array.isArray(healedEng.shifts)) return;
 
       for (let d = 0; d < totalDays; d++) {
-        const oldShift = origEng.shifts[d] || 'OFF';
-        const newShift = healedEng.shifts[d] || 'OFF';
+        const oldShift = origEng.shifts[d] || '';
+        const newShift = healedEng.shifts[d] || '';
         if (oldShift !== newShift) {
           let reason = 'Operational Balancing';
           if (newShift === 'OFF') {

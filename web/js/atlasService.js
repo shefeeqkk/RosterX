@@ -8,7 +8,7 @@
  * 4. Automatic month switching sync and live publishing
  */
 
-import { ENGINEERS } from './constants.js?v=1.0';
+import { ENGINEERS } from './constants.js?v=2.12.2';
 
 const STORAGE_KEYS = {
   CONFIG: 'rosterx_atlas_config',

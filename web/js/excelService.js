@@ -16,7 +16,7 @@
  * - L    : Red (#ef4444, text #ffffff)
  */
 
-import { SHIFTS, sortEngineersByWeekOffs, getEngineerSwapCode } from './constants.js?v=1.0';
+import { SHIFTS, sortEngineersByWeekOffs, getEngineerSwapCode } from './constants.js?v=2.12.2';
 import { monthLabel, monthNames } from './dateUtils.js';
 
 // Official Shift Colors formatted for ExcelJS (ARGB Hex) - High Contrast Scheme
@@ -216,11 +216,11 @@ export class ExcelService {
           if (isTemplate) {
             code = ''; // BLANK DATA FOR SAMPLE TEMPLATE
           } else if (Array.isArray(eng.shifts)) {
-            code = eng.shifts[d] || 'OFF';
+            code = eng.shifts[d] || '';
           } else if (eng.shifts && typeof eng.shifts === 'object') {
-            code = eng.shifts[d + 1] || 'OFF';
+            code = eng.shifts[d + 1] || '';
           } else {
-            code = 'OFF';
+            code = '';
           }
 
           rowValues.push(code);
@@ -298,11 +298,11 @@ export class ExcelService {
               // NOTE: Apprentice engineers shifts are strictly NOT considered in coverage
               if (eng.role === 'apprentice') return;
 
-              let code = 'OFF';
+              let code = '';
               if (Array.isArray(eng.shifts)) {
-                code = eng.shifts[d] || 'OFF';
+                code = eng.shifts[d] || '';
               } else if (eng.shifts && typeof eng.shifts === 'object') {
-                code = eng.shifts[d + 1] || 'OFF';
+                code = eng.shifts[d + 1] || '';
               }
 
               if (cfg.type === 'NIGHT') {
@@ -438,11 +438,11 @@ export class ExcelService {
           if (isTemplate) {
             code = '';
           } else if (Array.isArray(eng.shifts)) {
-            code = eng.shifts[d] || 'OFF';
+            code = eng.shifts[d] || '';
           } else if (eng.shifts && typeof eng.shifts === 'object') {
-            code = eng.shifts[d + 1] || 'OFF';
+            code = eng.shifts[d + 1] || '';
           } else {
-            code = 'OFF';
+            code = '';
           }
           row.push(code);
           if (!isTemplate) {
@@ -595,11 +595,11 @@ export class ExcelService {
         const x = nameColWidth + (d - 1) * dayColWidth;
         let code = '';
         if (Array.isArray(eng.shifts)) {
-          code = eng.shifts[d - 1] || 'OFF';
+          code = eng.shifts[d - 1] || '';
         } else if (eng.shifts && typeof eng.shifts === 'object') {
-          code = eng.shifts[d] || eng.shifts[String(d)] || 'OFF';
+          code = eng.shifts[d] || eng.shifts[String(d)] || '';
         } else {
-          code = 'OFF';
+          code = '';
         }
 
         const rawCode = String(code).toUpperCase().trim();
@@ -761,7 +761,7 @@ export class ExcelService {
       // Generate rows in current sorted engineer order
       sortedEngineers.forEach(eng => {
         const rawShift = String((eng.shifts && eng.shifts[dIdx]) || '').trim().toUpperCase();
-        let shiftCode = rawShift || 'OFF';
+        let shiftCode = rawShift || '';
         let swapStatus = 'Normal';
         let swapWith = '';
 

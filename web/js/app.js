@@ -50,13 +50,13 @@ import {
 
   toProperCase
 
-} from './constants.js?v=1.0';
+} from './constants.js?v=2.12.2';
 
-import { RosterAiEngine } from './rosterAiEngine.js';
+import { RosterAiEngine } from './rosterAiEngine.js?v=2.12.2';
 
-import { RosterAiAssistant } from './rosterAiAssistant.js?v=2.3.2';
-import { AtlasService } from './atlasService.js?v=2.12.1';
-import { ExcelService } from './excelService.js?v=2.12.1';
+import { RosterAiAssistant } from './rosterAiAssistant.js?v=2.12.2';
+import { AtlasService } from './atlasService.js?v=2.12.2';
+import { ExcelService } from './excelService.js?v=2.12.2';
 import { 
   currentPeriodKey, 
   parsePeriodKey, 
@@ -75,7 +75,7 @@ import { MobileNavShell, consumeDeepLinkHash } from './mobileNavShell.js?v=2.0.5
 import { SwipeTabController } from './swipeTabController.js?v=2.5.1';
 import { CredentialTrackerController } from './credentialTracker.js?v=2.0.5';
 import { LeaveApprovalsController } from './leaveController.js?v=2.5.3';
-import { ShiftGeneratorController } from './shiftGenerator.js?v=2.12.1';
+import { ShiftGeneratorController } from './shiftGenerator.js?v=2.12.2';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -7633,13 +7633,15 @@ class RosterXApp {
 
       for (let d = 0; d < maxPreviewDays; d++) {
 
-        const code = eng.shifts[d] || 'OFF';
+        const code = eng.shifts[d] || '';
 
         const isOff = code === 'OFF' || (code && code.startsWith('SW'));
 
         const isNs = code === 'NS';
 
-        const bg = isNs ? 'bg-slate-200 text-slate-800' : isOff ? 'bg-yellow-50 text-yellow-800' : 'bg-emerald-50 text-emerald-800';
+        const isBlank = !code;
+
+        const bg = isBlank ? 'bg-slate-50 text-slate-400' : isNs ? 'bg-slate-200 text-slate-800' : isOff ? 'bg-yellow-50 text-yellow-800' : 'bg-emerald-50 text-emerald-800';
 
         bodyHtml += `<td class="p-1 border-r border-slate-100 ${bg}">${code}</td>`;
 
@@ -7976,6 +7978,33 @@ class RosterXApp {
     if (this.dom.publishConfirmPeriod) this.dom.publishConfirmPeriod.textContent = monthText;
 
     if (this.dom.publishConfirmEngCount) this.dom.publishConfirmEngCount.textContent = `${this.state.gridRoster.length} Engineers`;
+
+    const warnBox = document.getElementById('publishConfirmBlankWarning');
+    const warnTitle = document.getElementById('publishConfirmBlankWarningTitle');
+    const warnBody = document.getElementById('publishConfirmBlankWarningBody');
+    if (warnBox) {
+      let blankCount = 0;
+      let affectedEngineers = 0;
+      const days = this.state.totalDays || 31;
+      (this.state.gridRoster || []).forEach(eng => {
+        const shifts = Array.isArray(eng.shifts) ? eng.shifts : [];
+        let engBlanks = 0;
+        for (let d = 0; d < days; d++) {
+          if (!String(shifts[d] ?? '').trim()) engBlanks++;
+        }
+        if (engBlanks > 0) {
+          blankCount += engBlanks;
+          affectedEngineers++;
+        }
+      });
+      if (blankCount > 0) {
+        if (warnTitle) warnTitle.textContent = `${blankCount} blank cell${blankCount === 1 ? '' : 's'} detected:`;
+        if (warnBody) warnBody.textContent = `Across ${affectedEngineers} engineer${affectedEngineers === 1 ? '' : 's'}. Blank cells will remain blank (NOT converted to OFF). Cancel to fill them, or click Confirm & Publish Live to publish as-is.`;
+        warnBox.classList.remove('hidden');
+      } else {
+        warnBox.classList.add('hidden');
+      }
+    }
 
     this.dom.publishConfirmModal.classList.remove('hidden');
 

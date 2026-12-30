@@ -487,7 +487,7 @@ export const DEFAULT_ENGINEERS = [
 export function shiftsArrayToMap(arr) {
   const map = {};
   arr.forEach((shift, idx) => {
-    map[String(idx + 1)] = shift;
+    map[String(idx + 1)] = (shift === null || shift === undefined) ? '' : String(shift);
   });
   return map;
 }
@@ -495,7 +495,10 @@ export function shiftsArrayToMap(arr) {
 export function shiftsMapToArray(map, totalDays = 31) {
   const arr = [];
   for (let d = 1; d <= totalDays; d++) {
-    arr.push(map[String(d)] || map[d] || 'OFF');
+    const raw = (map && Object.prototype.hasOwnProperty.call(map, String(d)))
+      ? map[String(d)]
+      : ((map && Object.prototype.hasOwnProperty.call(map, d)) ? map[d] : '');
+    arr.push((raw === null || raw === undefined) ? '' : String(raw).trim());
   }
   return arr;
 }

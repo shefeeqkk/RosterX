@@ -9,7 +9,7 @@
  * 5. Deterministic fallback and real-time rule auditor.
  */
 
-import { SHIFTS, DEFAULT_CONSTRAINTS, getEngineerSwapCode, isSwapShift, isOffCategory } from './constants.js?v=1.0';
+import { SHIFTS, DEFAULT_CONSTRAINTS, getEngineerSwapCode, isSwapShift, isOffCategory } from './constants.js?v=2.12.2';
 
 const STORAGE_KEYS = {
   GEMINI_API_KEY: 'rosterx_gemini_api_key',
