@@ -4309,13 +4309,29 @@ class RosterXApp {
       nameTd.className = 'name-col sticky left-0 z-20 border-r border-b border-slate-300 px-2 sm:px-3 py-0 h-[42px] align-middle text-left font-bold tracking-wide text-xs sm:text-sm nm-table-sticky-col';
 
       const hasDirectory = Array.isArray(this.state.engineersList) && this.state.engineersList.length > 0;
-      const isUnmatchedLegacyRow = hasDirectory && !this.findLiveEngineerMatch(eng);
+      const matchedDef = this.findLiveEngineerMatch(eng);
+      const isUnmatchedLegacyRow = hasDirectory && !matchedDef;
       const properRowName = toProperCase(eng.name);
       const firstName = properRowName.trim().split(/\s+/)[0] || properRowName;
 
+      const rawOffs = (matchedDef && Array.isArray(matchedDef.default_weekly_offs) && matchedDef.default_weekly_offs.length > 0)
+        ? matchedDef.default_weekly_offs
+        : (Array.isArray(eng.default_weekly_offs) ? eng.default_weekly_offs : []);
+      const cleanOffs = rawOffs.map(d => String(d || '').trim()).filter(Boolean);
+      const offShortList = cleanOffs.map(d => {
+        const s = d.slice(0, 3);
+        return s ? (s[0].toUpperCase() + s.slice(1).toLowerCase()) : '';
+      }).filter(Boolean);
+      const offLabelDesktop = offShortList.join(' · ');
+      const offLabelMobile = offShortList.join('·');
+      const offTitle = cleanOffs.length > 0 ? `Default Off: ${cleanOffs.join(', ')}` : 'No default weekly off set';
+
       nameTd.innerHTML = `
-        <div class="flex items-center justify-between gap-1 w-full h-full">
-          <span class="truncate font-bold ${isUnmatchedLegacyRow ? 'text-amber-700' : 'text-slate-900'} text-xs sm:text-sm" title="${escapeHtml(properRowName)}"><span class="sm:hidden">${escapeHtml(firstName)}</span><span class="hidden sm:inline">${escapeHtml(properRowName)}</span></span>
+        <div class="flex items-center justify-between gap-1 w-full h-[42px] overflow-hidden">
+          <div class="flex flex-col justify-center min-w-0 flex-1 leading-tight">
+            <span class="truncate font-bold ${isUnmatchedLegacyRow ? 'text-amber-700' : 'text-slate-900 dark:text-slate-100'} text-xs sm:text-sm leading-tight" title="${escapeHtml(properRowName)}"><span class="sm:hidden">${escapeHtml(firstName)}</span><span class="hidden sm:inline">${escapeHtml(properRowName)}</span></span>
+            ${offShortList.length > 0 ? `<span class="truncate font-mono text-[9px] sm:text-[10px] font-semibold tracking-tight text-slate-500 dark:text-slate-400 leading-none mt-0.5" title="${escapeHtml(offTitle)}"><span class="sm:hidden">${escapeHtml(offLabelMobile)}</span><span class="hidden sm:inline">${escapeHtml(offLabelDesktop)}</span></span>` : ''}
+          </div>
           <span class="flex items-center gap-1 shrink-0">
             ${isAdmin && isUnmatchedLegacyRow ? `<button type="button" data-link-legacy="${escapeHtml(properRowName)}" class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 text-[10px] font-bold leading-none transition-colors" title="Link this legacy row to a live @username">Link</button>` : ''}
             <span class="hidden sm:inline text-[11px] text-slate-400 font-mono font-semibold">#${actualIndex + 1}</span>
