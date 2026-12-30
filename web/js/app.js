@@ -4293,22 +4293,25 @@ class RosterXApp {
 
 
 
-      // 1. Sticky Engineer Name Column
+      // 1. Sticky Engineer Name Column (true table-cell to eliminate vertical row gaps!)
 
       const nameTd = document.createElement('td');
 
-      nameTd.className = 'name-col sticky left-0 z-20 border-r border-b border-slate-300 px-3 py-2 text-left font-bold tracking-wide flex items-center justify-between gap-1 text-sm nm-table-sticky-col';
+      nameTd.className = 'name-col sticky left-0 z-20 border-r border-b border-slate-300 px-2 sm:px-3 py-0 h-[42px] align-middle text-left font-bold tracking-wide text-xs sm:text-sm nm-table-sticky-col';
 
       const hasDirectory = Array.isArray(this.state.engineersList) && this.state.engineersList.length > 0;
       const isUnmatchedLegacyRow = hasDirectory && !this.findLiveEngineerMatch(eng);
       const properRowName = toProperCase(eng.name);
+      const firstName = properRowName.trim().split(/\s+/)[0] || properRowName;
 
       nameTd.innerHTML = `
-        <span class="truncate font-bold ${isUnmatchedLegacyRow ? 'text-amber-700' : 'text-slate-900'} text-sm" title="${properRowName}">${properRowName}</span>
-        <span class="flex items-center gap-1 shrink-0">
-          ${isAdmin && isUnmatchedLegacyRow ? `<button type="button" data-link-legacy="${properRowName.replace(/"/g, '&quot;')}" class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 text-[10px] font-bold leading-none transition-colors" title="Link this legacy row to a live @username">Link</button>` : ''}
-          <span class="text-[11px] text-slate-400 font-mono font-semibold">#${actualIndex + 1}</span>
-        </span>
+        <div class="flex items-center justify-between gap-1 w-full h-full">
+          <span class="truncate font-bold ${isUnmatchedLegacyRow ? 'text-amber-700' : 'text-slate-900'} text-xs sm:text-sm" title="${escapeHtml(properRowName)}"><span class="sm:hidden">${escapeHtml(firstName)}</span><span class="hidden sm:inline">${escapeHtml(properRowName)}</span></span>
+          <span class="flex items-center gap-1 shrink-0">
+            ${isAdmin && isUnmatchedLegacyRow ? `<button type="button" data-link-legacy="${escapeHtml(properRowName)}" class="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 text-[10px] font-bold leading-none transition-colors" title="Link this legacy row to a live @username">Link</button>` : ''}
+            <span class="hidden sm:inline text-[11px] text-slate-400 font-mono font-semibold">#${actualIndex + 1}</span>
+          </span>
+        </div>
       `;
       const linkBtn = nameTd.querySelector('[data-link-legacy]');
       if (linkBtn) {
