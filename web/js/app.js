@@ -3343,6 +3343,15 @@ class RosterXApp {
 
     this.dom.btnClosePicker.addEventListener('click', () => this.closePicker());
 
+    if (this.dom.shiftPickerModal) {
+      this.dom.shiftPickerModal.addEventListener('click', (e) => {
+        if (e.target === this.dom.shiftPickerModal) {
+          this.closePicker();
+        }
+      });
+    }
+    this.bindShiftPickerGestures();
+
     document.querySelectorAll('.btn-picker').forEach(btn => {
 
       btn.addEventListener('click', () => {
@@ -5262,15 +5271,143 @@ class RosterXApp {
 
 
 
+    this.resetPickerSheetStyles();
     this.dom.shiftPickerModal.classList.remove('hidden');
 
   }
 
+  resetPickerSheetStyles() {
+    const modal = this.dom.shiftPickerModal;
+    const sheet = document.getElementById('shiftPickerSheet');
+    if (sheet) {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+    }
+    if (modal) {
+      modal.style.transition = '';
+      modal.style.opacity = '';
+    }
+    this._pickerDismissing = false;
+  }
 
+  animateClosePicker() {
+    if (this._pickerDismissing) return;
+    const modal = this.dom.shiftPickerModal;
+    const sheet = document.getElementById('shiftPickerSheet');
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!sheet || reduced) {
+      this.closePicker();
+      return;
+    }
+    this._pickerDismissing = true;
+    sheet.style.transition = 'transform 210ms cubic-bezier(0.32, 0.72, 0, 1)';
+    sheet.style.transform = 'translate3d(0, 100%, 0)';
+    if (modal) {
+      modal.style.transition = 'opacity 200ms ease';
+      modal.style.opacity = '0';
+    }
+    setTimeout(() => {
+      this.closePicker();
+    }, 215);
+  }
+
+  bindShiftPickerGestures() {
+    const modal = this.dom.shiftPickerModal;
+    const sheet = document.getElementById('shiftPickerSheet');
+    if (!modal || !sheet || this._shiftPickerGesturesBound) return;
+    this._shiftPickerGesturesBound = true;
+
+    let startY = 0;
+    let startTime = 0;
+    let currentDeltaY = 0;
+    let canDrag = false;
+    let isDragging = false;
+
+    const isInsideScrolledChild = (target) => {
+      let node = target;
+      while (node && node !== sheet) {
+        if (node.scrollHeight > node.clientHeight + 2 && node.scrollTop > 0) {
+          return true;
+        }
+        node = node.parentElement;
+      }
+      return false;
+    };
+
+    sheet.addEventListener('touchstart', (e) => {
+      if (modal.classList.contains('hidden') || this._pickerDismissing) return;
+      if (!e.touches || e.touches.length !== 1) return;
+      const target = e.target;
+      const inDragZone = Boolean(target && target.closest && target.closest('[data-picker-drag-zone="true"]'));
+      if (inDragZone) {
+        canDrag = true;
+      } else if (sheet.scrollTop <= 0 && !isInsideScrolledChild(target)) {
+        canDrag = true;
+      } else {
+        canDrag = false;
+      }
+      isDragging = false;
+      currentDeltaY = 0;
+      startY = e.touches[0].clientY;
+      startTime = Date.now();
+    }, { passive: true });
+
+    sheet.addEventListener('touchmove', (e) => {
+      if (!canDrag || !e.touches || e.touches.length !== 1 || this._pickerDismissing) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy <= 0) {
+        if (isDragging) {
+          currentDeltaY = 0;
+          sheet.style.transform = 'translate3d(0, 0, 0)';
+          modal.style.opacity = '1';
+        }
+        return;
+      }
+      if (!isDragging && dy < 6) return;
+      isDragging = true;
+      currentDeltaY = dy;
+      if (e.cancelable) e.preventDefault();
+      sheet.style.transition = 'none';
+      sheet.style.transform = `translate3d(0, ${Math.round(dy)}px, 0)`;
+      const fade = Math.max(0.35, 1 - dy / 340);
+      modal.style.transition = 'none';
+      modal.style.opacity = String(fade);
+    }, { passive: false });
+
+    const finishDrag = () => {
+      if (!canDrag) return;
+      canDrag = false;
+      if (!isDragging) return;
+      isDragging = false;
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = currentDeltaY / elapsed;
+      if (currentDeltaY >= 90 || (currentDeltaY >= 40 && velocity >= 0.45)) {
+        this.animateClosePicker();
+      } else {
+        sheet.style.transition = 'transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1)';
+        sheet.style.transform = 'translate3d(0, 0, 0)';
+        modal.style.transition = 'opacity 180ms ease';
+        modal.style.opacity = '1';
+        setTimeout(() => {
+          if (!this._pickerDismissing && !modal.classList.contains('hidden')) {
+            sheet.style.transition = '';
+            sheet.style.transform = '';
+            modal.style.transition = '';
+            modal.style.opacity = '';
+          }
+        }, 270);
+      }
+      currentDeltaY = 0;
+    };
+
+    sheet.addEventListener('touchend', finishDrag, { passive: true });
+    sheet.addEventListener('touchcancel', finishDrag, { passive: true });
+  }
 
   closePicker() {
 
     this.dom.shiftPickerModal.classList.add('hidden');
+    this.resetPickerSheetStyles();
 
     this.state.activeCell = null;
 
