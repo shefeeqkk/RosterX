@@ -30,6 +30,7 @@ import {
   escapeHtml,
   getAuthHeaders
 } from './pwaHelper.js?v=2.3.1';
+import { initGlobalModalGuard } from './modalGuard.js?v=2.15.1';
 
 const APP_VERSION = '2.5.31';
 const WORKING_SHIFT_CODES = new Set(['FS', 'FG', 'G', 'SG', 'SS', 'NS']);
@@ -297,7 +298,7 @@ class RosterXUserPortal {
       },
       ensureTabRendered: (tabId) => this.ensureTabRendered(tabId),
       rosterTabId: 'month_roster',
-      isSuspended: () => Boolean(this.activeSubView || document.querySelector('.rx-modal-backdrop, [data-modal-open="true"]'))
+      isSuspended: () => Boolean(this.activeSubView || document.documentElement.dataset.modalGuardActive === 'true' || document.querySelector('.rx-modal-backdrop, [data-modal-open="true"]'))
     });
     this.swipeController.mount();
 
@@ -343,6 +344,7 @@ class RosterXUserPortal {
 
   async init() {
     registerPwaServiceWorker();
+    initGlobalModalGuard();
     mountIosInstallBanner();
     themeController.init();
 

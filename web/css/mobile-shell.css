@@ -217,17 +217,51 @@ body {
 /* ==========================================================================
    2. Authentic Frosted-Blur Native <dialog> Modals (Zero White Outer Halo!)
    ========================================================================== */
+/* Per Modern Web Guidance: avoid mutating root html/body overflow or height
+   (prevents layout shift, scroll jumps, and broken position: sticky headers). */
 html.rx-modal-open,
-body.rx-modal-open {
-  overflow: hidden !important;
-  overscroll-behavior: none !important;
-  touch-action: none !important;
-  height: 100% !important;
+body.rx-modal-open,
+html.rx-modal-scroll-active {
+  overscroll-behavior: none;
 }
 
 body.rx-modal-open main.rx-main-shell {
   pointer-events: none !important;
   user-select: none !important;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+div.fixed.inset-0:not(.hidden),
+[role="dialog"].fixed:not(.hidden),
+.rx-modal-backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+div.fixed.inset-0:focus,
+[role="dialog"].fixed:focus {
+  outline: none;
+}
+
+div.fixed.inset-0 .overflow-y-auto,
+div.fixed.inset-0 .overflow-auto,
+div.fixed.inset-0 .overflow-x-auto,
+[role="dialog"].fixed .overflow-y-auto,
+[role="dialog"].fixed .overflow-auto,
+[role="dialog"].fixed .overflow-x-auto,
+.rx-modal-backdrop .overflow-y-auto,
+.rx-modal-backdrop .overflow-auto,
+.rx-modal-backdrop .overflow-x-auto {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 dialog.rx-modal {
@@ -246,6 +280,8 @@ dialog.rx-modal {
 }
 
 dialog.rx-modal::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
   background: rgba(241, 245, 249, 0.68);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);

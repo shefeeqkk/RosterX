@@ -63,6 +63,7 @@ import {
   getNextPeriodKey,
   getPrevPeriodKey
 } from './swapLedger.js?v=2.15.0';
+import { initGlobalModalGuard } from './modalGuard.js?v=2.15.1';
 import { 
   currentPeriodKey, 
   parsePeriodKey, 
@@ -857,6 +858,7 @@ class RosterXApp {
 
   async init() {
     themeController.init();
+    initGlobalModalGuard();
     registerPwaServiceWorker();
     mountIosInstallBanner();
     this.cacheDomElements();
@@ -1030,7 +1032,7 @@ class RosterXApp {
         this.mobileNavShell.setDragProgress(fractional, boundaryOffset, isSpring);
       },
       rosterTabId: 'matrix',
-      isSuspended: () => Boolean(document.querySelector('.rx-modal-backdrop, #geminiSettingsModal:not(.hidden), #accountModal:not(.hidden), #quickEditModal:not(.hidden)'))
+      isSuspended: () => Boolean(document.documentElement.dataset.modalGuardActive === 'true' || document.querySelector('.rx-modal-backdrop, #geminiSettingsModal:not(.hidden), #accountModal:not(.hidden), #quickEditModal:not(.hidden)'))
     });
     this.swipeController.mount();
 
