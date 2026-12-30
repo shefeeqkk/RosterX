@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.15.2"
-SERVER_BUILD_CODE = 251
+SERVER_VERSION = "2.15.3"
+SERVER_BUILD_CODE = 252
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():

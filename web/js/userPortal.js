@@ -30,7 +30,7 @@ import {
   escapeHtml,
   getAuthHeaders
 } from './pwaHelper.js?v=2.3.1';
-import { initGlobalModalGuard } from './modalGuard.js?v=2.15.1';
+import { initGlobalModalGuard } from './modalGuard.js?v=2.15.3';
 
 const APP_VERSION = '2.5.31';
 const WORKING_SHIFT_CODES = new Set(['FS', 'FG', 'G', 'SG', 'SS', 'NS']);

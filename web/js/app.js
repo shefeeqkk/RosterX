@@ -63,7 +63,7 @@ import {
   getNextPeriodKey,
   getPrevPeriodKey
 } from './swapLedger.js?v=2.15.0';
-import { initGlobalModalGuard } from './modalGuard.js?v=2.15.1';
+import { initGlobalModalGuard } from './modalGuard.js?v=2.15.3';
 import { 
   currentPeriodKey, 
   parsePeriodKey, 

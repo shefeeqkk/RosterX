@@ -33,8 +33,8 @@ const EXCLUDED_IDS = new Set([
 ]);
 
 /**
- * Pure helper: returns true when applying (deltaX, deltaY) on a scroll container
- * would hit/chain past its scroll boundary and leak to the underlying page.
+ * Pure helper: returns true when applying (deltaX, deltaY) on a single scroll container
+ * would hit/chain past its scroll boundary (with sub-pixel DPI scaling tolerance).
  */
 export function shouldBlockScrollDelta({
   scrollTop = 0,
@@ -46,25 +46,42 @@ export function shouldBlockScrollDelta({
   deltaY = 0,
   deltaX = 0
 }) {
-  const canScrollY = scrollHeight > clientHeight + 1;
-  const canScrollX = scrollWidth > clientWidth + 1;
+  const canScrollY = scrollHeight > clientHeight + 2;
+  const canScrollX = scrollWidth > clientWidth + 2;
   const absY = Math.abs(deltaY);
   const absX = Math.abs(deltaX);
 
   if (absY >= absX) {
     if (!canScrollY) return true;
-    const atTop = scrollTop <= 0;
-    const atBottom = scrollTop + clientHeight >= scrollHeight - 1;
+    const atTop = scrollTop <= 0.5;
+    const atBottom = scrollTop + clientHeight >= scrollHeight - 1.5;
     if (deltaY < 0 && atTop) return true;
     if (deltaY > 0 && atBottom) return true;
     return false;
   }
 
   if (!canScrollX) return true;
-  const atLeft = scrollLeft <= 0;
-  const atRight = scrollLeft + clientWidth >= scrollWidth - 1;
+  const atLeft = scrollLeft <= 0.5;
+  const atRight = scrollLeft + clientWidth >= scrollWidth - 1.5;
   if (deltaX < 0 && atLeft) return true;
   if (deltaX > 0 && atRight) return true;
+  return false;
+}
+
+/**
+ * Pure helper: given a chain of ancestor container snapshots ordered innermost -> outermost
+ * (stopping strictly inside the active modal), returns true if ANY container can still
+ * consume (deltaX, deltaY). When false, the guard prevents default so scroll never leaks
+ * to the underlying background page.
+ */
+export function canAnyContainerScroll(chain, deltaX = 0, deltaY = 0) {
+  if (!Array.isArray(chain) || chain.length === 0) return false;
+  for (const metrics of chain) {
+    if (!metrics) continue;
+    if (!shouldBlockScrollDelta({ ...metrics, deltaX, deltaY })) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -129,22 +146,39 @@ function isScrollableAxis(el, axis) {
   const style = window.getComputedStyle(el);
   if (axis === 'y') {
     const oy = style.overflowY;
-    return (oy === 'auto' || oy === 'scroll' || oy === 'overlay') && el.scrollHeight > el.clientHeight + 1;
+    return (oy === 'auto' || oy === 'scroll' || oy === 'overlay') && el.scrollHeight > el.clientHeight + 2;
   }
   const ox = style.overflowX;
-  return (ox === 'auto' || ox === 'scroll' || ox === 'overlay') && el.scrollWidth > el.clientWidth + 1;
+  return (ox === 'auto' || ox === 'scroll' || ox === 'overlay') && el.scrollWidth > el.clientWidth + 2;
 }
 
-function findScrollableInsideModal(target, topModal, axis) {
+/**
+ * Walks ALL scrollable ancestors from `target` up through `topModal` (inclusive)
+ * and returns true if ANY ancestor can still scroll along the gesture's primary axis.
+ */
+function canAnyAncestorScrollInModal(target, topModal, deltaX, deltaY) {
+  const axis = Math.abs(deltaY) >= Math.abs(deltaX) ? 'y' : 'x';
+  const chain = [];
   let curr = target instanceof Element ? target : null;
   while (curr && curr !== document.body) {
-    if (isScrollableAxis(curr, axis)) {
-      return curr;
+    if (
+      curr instanceof HTMLTextAreaElement ||
+      curr instanceof HTMLSelectElement ||
+      isScrollableAxis(curr, axis)
+    ) {
+      chain.push({
+        scrollTop: curr.scrollTop,
+        scrollHeight: curr.scrollHeight,
+        clientHeight: curr.clientHeight,
+        scrollLeft: curr.scrollLeft,
+        scrollWidth: curr.scrollWidth,
+        clientWidth: curr.clientWidth
+      });
     }
     if (curr === topModal) break;
     curr = curr.parentElement;
   }
-  return null;
+  return canAnyContainerScroll(chain, deltaX, deltaY);
 }
 
 function isFocusableVisible(el) {
@@ -215,38 +249,12 @@ export function initGlobalModalGuard() {
       e.preventDefault();
       return;
     }
-    // Allow internal scroll inside textarea / native select
-    if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
-      const el = target;
-      if (!shouldBlockScrollDelta({
-        scrollTop: el.scrollTop,
-        scrollHeight: el.scrollHeight,
-        clientHeight: el.clientHeight,
-        scrollLeft: el.scrollLeft,
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-        deltaY: e.deltaY,
-        deltaX: e.deltaX
-      })) {
-        return;
-      }
-    }
-    const axis = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? 'y' : 'x';
-    const scroller = findScrollableInsideModal(target, activeTopModal, axis);
-    if (!scroller) {
-      e.preventDefault();
-      return;
-    }
-    if (shouldBlockScrollDelta({
-      scrollTop: scroller.scrollTop,
-      scrollHeight: scroller.scrollHeight,
-      clientHeight: scroller.clientHeight,
-      scrollLeft: scroller.scrollLeft,
-      scrollWidth: scroller.scrollWidth,
-      clientWidth: scroller.clientWidth,
-      deltaY: e.deltaY,
-      deltaX: e.deltaX
-    })) {
+    // Normalize Firefox line/page deltaMode into approximate px
+    const scale = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? window.innerHeight : 1);
+    const deltaX = (e.deltaX || 0) * scale;
+    const deltaY = (e.deltaY || 0) * scale;
+
+    if (!canAnyAncestorScrollInModal(target, activeTopModal, deltaX, deltaY)) {
       e.preventDefault();
     }
   };
@@ -277,22 +285,7 @@ export function initGlobalModalGuard() {
     lastTouchX = curX;
     lastTouchY = curY;
 
-    const axis = Math.abs(deltaY) >= Math.abs(deltaX) ? 'y' : 'x';
-    const scroller = findScrollableInsideModal(target, activeTopModal, axis);
-    if (!scroller) {
-      e.preventDefault();
-      return;
-    }
-    if (shouldBlockScrollDelta({
-      scrollTop: scroller.scrollTop,
-      scrollHeight: scroller.scrollHeight,
-      clientHeight: scroller.clientHeight,
-      scrollLeft: scroller.scrollLeft,
-      scrollWidth: scroller.scrollWidth,
-      clientWidth: scroller.clientWidth,
-      deltaY,
-      deltaX
-    })) {
+    if (!canAnyAncestorScrollInModal(target, activeTopModal, deltaX, deltaY)) {
       e.preventDefault();
     }
   };

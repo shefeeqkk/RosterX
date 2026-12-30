@@ -253,15 +253,37 @@ div.fixed.inset-0:focus,
 
 div.fixed.inset-0 .overflow-y-auto,
 div.fixed.inset-0 .overflow-auto,
-div.fixed.inset-0 .overflow-x-auto,
 [role="dialog"].fixed .overflow-y-auto,
 [role="dialog"].fixed .overflow-auto,
-[role="dialog"].fixed .overflow-x-auto,
 .rx-modal-backdrop .overflow-y-auto,
-.rx-modal-backdrop .overflow-auto,
-.rx-modal-backdrop .overflow-x-auto {
+.rx-modal-backdrop .overflow-auto {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Horizontal table/strip wrappers inside modals must NOT trap vertical wheel/touch
+   gestures — only contain horizontal scroll so vertical scroll chains smoothly up
+   to the modal body while the modal overlay blocks leaking to the background page. */
+div.fixed.inset-0 .overflow-x-auto,
+[role="dialog"].fixed .overflow-x-auto,
+.rx-modal-backdrop .overflow-x-auto,
+.rx-modal-scroll .overflow-x-auto {
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Nested vertical containers inside a modal scroll container should also hand off
+   smoothly to the outer modal body once they reach their top/bottom boundary. */
+div.fixed.inset-0 .overflow-y-auto .overflow-y-auto,
+div.fixed.inset-0 .overflow-y-auto .overflow-auto,
+[role="dialog"].fixed .overflow-y-auto .overflow-y-auto,
+[role="dialog"].fixed .overflow-y-auto .overflow-auto,
+.rx-modal-backdrop .overflow-y-auto .overflow-y-auto,
+.rx-modal-backdrop .overflow-y-auto .overflow-auto,
+.rx-modal-scroll .overflow-y-auto,
+.rx-modal-scroll .overflow-auto {
+  overscroll-behavior: auto;
 }
 
 dialog.rx-modal {
