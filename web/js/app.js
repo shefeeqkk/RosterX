@@ -1265,13 +1265,32 @@ class RosterXApp {
       }
     });
 
-    // Update Desktop Nav Tabs
+    // Update Desktop Nav Tabs (preserve compact height & swap icon contrast cleanly)
+    const inactiveIconClasses = {
+      dashboard: 'text-cyan-600 dark:text-cyan-400',
+      team: 'text-blue-600 dark:text-blue-400',
+      matrix: 'text-indigo-600 dark:text-indigo-400',
+      broadcast: 'text-purple-600 dark:text-purple-400',
+      diagnostics: 'text-emerald-600 dark:text-emerald-400'
+    };
+    const iconBaseMap = {
+      dashboard: 'ph ph-gauge text-base',
+      team: 'ph ph-users-three text-base',
+      matrix: 'ph ph-table text-base',
+      broadcast: 'ph ph-megaphone text-base',
+      diagnostics: 'ph ph-dots-three-circle text-base'
+    };
     document.querySelectorAll('.nav-tab-btn').forEach(btn => {
-      const isTarget = btn.dataset.tab === tabId;
+      const btnTab = btn.dataset.tab;
+      const isTarget = btnTab === tabId;
       if (isTarget) {
-        btn.className = 'nav-tab-btn flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition shadow-sm bg-indigo-600 text-white border border-indigo-700 dark:border-indigo-500 cursor-pointer';
+        btn.className = 'nav-tab-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow-sm bg-indigo-600 text-white border border-indigo-700 dark:border-indigo-500 cursor-pointer whitespace-nowrap';
       } else {
-        btn.className = 'nav-tab-btn flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 cursor-pointer shadow-xs';
+        btn.className = 'nav-tab-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 cursor-pointer shadow-xs whitespace-nowrap';
+      }
+      const iconEl = btn.querySelector('i');
+      if (iconEl && iconBaseMap[btnTab]) {
+        iconEl.className = `${iconBaseMap[btnTab]} ${isTarget ? 'text-white' : (inactiveIconClasses[btnTab] || 'text-slate-500')}`;
       }
     });
 
