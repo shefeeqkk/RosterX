@@ -97,11 +97,11 @@ export class MoreHubTab {
         </div>
         <div class="rx-card rx-card-tight">
           <div class="rx-kpi-label">Total Users</div>
-          <div class="rx-kpi-value is-sky mt-1" id="telemetryTotalUsers">${usr?.total_users ?? '—'}</div>
+          <div class="rx-kpi-value is-sky mt-1" id="telemetryTotalUsers">${usr?.total_engineers ?? usr?.total_users ?? '—'}</div>
         </div>
         <div class="rx-card rx-card-tight">
           <div class="rx-kpi-label">Active (24h) / RSS</div>
-          <div class="rx-kpi-value is-amber mt-1" id="telemetryMemory">${usr?.active_24h ?? '—'} / ${srv?.memory_mb ? `${Math.round(srv.memory_mb)} MB` : '—'}</div>
+          <div class="rx-kpi-value is-amber mt-1" id="telemetryMemory">${usr?.active_windows?.last_24h ?? usr?.active_24h ?? '—'} / ${(srv?.memory_rss_mb ?? srv?.memory_mb) ? `${Math.round(srv.memory_rss_mb ?? srv.memory_mb)} MB` : '—'}</div>
         </div>
       </div>
 
@@ -311,7 +311,10 @@ export class MoreHubTab {
   async renderSwapsReadOnly(body) {
     body.innerHTML = `<div class="rx-card"><div class="text-sm text-muted">Loading read-only swaps ledger…</div></div>`;
     const res = await apiGet(`/api/swap-carry-forwards/${encodeURIComponent(this.app.state.periodKey)}`);
-    const items = res.data?.records || res.data?.carry_forwards || res.data?.swaps || [];
+    const ci = Array.isArray(res.data?.carried_in) ? res.data.carried_in.map((x) => ({ ...x, _dir: 'Carried In' })) : [];
+    const co = Array.isArray(res.data?.carried_out) ? res.data.carried_out.map((x) => ({ ...x, _dir: 'Carried Out' })) : [];
+    const legacy = Array.isArray(res.data?.records) ? res.data.records : (Array.isArray(res.data?.carry_forwards) ? res.data.carry_forwards : []);
+    const items = [...ci, ...co, ...legacy];
     body.innerHTML = `
       <div class="rx-card">
         <div class="rx-card-header">
@@ -321,10 +324,17 @@ export class MoreHubTab {
           </div>
           <span class="rx-pill is-neutral">Read-Only</span>
         </div>
-        ${!res.ok ? emptyStateHtml({ icon: 'ph-cloud-slash', title: 'Ledger unavailable', subtitle: res.error || 'Could not load swap records.' })
+        ${res.status === 403 ? emptyStateHtml({ icon: 'ph-lock', title: 'Admin-only view', subtitle: 'The cross-month swaps carry-forward ledger is restricted to administrators.' })
+          : !res.ok ? emptyStateHtml({ icon: 'ph-cloud-slash', title: 'Ledger unavailable', subtitle: res.error || 'Could not load swap records.' })
           : items.length === 0 ? emptyStateHtml({ icon: 'ph-arrows-left-right', title: 'No swap records yet', subtitle: 'No carry-forward swaps recorded for this month.' })
-          : `<div class="rx-table-wrap"><table class="rx-table"><thead><tr><th>Date</th><th>Requester</th><th>Partner</th><th>Status</th></tr></thead><tbody>
-              ${items.map((s) => `<tr><td>${escapeHtml(s.date || s.swap_date || '—')}</td><td>${escapeHtml(s.requester || s.from_user || '—')}</td><td>${escapeHtml(s.partner || s.to_user || '—')}</td><td><span class="rx-pill is-neutral">${escapeHtml(s.status || 'recorded')}</span></td></tr>`).join('')}
+          : `<div class="rx-table-wrap"><table class="rx-table"><thead><tr><th>Direction</th><th>Source Dates</th><th>Owed By</th><th>Owed To</th><th>Status</th></tr></thead><tbody>
+              ${items.map((s) => `<tr>
+                <td><span class="rx-pill is-indigo">${escapeHtml(s._dir || 'Swap')}</span></td>
+                <td>${escapeHtml(Array.isArray(s.source_dates) ? s.source_dates.join(', ') : (s.date || s.swap_date || '—'))}</td>
+                <td>${escapeHtml(s.owed_by_name || s.owed_by || s.requester || '—')}</td>
+                <td>${escapeHtml(s.owed_to_name || s.owed_to || s.partner || '—')}</td>
+                <td><span class="rx-pill is-neutral">${escapeHtml(s.status || 'recorded')}</span></td>
+              </tr>`).join('')}
             </tbody></table></div>`}
       </div>
     `;
@@ -333,7 +343,7 @@ export class MoreHubTab {
   async renderCredentials(body) {
     body.innerHTML = `<div class="rx-card"><div class="text-sm text-muted">Loading credential trackers…</div></div>`;
     const res = await apiGet('/api/credentials/trackers');
-    const trackers = res.data?.trackers || res.data?.items || [];
+    const trackers = res.data?.data?.trackers || res.data?.trackers || res.data?.items || [];
     body.innerHTML = `
       <div class="rx-card">
         <div class="rx-card-header">
@@ -344,16 +354,20 @@ export class MoreHubTab {
         </div>
         ${!res.ok ? emptyStateHtml({ icon: 'ph-cloud-slash', title: 'Credential tracker unavailable', subtitle: res.error || 'Could not reach tracker API.' })
           : trackers.length === 0 ? emptyStateHtml({ icon: 'ph-key', title: 'No credentials tracked', subtitle: 'Tracked certificates and tokens will appear here.' })
-          : `<div class="rx-bento-3">${trackers.map((t) => `
-              <div class="rx-radar-bucket">
-                <div class="rx-radar-head">
-                  <span class="truncate">${escapeHtml(t.name || t.label || 'Tracker')}</span>
-                  <span class="rx-pill ${t.days_left <= 7 ? 'is-rose' : t.days_left <= 30 ? 'is-amber' : 'is-emerald'}">${t.days_left !== undefined ? `${t.days_left}d` : '—'}</span>
+          : `<div class="rx-bento-3">${trackers.map((t) => {
+              const daysLeft = t.days_remaining ?? t.days_left;
+              const pillCls = daysLeft !== undefined && daysLeft <= 7 ? 'is-rose' : daysLeft !== undefined && daysLeft <= 30 ? 'is-amber' : 'is-emerald';
+              return `
+                <div class="rx-radar-bucket">
+                  <div class="rx-radar-head">
+                    <span class="truncate">${escapeHtml(t.server_name || t.name || t.label || 'Tracker')}</span>
+                    <span class="rx-pill ${pillCls}">${daysLeft !== undefined ? `${daysLeft}d` : '—'}</span>
+                  </div>
+                  <div class="text-xs text-muted">${escapeHtml(t.username || t.service || t.owner || '—')}</div>
+                  <div class="text-xs text-subtle">Expires: ${escapeHtml(t.expiry_date || formatIstTimestamp(t.expires_at))}</div>
                 </div>
-                <div class="text-xs text-muted">${escapeHtml(t.service || t.owner || '—')}</div>
-                <div class="text-xs text-subtle">Expires: ${escapeHtml(t.expiry_date || formatIstTimestamp(t.expires_at))}</div>
-              </div>
-            `).join('')}</div>`}
+              `;
+            }).join('')}</div>`}
       </div>
     `;
   }

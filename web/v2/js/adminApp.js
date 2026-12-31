@@ -229,12 +229,19 @@ class AdminV2App {
   async loadPeriod(periodKey) {
     this.state.periodKey = periodKey;
     const [rRes, sRes] = await Promise.all([
-      apiGet(`/api/roster?month_id=${encodeURIComponent(periodKey)}`),
+      apiGet(`/api/roster/${encodeURIComponent(periodKey)}`),
       apiGet(`/api/swap-carry-forwards/${encodeURIComponent(periodKey)}`)
     ]);
     this.state.roster = rRes.ok ? normalizeRosterPayload(rRes.data, periodKey) : null;
     this.state.isRosterAvailable = Boolean(this.state.roster?.available);
-    this.state.swaps = sRes.ok ? (sRes.data?.records || sRes.data?.carry_forwards || []) : null;
+    if (sRes.ok && sRes.data) {
+      const ci = Array.isArray(sRes.data.carried_in) ? sRes.data.carried_in : [];
+      const co = Array.isArray(sRes.data.carried_out) ? sRes.data.carried_out : [];
+      const legacy = Array.isArray(sRes.data.records) ? sRes.data.records : (Array.isArray(sRes.data.carry_forwards) ? sRes.data.carry_forwards : []);
+      this.state.swaps = [...ci, ...co, ...legacy];
+    } else {
+      this.state.swaps = null;
+    }
     this.renderActiveTab();
   }
 
@@ -284,9 +291,9 @@ class AdminV2App {
       this.refreshNotifications(),
       this.refreshServerInfo(false)
     ]);
-    this.state.engineers = engRes.ok ? (engRes.data?.engineers || engRes.data?.data || []) : null;
-    this.state.telemetryServer = telSrv.ok ? telSrv.data : null;
-    this.state.telemetryUsers = telUsr.ok ? telUsr.data : null;
+    this.state.engineers = engRes.ok ? (engRes.data?.documents || engRes.data?.engineers || engRes.data?.data || []) : null;
+    this.state.telemetryServer = telSrv.ok ? (telSrv.data?.data || telSrv.data) : null;
+    this.state.telemetryUsers = telUsr.ok ? (telUsr.data?.data || telUsr.data) : null;
     refreshBtn?.classList.remove('is-spinning');
     this.renderActiveTab();
     if (toast) showToast('Live data refreshed.', 'success');

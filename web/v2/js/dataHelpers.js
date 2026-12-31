@@ -10,19 +10,13 @@ import { isWorkingShift, shiftCategory, SHIFT_TIMINGS } from './ui.js';
  * { periodKey, year, month, totalDays, rows: [{ id, name, username, status, role, shifts: { [dayNum]: code } }], available: boolean }
  */
 export function normalizeRosterPayload(raw, fallbackPeriodKey = null) {
-  const periodKey = raw?.period_key || raw?.month_id || fallbackPeriodKey || currentPeriodKey();
+  const doc = raw?.document || (raw?.data && !Array.isArray(raw.data) ? raw.data : raw) || {};
+  const periodKey = doc?.month_id || doc?._id || raw?.period_key || raw?.month_id || fallbackPeriodKey || currentPeriodKey();
   const parsed = parsePeriodKey(periodKey) || { year: getIstNow().getFullYear(), month: getIstNow().getMonth() + 1 };
   const totalDays = daysInMonth(parsed.year, parsed.month);
 
-  const rawList = Array.isArray(raw?.roster)
-    ? raw.roster
-    : Array.isArray(raw?.data?.roster)
-      ? raw.data.roster
-      : Array.isArray(raw?.rows)
-        ? raw.rows
-        : Array.isArray(raw?.engineers)
-          ? raw.engineers
-          : [];
+  const candidates = [doc?.engineers, doc?.roster, doc?.rows, raw?.engineers, raw?.roster, raw?.rows];
+  const rawList = candidates.find((arr) => Array.isArray(arr) && arr.length > 0) || [];
 
   const rows = rawList.map((entry, idx) => {
     const shiftMap = {};

@@ -339,7 +339,7 @@ class PortalV2App {
 
   async loadPeriod(pk) {
     this.state.periodKey = pk;
-    const rRes = await apiGet(`/api/roster?month_id=${encodeURIComponent(pk)}`);
+    const rRes = await apiGet(`/api/roster/${encodeURIComponent(pk)}`);
     this.state.roster = rRes.ok ? normalizeRosterPayload(rRes.data, pk) : null;
     this.updateShiftCard();
     this.renderActiveTab();
@@ -369,7 +369,7 @@ class PortalV2App {
       this.refreshLeaves(),
       this.refreshNotifications()
     ]);
-    this.state.engineers = engRes.ok ? (engRes.data?.engineers || engRes.data?.data || []) : null;
+    this.state.engineers = engRes.ok ? (engRes.data?.documents || engRes.data?.engineers || engRes.data?.data || []) : null;
     btn?.classList.remove('is-spinning');
     this.updateShiftCard();
     this.renderActiveTab();

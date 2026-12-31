@@ -402,7 +402,7 @@ export class DashboardTab {
         <div class="rx-engineer-chip" style="align-items:flex-start;flex-direction:column;gap:4px;">
           <div class="flex items-center justify-between w-full gap-2">
             <span class="font-semibold text-xs truncate">${escapeHtml(ev.title || ev.category || 'Activity')}</span>
-            <span class="text-xs text-subtle shrink-0">${escapeHtml(ev.date_str || formatIstTimestamp(ev.timestamp))}</span>
+            <span class="text-xs text-subtle shrink-0">${escapeHtml(ev.date_str || formatIstTimestamp(ev.created_at || ev.timestamp))}</span>
           </div>
           <span class="text-xs text-muted">${escapeHtml(ev.message || ev.raw_message || '')}</span>
         </div>

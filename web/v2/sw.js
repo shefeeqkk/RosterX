@@ -10,7 +10,7 @@
  * When promoting /v2/ to '/', bump CACHE_NAME, switch SCOPE/start_url to '/',
  * unregister any legacy '/v2/' registration if desired, and delete caches not matching the new CACHE_NAME.
  */
-const CACHE_NAME = 'rosterx-v2-static-1.0.0';
+const CACHE_NAME = 'rosterx-v2-static-1.0.1';
 const STATIC_ASSETS = [
   '/v2/manifest.webmanifest',
   '/v2/login.html',

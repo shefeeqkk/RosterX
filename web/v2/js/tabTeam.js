@@ -107,7 +107,7 @@ export class TeamTab {
                 <tr>
                   <td>
                     <div class="flex items-center gap-2">
-                      <span class="rx-avatar" style="width:32px;height:32px;">${m.avatar_url ? `<img src="${escapeHtml(m.avatar_url)}" alt="" />` : escapeHtml(initialsOf(m.full_name || m.name))}</span>
+                      <span class="rx-avatar" style="width:32px;height:32px;">${(m.profile_picture || m.avatar_url) ? `<img src="${escapeHtml(m.profile_picture || m.avatar_url)}" alt="" />` : escapeHtml(initialsOf(m.full_name || m.name))}</span>
                       <div class="min-w-0">
                         <div class="font-semibold">${escapeHtml(m.full_name || m.name || m.username || 'Member')}</div>
                         <div class="text-xs text-muted">${escapeHtml(m.username || m.email || '—')}</div>
