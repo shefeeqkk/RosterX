@@ -502,9 +502,17 @@ class RosterXUserPortal {
       const now = getIstNow();
 
       // --- PHASE 1: DASHBOARD ESSENTIALS (CONCURRENT FAST PATH) ---
+      const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      // Recheck the upcoming month on sync even if Calendar previously cached it.
+      const dashboardDates = [now];
+      if (!this.isManager && tomorrow.getMonth() !== now.getMonth()) {
+        dashboardDates.push(tomorrow);
+      }
       const [engRes] = await Promise.all([
         this.atlas.getEngineers().catch(() => []),
-        this.ensureRosterLoaded(now.getFullYear(), now.getMonth() + 1).catch(() => null)
+        ...dashboardDates.map(date =>
+          this.ensureRosterLoaded(date.getFullYear(), date.getMonth() + 1, date === tomorrow)
+        )
       ]);
 
       if (Array.isArray(engRes) && engRes.length > 0) {
@@ -630,18 +638,19 @@ class RosterXUserPortal {
     } catch (_) {}
   }
 
-  async ensureRosterLoaded(year, month) {
+  async ensureRosterLoaded(year, month, refresh = false) {
     const key = toPeriodKey(year, month);
-    if (this.rosterCache.has(key)) return this.rosterCache.get(key);
+    if (!refresh && this.rosterCache.has(key)) return this.rosterCache.get(key);
     try {
-      const doc = await this.atlas.getRoster(key);
+      const doc = await this.atlas.getRoster(key, { respectNotFound: !this.isManager });
       if (doc) {
         this.rosterCache.set(key, doc);
         return doc;
       }
     } catch (_) {}
-    this.rosterCache.set(key, { _id: key, year, month, engineers: [] });
-    return this.rosterCache.get(key);
+    // A missing or draft roster may be published later in this session.
+    this.rosterCache.delete(key);
+    return { _id: key, year, month, engineers: [] };
   }
 
   getRosterMapForEngineer(rosterDoc, eng) {
@@ -1180,7 +1189,7 @@ class RosterXUserPortal {
     const myShifts = this.getRosterMapForEngineer(doc, selfEng);
 
     const todayShift = getShiftOrUnscheduled(myShifts[String(now.getDate())]);
-    const tomDoc = this.rosterCache.get(toPeriodKey(tomorrow.getFullYear(), tomorrow.getMonth() + 1)) || doc;
+    const tomDoc = this.rosterCache.get(toPeriodKey(tomorrow.getFullYear(), tomorrow.getMonth() + 1));
     const tomShifts = this.getRosterMapForEngineer(tomDoc, selfEng);
     const tomorrowShift = getShiftOrUnscheduled(tomShifts[String(tomorrow.getDate())]);
 

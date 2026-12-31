@@ -278,7 +278,7 @@ export class AtlasService {
   /**
    * Fetch roster by ID (e.g., '2026-10' or '2026-11') from /api/roster/<id>
    */
-  async getRoster(rosterId) {
+  async getRoster(rosterId, { respectNotFound = false } = {}) {
     const base = this.getApiBase();
     try {
       const res = await this.fetchWithTimeout(`${base}/roster/${rosterId}`, {
@@ -293,6 +293,8 @@ export class AtlasService {
         window.location.replace('login.html?session_expired=1');
         return null;
       }
+      // Engineer requests receive 404 for both unpublished and absent rosters.
+      if (respectNotFound && res.status === 404) return null;
       if (res.ok) {
         const data = await res.json();
         const doc = data.document || data.data || data;
