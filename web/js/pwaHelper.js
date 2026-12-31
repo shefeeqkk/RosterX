@@ -39,7 +39,7 @@ export function mountIosInstallBanner(container = document.body) {
   banner.setAttribute('aria-label', 'Install RosterX App on iPhone');
   banner.innerHTML = `
     <div class="rx-ios-install-inner">
-      <img src="assets/logo.png" alt="RosterX" class="rx-ios-install-icon" />
+      <img src="assets/logo.svg" width="36" height="36" alt="RosterX" class="rx-ios-install-icon" />
       <div class="rx-ios-install-copy">
         <strong>Install RosterX App</strong>
         <span>Tap <b>Share</b> <i class="ph ph-export" aria-hidden="true"></i> then <b>Add to Home Screen</b> for full-screen iOS app mode.</span>
