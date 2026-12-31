@@ -856,7 +856,7 @@ fun EngineerPortalScreen(
                                     )
                                 } else {
                                     Image(
-                                        painter = painterResource(id = R.drawable.ic_rosterx_logo),
+                                        painter = painterResource(id = R.drawable.ic_rosterx_mark),
                                         contentDescription = "RosterX Logo",
                                         modifier = Modifier.size(24.dp)
                                     )
@@ -997,7 +997,7 @@ fun EngineerPortalScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Image(
-                                painter = painterResource(id = R.drawable.ic_rosterx_logo),
+                                painter = painterResource(id = R.drawable.ic_rosterx_mark),
                                 contentDescription = "RosterX Logo",
                                 modifier = Modifier.size(32.dp)
                             )
