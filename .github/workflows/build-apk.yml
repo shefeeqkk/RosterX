@@ -71,6 +71,10 @@ jobs:
             echo "Gradle will generate an ephemeral keystore whose SHA-256 will NOT match Firebase!"
           fi
 
+      - name: Run Android regression tests
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --stacktrace --no-daemon
+
       - name: Build Release APK
         if: ${{ github.event.inputs.build_type == 'release' || github.event.inputs.build_type == 'both' || github.event_name != 'workflow_dispatch' }}
         run: |
