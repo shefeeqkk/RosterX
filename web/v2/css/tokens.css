@@ -65,16 +65,16 @@
   --rx-shadow-md: 0 6px 18px -6px rgba(15, 23, 42, 0.09), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
   --rx-shadow-lg: 0 18px 40px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
 
-  /* Modernized Soft-Tinted Shift Code Pills (Light Mode, AA >= 4.5:1) */
-  --shift-fs-bg: #DCFCE7;  --shift-fs-fg: #14532D;  --shift-fs-bd: #86EFAC;
-  --shift-fg-bg: #E0F2FE;  --shift-fg-fg: #0C4A6E;  --shift-fg-bd: #7DD3FC;
-  --shift-g-bg:  #EEF2FF;  --shift-g-fg:  #312E81;  --shift-g-bd:  #C7D2FE;
-  --shift-sg-bg: #FFEDD5;  --shift-sg-fg: #7C2D12;  --shift-sg-bd: #FDBA74;
-  --shift-ss-bg: #FEF3C7;  --shift-ss-fg: #78350F;  --shift-ss-bd: #FCD34D;
-  --shift-ns-bg: #E2E8F0;  --shift-ns-fg: #0F172A;  --shift-ns-bd: #94A3B8;
-  --shift-off-bg:#FEF9C3;  --shift-off-fg:#713F12;  --shift-off-bd:#FDE047;
-  --shift-l-bg:  #FFE4E6;  --shift-l-fg:  #881337;  --shift-l-bd:  #FDA4AF;
-  --shift-sw-bg: #F1F5F9;  --shift-sw-fg: #334155;  --shift-sw-bd: #94A3B8;
+  /* Classic High-Contrast NOC Solid Fills (Light Mode, WCAG AA >= 4.5:1) */
+  --shift-fs-bg: #BBF7D0;  --shift-fs-fg: #064E3B;  --shift-fs-bd: transparent;
+  --shift-fg-bg: #166534;  --shift-fg-fg: #FFFFFF;  --shift-fg-bd: transparent;
+  --shift-g-bg:  #BAE6FD;  --shift-g-fg:  #0C4A6E;  --shift-g-bd:  transparent;
+  --shift-sg-bg: #C2410C;  --shift-sg-fg: #FFFFFF;  --shift-sg-bd: transparent;
+  --shift-ss-bg: #FED7AA;  --shift-ss-fg: #7C2D12;  --shift-ss-bd: transparent;
+  --shift-ns-bg: #0F172A;  --shift-ns-fg: #FFFFFF;  --shift-ns-bd: transparent;
+  --shift-off-bg:#FEF08A;  --shift-off-fg:#713F12;  --shift-off-bd:transparent;
+  --shift-l-bg:  #B91C1C;  --shift-l-fg:  #FFFFFF;  --shift-l-bd:  transparent;
+  --shift-sw-bg: #FEF9C3;  --shift-sw-fg: #854D0E;  --shift-sw-bd: #CA8A04;
 
   /* Skeleton Shimmer Tokens */
   --rx-skeleton-tone: color-mix(in oklab, var(--rx-surface-alt) 88%, var(--rx-text));
@@ -200,16 +200,16 @@ html.dark {
   --rx-shadow-md: 0 8px 22px -8px rgba(0, 0, 0, 0.55);
   --rx-shadow-lg: 0 20px 44px -12px rgba(0, 0, 0, 0.72);
 
-  /* Modernized Shift Pills (Dark Mode, AA >= 4.5:1) */
-  --shift-fs-bg: rgba(16, 185, 129, 0.20);  --shift-fs-fg: #6EE7B7;  --shift-fs-bd: rgba(52, 211, 153, 0.42);
-  --shift-fg-bg: rgba(14, 165, 233, 0.20);  --shift-fg-fg: #7DD3FC;  --shift-fg-bd: rgba(56, 189, 248, 0.42);
-  --shift-g-bg:  rgba(99, 102, 241, 0.24);  --shift-g-fg:  #C7D2FE;  --shift-g-bd:  rgba(129, 140, 248, 0.45);
-  --shift-sg-bg: rgba(249, 115, 22, 0.22);  --shift-sg-fg: #FDBA74;  --shift-sg-bd: rgba(251, 146, 60, 0.45);
-  --shift-ss-bg: rgba(245, 158, 11, 0.20);  --shift-ss-fg: #FDE68A;  --shift-ss-bd: rgba(251, 191, 36, 0.42);
-  --shift-ns-bg: rgba(148, 163, 184, 0.22); --shift-ns-fg: #E2E8F0;  --shift-ns-bd: rgba(148, 163, 184, 0.45);
-  --shift-off-bg:rgba(234, 179, 8, 0.18);   --shift-off-fg:#FEF08A;  --shift-off-bd:rgba(250, 204, 21, 0.40);
-  --shift-l-bg:  rgba(244, 63, 94, 0.22);   --shift-l-fg:  #FECDD3;  --shift-l-bd:  rgba(251, 113, 133, 0.45);
-  --shift-sw-bg: rgba(100, 116, 139, 0.22); --shift-sw-fg: #CBD5E1;  --shift-sw-bd: rgba(148, 163, 184, 0.45);
+  /* Classic High-Contrast NOC Solid Fills (Dark Mode, WCAG AA >= 4.5:1) */
+  --shift-fs-bg: #15803D;  --shift-fs-fg: #FFFFFF;  --shift-fs-bd: transparent;
+  --shift-fg-bg: #0F5132;  --shift-fg-fg: #ECFDF5;  --shift-fg-bd: transparent;
+  --shift-g-bg:  #0369A1;  --shift-g-fg:  #FFFFFF;  --shift-g-bd:  transparent;
+  --shift-sg-bg: #C2410C;  --shift-sg-fg: #FFFFFF;  --shift-sg-bd: transparent;
+  --shift-ss-bg: #92400E;  --shift-ss-fg: #FEF3C7;  --shift-ss-bd: transparent;
+  --shift-ns-bg: #334155;  --shift-ns-fg: #F8FAFC;  --shift-ns-bd: transparent;
+  --shift-off-bg:#A16207;  --shift-off-fg:#FEF9C3;  --shift-off-bd:transparent;
+  --shift-l-bg:  #B91C1C;  --shift-l-fg:  #FFFFFF;  --shift-l-bd:  transparent;
+  --shift-sw-bg: #713F12;  --shift-sw-fg: #FEF08A;  --shift-sw-bd: #EAB308;
 
   --rx-skeleton-tone: color-mix(in oklab, var(--rx-surface-alt) 82%, var(--rx-text));
   --rx-skeleton-highlight: color-mix(in oklab, var(--rx-surface-subtle) 86%, #FFFFFF);

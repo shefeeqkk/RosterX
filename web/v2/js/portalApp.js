@@ -12,6 +12,7 @@ import { logout, requireAuth } from './auth.js';
 import { currentPeriodKey, getIstNow, monthLabel } from './dateUtils.js';
 import { computeCurrentOrNextShift, normalizeRosterPayload } from './dataHelpers.js';
 import { initTheme } from './theme.js';
+import { openCalendarSyncModal } from './calendarSync.js';
 import {
   attachOptionalSwipeTabs,
   attachPullToRefresh,
@@ -294,19 +295,39 @@ class PortalV2App {
         <div class="rx-card-header">
           <div>
             <h2 class="rx-card-title">Today's Team Shifts</h2>
-            <p class="rx-card-subtitle">Day ${day} • ${escapeHtml(monthLabel(roster.periodKey))} (IST)</p>
+            <p class="rx-card-subtitle">Day ${day} • ${escapeHtml(monthLabel(roster.periodKey))} (IST) — tap member for details</p>
           </div>
         </div>
         <div class="rx-bento-3">
-          ${roster.rows.map((r) => `
-            <div class="rx-engineer-chip">
+          ${roster.rows.map((r, i) => `
+            <button type="button" class="rx-engineer-chip rx-pressable" data-member-detail="${i}" style="cursor:pointer;">
               <span class="truncate">${escapeHtml(r.name)}</span>
               ${shiftBadgeHtml(r.shifts[day] || '')}
-            </div>
+            </button>
           `).join('')}
         </div>
       </div>
     `;
+    panel.querySelectorAll('[data-member-detail]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const r = roster.rows[Number(btn.dataset.memberDetail)];
+        if (!r) return;
+        const meta = (this.state.engineers || []).find((e) => (e.username || '').toLowerCase() === r.username) || {};
+        openModal({
+          title: meta.full_name || r.name,
+          subtitle: `${r.role} • ${r.status}`,
+          bodyHtml: `
+            <div class="flex flex-col gap-2 text-sm">
+              <div class="rx-engineer-chip"><span>Today (Day ${day})</span>${shiftBadgeHtml(r.shifts[day] || '')}</div>
+              <div class="rx-engineer-chip"><span>Weekly Offs</span><span class="text-xs text-muted">${escapeHtml((meta.default_weekly_offs || []).join(', ') || '—')}</span></div>
+              <div class="rx-engineer-chip"><span>Email</span><span class="text-xs text-muted">${escapeHtml(meta.email || '—')}</span></div>
+              <div class="rx-engineer-chip"><span>Phone</span><span class="text-xs text-muted">${escapeHtml(meta.phone || '—')}</span></div>
+            </div>
+          `,
+          footerHtml: `<button type="button" class="rx-btn rx-btn-outline" data-rx-modal-close>Close</button>`
+        });
+      });
+    });
   }
 
   renderMyCalendar() {
@@ -325,6 +346,9 @@ class PortalV2App {
             <h2 class="rx-card-title">My Shift Calendar</h2>
             <p class="rx-card-subtitle">${escapeHtml(monthLabel(roster.periodKey))} (IST)</p>
           </div>
+          <button type="button" class="rx-btn rx-btn-primary rx-btn-sm rx-pressable" id="btnPortalCalendarSync">
+            <i class="ph ph-calendar-plus" aria-hidden="true"></i> Sync Calendar (.ics / Google)
+          </button>
         </div>
         <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;">
           ${Array.from({ length: roster.totalDays }, (_, i) => {
@@ -335,12 +359,24 @@ class PortalV2App {
         </div>
       </div>
     `;
+    panel.querySelector('#btnPortalCalendarSync')?.addEventListener('click', () => {
+      openCalendarSyncModal({
+        engineerName: this.user?.full_name || this.user?.name || row.name,
+        username: this.user?.username || row.username,
+        year: roster.year,
+        month: roster.month,
+        dayShiftCodes: row.shifts,
+        onToast: (m, t) => showToast(m, t || 'info')
+      });
+    });
   }
 
   async loadPeriod(pk) {
     this.state.periodKey = pk;
     const rRes = await apiGet(`/api/roster/${encodeURIComponent(pk)}`);
     this.state.roster = rRes.ok ? normalizeRosterPayload(rRes.data, pk) : null;
+    this.state.rosterStatus = String(rRes.data?.document?.status || rRes.data?.status || 'published').toLowerCase();
+    this.state.swapsRaw = {};
     this.updateShiftCard();
     this.renderActiveTab();
   }

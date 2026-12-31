@@ -5,6 +5,7 @@
  * Rule Compliance stream, and Operational Audit stream.
  */
 
+import { apiGet } from './api.js';
 import { getIstNow, monthLabel } from './dateUtils.js';
 import {
   animateCounter,
@@ -12,8 +13,8 @@ import {
   emptyStateHtml,
   escapeHtml,
   formatIstTimestamp,
-  isWorkingShift,
   kpiRingSvg,
+  openModal,
   shiftBadgeHtml,
   skeletonRowsHtml
 } from './ui.js';
@@ -32,6 +33,19 @@ export class DashboardTab {
     this.el.innerHTML = `
       <p id="radarLoadingStatus" class="rx-sr-only" role="status" aria-live="polite"></p>
       <p id="auditStreamLoadingStatus" class="rx-sr-only" role="status" aria-live="polite"></p>
+
+      <!-- Today's Celebrations Banner (real /api/celebrations/today) -->
+      <div id="dashCelebrationsBanner" class="hidden"></div>
+
+      <!-- Operational Rule Policy Strip -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="rx-pill is-indigo"><i class="ph ph-moon"></i> Night Cap: 1/night</span>
+        <span class="rx-pill is-emerald"><i class="ph ph-arrows-left-right"></i> Swap-First Policy</span>
+        <span class="rx-pill is-sky"><i class="ph ph-shield-check"></i> 48h Post-Night Rest</span>
+        <button type="button" class="rx-btn rx-btn-outline rx-btn-sm" id="btnDashFullAuditModal" style="margin-left:auto;height:28px;">
+          <i class="ph ph-list-checks"></i> Full Audit Details
+        </button>
+      </div>
 
       <!-- 5-Column KPI Summary Strip (Reference Signature) -->
       <section class="rx-kpi-grid rx-reveal" style="--i:0;" aria-label="Key operations metrics">
@@ -244,9 +258,50 @@ export class DashboardTab {
     this.el.querySelector('#btnDashExportXlsx')?.addEventListener('click', () => this.app.exportActiveRoster());
     this.el.querySelector('#btnDashOpenLeaves')?.addEventListener('click', () => this.app.openMoreSection('leaves'));
     this.el.querySelector('#btnDashTriggerAudit')?.addEventListener('click', () => this.render());
+    this.el.querySelector('#btnDashFullAuditModal')?.addEventListener('click', () => this.openFullAuditModal());
+    this.loadCelebrations();
 
     window.addEventListener('rosterx:themechange', () => {
       if (this.el && !this.el.classList.contains('hidden')) this.renderChart();
+    });
+  }
+
+  async loadCelebrations() {
+    const banner = this.el?.querySelector('#dashCelebrationsBanner');
+    if (!banner) return;
+    const res = await apiGet('/api/celebrations/today');
+    const items = res.data?.celebrations || res.data?.items || [];
+    if (!res.ok || !Array.isArray(items) || items.length === 0) {
+      banner.classList.add('hidden');
+      return;
+    }
+    banner.className = 'rx-celebration-banner rx-reveal';
+    banner.innerHTML = `
+      <span class="rx-icon-tile is-amber"><i class="ph ph-confetti" aria-hidden="true"></i></span>
+      <div class="flex-1 min-w-0">
+        <div class="font-bold text-sm">Today's Celebrations</div>
+        <div class="text-xs text-muted">${items.map((c) => escapeHtml(c.message || `${c.name || 'Team Member'} (${c.type || 'celebration'})`)).join(' • ')}</div>
+      </div>
+    `;
+  }
+
+  openFullAuditModal() {
+    const audit = computeComplianceAudit(this.app.state.roster);
+    openModal({
+      title: 'Full Rule Compliance & Fatigue Audit',
+      subtitle: this.app.state.roster?.periodKey ? monthLabel(this.app.state.roster.periodKey) : 'Active period',
+      wide: true,
+      bodyHtml: !audit
+        ? emptyStateHtml({ icon: 'ph-shield', title: 'Not enough data yet', subtitle: 'Load a monthly roster to inspect rule checks.' })
+        : audit.violations.length === 0
+          ? emptyStateHtml({ icon: 'ph-check-circle', title: 'Zero violations detected', subtitle: `${audit.passedChecks}/${audit.totalChecks} checks passed.` })
+          : `<div class="flex flex-col gap-2" style="max-height:420px;overflow-y:auto;">${audit.violations.map((v) => `
+              <div class="rx-alert ${v.severity === 'high' ? 'is-error' : 'is-warning'}">
+                <i class="ph ph-warning-circle"></i>
+                <div><strong>${escapeHtml(v.title)}</strong><div class="text-xs">${escapeHtml(v.detail)}</div></div>
+              </div>
+            `).join('')}</div>`,
+      footerHtml: `<button type="button" class="rx-btn rx-btn-outline" data-rx-modal-close>Close</button>`
     });
   }
 

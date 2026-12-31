@@ -5,7 +5,7 @@
  */
 
 import { apiGet, apiPost } from './api.js';
-import { emptyStateHtml, escapeHtml, formatIstTimestamp, showToast } from './ui.js';
+import { emptyStateHtml, escapeHtml, formatIstTimestamp, openModal, showToast } from './ui.js';
 
 export class BroadcastTab {
   constructor(app, { readOnly = false } = {}) {
@@ -152,15 +152,41 @@ export class BroadcastTab {
       box.innerHTML = emptyStateHtml({ icon: 'ph-megaphone', title: 'No broadcasts dispatched yet', subtitle: 'Sent announcements will appear here.' });
       return;
     }
-    box.innerHTML = `<div class="flex flex-col gap-2">${list.slice(0, 30).map((n) => `
-      <div class="rx-engineer-chip" style="flex-direction:column;align-items:flex-start;gap:4px;">
+    box.innerHTML = `<div class="flex flex-col gap-2">${list.slice(0, 30).map((n, idx) => `
+      <button type="button" class="rx-engineer-chip rx-pressable" data-bc-detail="${idx}" style="width:100%;text-align:left;flex-direction:column;align-items:flex-start;gap:4px;cursor:pointer;">
         <div class="flex items-center justify-between w-full gap-2">
           <span class="font-semibold text-xs">${escapeHtml(n.title || 'Announcement')}</span>
           <span class="rx-pill is-indigo">${escapeHtml(n.priority || n.category || 'info')}</span>
         </div>
         <p class="text-xs text-muted">${escapeHtml(n.message || n.raw_message || '')}</p>
-        <span class="text-xs text-subtle">${escapeHtml(n.date_str || formatIstTimestamp(n.timestamp))}</span>
-      </div>
+        <div class="flex items-center justify-between w-full text-xs text-subtle">
+          <span>${escapeHtml(n.date_str || formatIstTimestamp(n.created_at || n.timestamp))}</span>
+          <span>Push: ${escapeHtml(n.push_dispatched ?? '—')} • Email: ${escapeHtml(n.emails_dispatched ?? '—')}</span>
+        </div>
+      </button>
     `).join('')}</div>`;
+    box.querySelectorAll('[data-bc-detail]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const n = list[Number(btn.dataset.bcDetail)];
+        if (!n) return;
+        const pendingNames = Array.isArray(n.pending) ? n.pending : [];
+        openModal({
+          title: n.title || 'Broadcast Details',
+          subtitle: n.date_str || formatIstTimestamp(n.created_at || n.timestamp),
+          bodyHtml: `
+            <div class="flex flex-col gap-3">
+              <div class="rx-radar-bucket text-sm">${escapeHtml(n.message || n.raw_message || '')}</div>
+              <div class="rx-bento-3">
+                <div class="rx-radar-bucket"><div class="text-xs text-muted">In-App</div><div class="font-bold">${n.inapp_delivery ? 'Sent' : '—'}</div></div>
+                <div class="rx-radar-bucket"><div class="text-xs text-muted">FCM Push</div><div class="font-bold">${escapeHtml(n.push_dispatched ?? '—')}</div></div>
+                <div class="rx-radar-bucket"><div class="text-xs text-muted">Email</div><div class="font-bold">${escapeHtml(n.emails_dispatched ?? '—')}</div></div>
+              </div>
+              <div class="text-xs text-muted">Pending acknowledgements: <strong>${escapeHtml(n.pending_count ?? pendingNames.length)}</strong></div>
+            </div>
+          `,
+          footerHtml: `<button type="button" class="rx-btn rx-btn-outline" data-rx-modal-close>Close</button>`
+        });
+      });
+    });
   }
 }

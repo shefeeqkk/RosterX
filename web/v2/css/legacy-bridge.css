@@ -1,0 +1,336 @@
+/* ==========================================================================
+   RosterX Web UI v2 — Legacy Controller CSS Bridge (Zero Tailwind CDN, Zero Neumorphism)
+   Maps classes used inside copied proven legacy controllers (leaveController,
+   credentialTracker, myTeamView, swapLedger, calendarSync, rosterAiAssistant)
+   cleanly onto v2 flat-elevated SaaS tokens in Light & Dark modes.
+   ========================================================================== */
+
+/* Legacy neumorphic class neutralizers -> flat hairline SaaS cards */
+.nm-card,
+.nm-surface,
+.nm-raised,
+.nm-panel {
+  background: var(--rx-surface) !important;
+  border: 1px solid var(--rx-border) !important;
+  border-radius: var(--rx-radius-lg) !important;
+  box-shadow: var(--rx-shadow-sm) !important;
+  color: var(--rx-text) !important;
+}
+
+.nm-inset,
+.nm-well,
+.nm-input {
+  background: var(--rx-surface-alt) !important;
+  border: 1px solid var(--rx-border-strong) !important;
+  border-radius: var(--rx-radius-md) !important;
+  box-shadow: none !important;
+  color: var(--rx-text) !important;
+}
+
+.nm-btn,
+.nm-pill,
+.rx-btn-ghost,
+.rx-btn-secondary {
+  background: var(--rx-surface) !important;
+  border: 1px solid var(--rx-border) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  color: var(--rx-text-secondary) !important;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nm-btn:hover,
+.rx-btn-ghost:hover,
+.rx-btn-secondary:hover {
+  background: var(--rx-surface-hover) !important;
+  color: var(--rx-text) !important;
+}
+
+.nm-btn-primary,
+.rx-btn-primary-legacy {
+  background: var(--rx-primary) !important;
+  border-color: var(--rx-primary) !important;
+  color: #FFFFFF !important;
+  border-radius: 10px !important;
+  padding: 7px 14px;
+  font-weight: 600;
+}
+
+.nm-dialog-backdrop,
+.rx-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.nm-dialog,
+.rx-dialog {
+  background: var(--rx-surface) !important;
+  border: 1px solid var(--rx-border) !important;
+  border-radius: var(--rx-radius-xl) !important;
+  box-shadow: var(--rx-shadow-lg) !important;
+  color: var(--rx-text) !important;
+  width: min(640px, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+/* Legacy Portal Card / Row Helpers */
+.rx-legacy-wrap .rx-card,
+.rx-subview-card {
+  background: var(--rx-surface);
+  border: 1px solid var(--rx-border);
+  border-radius: var(--rx-radius-lg);
+  box-shadow: var(--rx-shadow-sm);
+  padding: 16px;
+  color: var(--rx-text);
+}
+
+.rx-subview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.rx-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--rx-border);
+  background: var(--rx-surface);
+  color: var(--rx-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+/* Compact utility subset emitted by copied controllers (myTeam, credentialTracker, leaveController) */
+.space-y-2 > * + * { margin-top: 8px; }
+.space-y-3 > * + * { margin-top: 12px; }
+.space-y-4 > * + * { margin-top: 16px; }
+.p-2 { padding: 8px; }
+.p-3 { padding: 12px; }
+.p-4 { padding: 16px; }
+.px-2 { padding-left: 8px; padding-right: 8px; }
+.px-3 { padding-left: 12px; padding-right: 12px; }
+.py-1 { padding-top: 4px; padding-bottom: 4px; }
+.py-2 { padding-top: 8px; padding-bottom: 8px; }
+.rounded-lg { border-radius: 8px; }
+.rounded-xl { border-radius: 12px; }
+.rounded-2xl { border-radius: 16px; }
+.rounded-full { border-radius: 9999px; }
+.border { border: 1px solid var(--rx-border); }
+.grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.opacity-70 { opacity: 0.7; }
+.opacity-80 { opacity: 0.8; }
+
+/* Gapless Solid-Fill Roster Matrix Overrides */
+.rx-matrix-tight .rx-table {
+  border-collapse: collapse;
+}
+
+.rx-matrix-tight .rx-table th,
+.rx-matrix-tight .rx-table td {
+  border: 1px solid var(--rx-border);
+  padding: 0;
+}
+
+.rx-matrix-tight .rx-table thead th {
+  padding: 5px 2px;
+  font-size: 0.66rem;
+  min-width: 34px;
+}
+
+.rx-matrix-tight .rx-table .is-sticky-col {
+  padding: 4px 9px !important;
+  min-width: 138px;
+  max-width: 168px;
+  border-right: 2px solid var(--rx-border-strong) !important;
+}
+
+.rx-matrix-tight .rx-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--rx-surface-alt);
+  border-top: 2px solid var(--rx-border-strong);
+  padding: 4px 2px;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rx-matrix-tight .rx-table tfoot .is-sticky-col {
+  z-index: 4;
+  text-align: left;
+  background: var(--rx-surface-alt);
+}
+
+.rx-matrix-cell-solid {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 34px;
+  height: 30px;
+  padding: 0 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  user-select: none;
+  cursor: pointer;
+  border-radius: 0;
+  border: 0;
+  transition: filter 120ms ease;
+}
+
+.rx-matrix-cell-solid:hover {
+  filter: brightness(0.93);
+  z-index: 1;
+}
+
+.rx-matrix-cell-solid.is-empty {
+  background: var(--rx-surface);
+  color: transparent;
+}
+
+.rx-matrix-cell-solid.is-selected {
+  outline: 2px solid var(--rx-primary);
+  outline-offset: -2px;
+  z-index: 2;
+}
+
+.rx-matrix-cell-solid.is-dimmed {
+  opacity: 0.16;
+}
+
+.rx-matrix-cell-solid.is-sw {
+  box-shadow: inset 0 -2px 0 #CA8A04;
+}
+
+.rx-cell-lock-dot {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  font-size: 0.52rem;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.rx-staff-warn {
+  background: var(--rx-danger-soft) !important;
+  color: var(--rx-danger) !important;
+}
+
+.rx-staff-ok {
+  background: var(--rx-success-soft) !important;
+  color: var(--rx-success) !important;
+}
+
+/* Matrix grouped 3-row toolbar */
+.rx-matrix-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rx-matrix-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rx-month-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--rx-border-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--rx-surface);
+  height: 34px;
+}
+
+.rx-month-stepper button {
+  width: 30px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--rx-text-secondary);
+}
+
+.rx-month-stepper button:hover {
+  background: var(--rx-surface-hover);
+  color: var(--rx-text);
+}
+
+.rx-month-stepper select {
+  border: 0;
+  background: transparent;
+  padding: 0 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--rx-text);
+  height: 100%;
+  cursor: pointer;
+}
+
+/* Celebrations Banner */
+.rx-celebration-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--rx-radius-lg);
+  background: linear-gradient(90deg, var(--rx-primary-soft) 0%, var(--rx-warning-soft) 100%);
+  border: 1px solid var(--rx-primary-soft-border);
+  color: var(--rx-text);
+}
+
+/* Floating 3D Bot Clearance Above Mobile Bottom Dock */
+#aiFloatingBotBtn,
+.bot-3d-cutout-btn {
+  bottom: 24px !important;
+  right: 20px !important;
+  z-index: 48 !important;
+}
+
+@media (max-width: 1024px) {
+  #aiFloatingBotBtn,
+  .bot-3d-cutout-btn {
+    bottom: calc(var(--rx-bottom-dock-height) + var(--safe-bottom) + 18px) !important;
+    right: 14px !important;
+  }
+}
+
+/* Inline solid shift badge inside non-matrix lists */
+.rx-shift-solid-FS  { background: var(--shift-fs-bg);  color: var(--shift-fs-fg); }
+.rx-shift-solid-FG  { background: var(--shift-fg-bg);  color: var(--shift-fg-fg); }
+.rx-shift-solid-G   { background: var(--shift-g-bg);   color: var(--shift-g-fg); }
+.rx-shift-solid-SG  { background: var(--shift-sg-bg);  color: var(--shift-sg-fg); }
+.rx-shift-solid-SS  { background: var(--shift-ss-bg);  color: var(--shift-ss-fg); }
+.rx-shift-solid-NS  { background: var(--shift-ns-bg);  color: var(--shift-ns-fg); }
+.rx-shift-solid-OFF { background: var(--shift-off-bg); color: var(--shift-off-fg); }
+.rx-shift-solid-L   { background: var(--shift-l-bg);   color: var(--shift-l-fg); }
+.rx-shift-solid-SW  { background: var(--shift-sw-bg);  color: var(--shift-sw-fg); }

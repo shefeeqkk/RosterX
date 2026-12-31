@@ -24,6 +24,9 @@ export class TeamTab {
             <p class="rx-card-subtitle">Manage members, roles, lifecycle statuses, and weekly-off anchors</p>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" class="rx-btn rx-btn-outline rx-btn-sm rx-pressable" id="btnTeamOffsAudit">
+              <i class="ph ph-calendar-check" aria-hidden="true"></i> Monthly Offs Audit
+            </button>
             <button type="button" class="rx-btn rx-btn-outline rx-btn-sm rx-pressable" id="btnTeamOpenCreds">
               <i class="ph ph-key" aria-hidden="true"></i> Credential Tracker
             </button>
@@ -61,6 +64,42 @@ export class TeamTab {
     });
     this.el.querySelector('#btnTeamAddMember')?.addEventListener('click', () => this.openMemberModal(null));
     this.el.querySelector('#btnTeamOpenCreds')?.addEventListener('click', () => this.app.openMoreSection('credentials'));
+    this.el.querySelector('#btnTeamOffsAudit')?.addEventListener('click', () => this.openMonthlyOffsAuditModal());
+  }
+
+  openMonthlyOffsAuditModal() {
+    const roster = this.app.state.roster;
+    if (!roster || !roster.available) {
+      openModal({
+        title: 'Monthly Offs Audit',
+        subtitle: 'No active roster loaded',
+        bodyHtml: emptyStateHtml({ icon: 'ph-calendar-x', title: 'Not enough data yet', subtitle: 'Load a monthly roster to audit OFF/SW/L counts.' }),
+        footerHtml: `<button type="button" class="rx-btn rx-btn-outline" data-rx-modal-close>Close</button>`
+      });
+      return;
+    }
+    const rowsHtml = roster.rows.map((r) => {
+      const vals = Object.values(r.shifts);
+      const offs = vals.filter((v) => v === 'OFF').length;
+      const swaps = vals.filter((v) => String(v).startsWith('SW')).length;
+      const leaves = vals.filter((v) => v === 'L').length;
+      const ns = vals.filter((v) => v === 'NS').length;
+      return `<tr>
+        <td class="font-semibold">${escapeHtml(r.name)}</td>
+        <td class="text-center tabular-nums">${offs}</td>
+        <td class="text-center tabular-nums">${swaps}</td>
+        <td class="text-center tabular-nums">${leaves}</td>
+        <td class="text-center tabular-nums">${ns}</td>
+        <td class="text-center font-bold tabular-nums">${offs + swaps + leaves}</td>
+      </tr>`;
+    }).join('');
+    openModal({
+      title: `Monthly Offs Audit — ${roster.periodKey}`,
+      subtitle: 'Breakdown of OFF, Swap Off (SW*), Leave (L), and Night Shifts (NS)',
+      wide: true,
+      bodyHtml: `<div class="rx-table-wrap"><table class="rx-table"><thead><tr><th>Member</th><th class="text-center">OFF</th><th class="text-center">SW*</th><th class="text-center">L</th><th class="text-center">NS</th><th class="text-center">Total Rest/Away</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`,
+      footerHtml: `<button type="button" class="rx-btn rx-btn-outline" data-rx-modal-close>Close</button>`
+    });
   }
 
   render() {

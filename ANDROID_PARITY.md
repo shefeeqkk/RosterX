@@ -1,7 +1,7 @@
 # Project RosterX — Cross-Platform Parity Specification
 
 > **Source of Truth:** Android Jetpack Compose (`AdminMainScreen.kt`, `EngineerPortalScreen.kt`, `Theme.kt`) & Web UI v2 (`web/v2/css/tokens.css`, `web/v2/js/config.js`, `web/v2/js/dateUtils.js`)
-> **Current Server Version:** `2.17.0` (Web UI v2 isolated preview under `/v2/`)
+> **Current Server Version:** `2.18.0` (Web UI v2 full legacy parity under `/v2/`)
 
 ---
 

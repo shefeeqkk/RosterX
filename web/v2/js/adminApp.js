@@ -74,6 +74,10 @@ class AdminV2App {
     this.renderProfile();
     this.mountTabs();
     this.switchTab(this.resolveInitialTab());
+    try {
+      this.aiAssistant = new RosterAiAssistant(this);
+      if (typeof this.aiAssistant.init === 'function') this.aiAssistant.init();
+    } catch (_) {}
     await this.refreshAll();
 
     attachPullToRefresh(() => this.refreshAll());
@@ -233,7 +237,9 @@ class AdminV2App {
       apiGet(`/api/swap-carry-forwards/${encodeURIComponent(periodKey)}`)
     ]);
     this.state.roster = rRes.ok ? normalizeRosterPayload(rRes.data, periodKey) : null;
+    this.state.rosterStatus = String(rRes.data?.document?.status || rRes.data?.status || 'published').toLowerCase();
     this.state.isRosterAvailable = Boolean(this.state.roster?.available);
+    this.state.swapsRaw = (sRes.ok && sRes.data) ? sRes.data : {};
     if (sRes.ok && sRes.data) {
       const ci = Array.isArray(sRes.data.carried_in) ? sRes.data.carried_in : [];
       const co = Array.isArray(sRes.data.carried_out) ? sRes.data.carried_out : [];
