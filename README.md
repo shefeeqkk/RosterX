@@ -1,6 +1,6 @@
 # ⚡ RosterX — Enterprise 24/7 Shift Roster & Workforce Management
 
-[RosterX v2.19.0 · Build 274](release/RELEASE_NOTES_v2.19.0.md)
+[RosterX v2.19.1 · Build 275](release/RELEASE_NOTES_v2.19.1.md)
 
 [![Release](https://img.shields.io/github/v/release/shefeeqkk/RosterX?label=Release&color=2563EB)](https://github.com/shefeeqkk/RosterX/releases/latest)
 [![Minimum Supported](https://img.shields.io/badge/Min%20Version-v2.5.31-059669.svg)](https://github.com/shefeeqkk/RosterX/releases/latest)
@@ -228,3 +228,22 @@ RosterX/
 ## 🛡️ License
 
 Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for full details.
+
+## Continuous integration
+
+Pull requests targeting `main` and pushes to `main` run these GitHub Actions checks.
+
+- **Version consistency** compares Android, server, web, PWA and documentation metadata. Both the three-part version and build number must increase relative to the PR base or previous main commit. Manual workflow runs check consistency only.
+- **Web and server regressions** runs the offline tests in `tests/` using mock data and Chromium. The separate live API suite is excluded.
+- **Assemble Android APK** runs `:app:testDebugUnitTest` before building APKs.
+
+To reproduce the checks locally, run these commands from the repository root in a Python virtual environment with the Android build prerequisites installed.
+
+```sh
+python -m pip install pytest==8.4.2 playwright==1.55.0
+python -m playwright install chromium
+ROSTERX_BASE_SHA=$(git rev-parse origin/main) python -m pytest -q tests
+(cd android && bash gradlew :app:testDebugUnitTest)
+```
+
+Set `ROSTERX_BASE_SHA` when comparing a feature branch to its base. Omit it when testing an already merged checkout.

@@ -1,5 +1,6 @@
 """Run with pytest and Playwright (Chromium). All requests are intercepted."""
 import json
+import os
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -14,7 +15,7 @@ USER = dict(username="sample", name="Sample Engineer", role="engineer")
 @pytest.fixture(scope="module")
 def browser():
     with sync_playwright() as playwright:
-        instance = playwright.chromium.launch(executable_path=shutil.which("chromium"))
+        instance = playwright.chromium.launch(executable_path=None if os.getenv("GITHUB_ACTIONS") else shutil.which("chromium"))
         yield instance
         instance.close()
 
