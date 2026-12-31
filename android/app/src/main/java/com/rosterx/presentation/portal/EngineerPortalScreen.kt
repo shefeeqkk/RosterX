@@ -1,5 +1,9 @@
 package com.rosterx.presentation.portal
 
+import com.rosterx.domain.model.rosterZone
+import com.rosterx.domain.model.RosterWindow
+
+
 import com.rosterx.presentation.portal.credentials.CredentialTrackerScreen
 import com.rosterx.presentation.portal.leave.LeaveRequestScreen
 import com.rosterx.presentation.portal.leave.LeaveApprovalsScreen
@@ -295,7 +299,7 @@ fun filterEngineersByResignation(
     day: Int = 1,
     roster: Map<String, Map<String, ShiftCode>>? = null
 ): List<Engineer> {
-    val checkDate = try { LocalDate.of(year, month, day) } catch (_: Exception) { LocalDate.now() }
+    val checkDate = try { LocalDate.of(year, month, day) } catch (_: Exception) { LocalDate.now(rosterZone) }
     val targetYearMonth = try { java.time.YearMonth.of(year, month) } catch (_: Exception) { java.time.YearMonth.now() }
 
     return engineers.filter { eng ->
@@ -564,6 +568,14 @@ fun EngineerPortalScreen(
 ) {
 
     val state by viewModel.state.collectAsState()
+    LaunchedEffect(viewModel) {
+        while (true) {
+            val day = LocalDate.now(rosterZone)
+            val midnight = day.plusDays(1).atStartOfDay(rosterZone)
+            kotlinx.coroutines.delay((midnight.toInstant().toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1L))
+            viewModel.onOperationalDayChanged(day)
+        }
+    }
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val pagerState = rememberPagerState(initialPage = selectedTab) { 5 }
@@ -620,7 +632,7 @@ fun EngineerPortalScreen(
     val portalContext = LocalContext.current
     LaunchedEffect(state.loggedInEngineer) {
         val eng = state.loggedInEngineer ?: return@LaunchedEffect
-        val today = LocalDate.now()
+        val today = LocalDate.now(rosterZone)
         val todayMd = String.format("%02d-%02d", today.monthValue, today.dayOfMonth)
         val todayStr = today.toString()
         val uname = eng.username.ifBlank { eng.email.substringBefore("@") }
@@ -1226,7 +1238,7 @@ fun EngineerPortalScreen(
 
         floatingActionButton = {
 
-            if (!isViewingSettings && selectedTab == 1 && state.selectedDate != LocalDate.now()) {
+            if (!isViewingSettings && selectedTab == 1 && state.selectedDate != LocalDate.now(rosterZone)) {
 
                 Box(
 
@@ -1248,7 +1260,7 @@ fun EngineerPortalScreen(
 
                         )
 
-                        .clickable { viewModel.selectDate(LocalDate.now()) }
+                        .clickable { viewModel.selectDate(LocalDate.now(rosterZone)) }
 
                         .padding(horizontal = 16.dp, vertical = 12.dp)
 
@@ -1461,7 +1473,7 @@ fun EngineerPortalScreen(
                                         appUpdateInfo = appUpdateInfo,
                                         onDismissUpdateBanner = onDismissUpdateBanner
                                     )
-                                    1 -> TeamShiftsView(state, viewModel::previousDay, viewModel::nextDay, onJumpToToday = { viewModel.selectDate(LocalDate.now()) })
+                                    1 -> TeamShiftsView(state, viewModel::previousDay, viewModel::nextDay, onJumpToToday = { viewModel.selectDate(LocalDate.now(rosterZone)) })
                                     2 -> MonthRosterView(state, viewModel::previousMonth, viewModel::nextMonth, viewModel::updateSearchQuery, onRetryMonth = viewModel::retryGridLoad)
                                     3 -> NotificationsTab(
                                         state = AdminRosterState(
@@ -1515,7 +1527,7 @@ fun EngineerPortalScreen(
                                         appUpdateInfo = appUpdateInfo,
                                         onDismissUpdateBanner = onDismissUpdateBanner
                                     )
-                                    1 -> TeamShiftsView(state, viewModel::previousDay, viewModel::nextDay, onJumpToToday = { viewModel.selectDate(LocalDate.now()) })
+                                    1 -> TeamShiftsView(state, viewModel::previousDay, viewModel::nextDay, onJumpToToday = { viewModel.selectDate(LocalDate.now(rosterZone)) })
                                     2 -> MyCalendarView(
                                         state = state,
                                         onDateSelected = viewModel::selectDate,
@@ -1687,7 +1699,7 @@ fun EngineerPortalScreen(
             celebrantPhone = celebrationDialogPhone,
             onDismiss = {
                 if (targetUser.isNotBlank()) {
-                    val todayStr = LocalDate.now().toString()
+                    val todayStr = LocalDate.now(rosterZone).toString()
                     val prefs = portalContext.getSharedPreferences("rosterx_celebrations", android.content.Context.MODE_PRIVATE)
                     prefs.edit().putBoolean("seen_${targetUser}_${todayStr}", true).apply()
                 }
@@ -1696,170 +1708,6 @@ fun EngineerPortalScreen(
         )
     }
 
-}
-
-data class PortalTimersData(
-    val shiftLabel: String,
-    val shiftTime: String,
-    val isShiftRunning: Boolean,
-    val restLabel: String,
-    val restValue: String
-)
-
-private fun computePortalTimers(
-    roster: Map<String, ShiftCode>,
-    today: LocalDate,
-    currentTimeSec: Long,
-    isManagement: Boolean = false,
-    nextMonthRoster: Map<String, ShiftCode> = emptyMap()
-): PortalTimersData {
-    if (isManagement) {
-        return PortalTimersData(
-            shiftLabel = "Operational Duty:",
-            shiftTime = "Supervisory Access",
-            isShiftRunning = false,
-            restLabel = "Schedule Status:",
-            restValue = "Non-Roster Operations"
-        )
-    }
-
-    val todayShift = roster[today.dayOfMonth.toString()]
-    val todayCode = todayShift?.code?.uppercase() ?: "OFF"
-
-    data class ShiftWindow(val start: Long, val end: Long)
-    val windows = mapOf(
-        "FS" to ShiftWindow(27000L, 59400L),       // 07:30 - 16:30
-        "FG" to ShiftWindow(30600L, 63000L),       // 08:30 - 17:30
-        "G"  to ShiftWindow(34200L, 66600L),       // 09:30 - 18:30
-        "SG" to ShiftWindow(39600L, 72000L),       // 11:00 - 20:00
-        "SS" to ShiftWindow(46800L, 79200L),       // 13:00 - 22:00
-        "NS" to ShiftWindow(75600L, 113400L)       // 21:00 - 07:30 (+1)
-    )
-
-    fun formatDelta(sec: Long): String {
-        val safeSec = sec.coerceAtLeast(0)
-        val h = safeSec / 3600
-        val m = (safeSec % 3600) / 60
-        val s = safeSec % 60
-        return String.format(Locale.US, "%02dh %02dm %02ds", h, m, s)
-    }
-
-    var shiftLabel = "Next Shift Starts in:"
-    var shiftTime = "No upcoming duty scheduled"
-    var isRunning = false
-
-    val w = windows[todayCode]
-    if (w != null) {
-        var adjCur = currentTimeSec
-        if (todayCode == "NS" && currentTimeSec < 27000L) {
-            adjCur += 86400L
-        }
-
-        if (adjCur in w.start until w.end) {
-            shiftLabel = "Shift Ends in:"
-            shiftTime = formatDelta(w.end - adjCur)
-            isRunning = true
-        } else if (adjCur < w.start) {
-            shiftLabel = "Duty Starts in:"
-            shiftTime = formatDelta(w.start - adjCur)
-        }
-    }
-
-    // If duty for today has finished or today is OFF, calculate time until next duty starts
-    if (shiftTime == "No upcoming duty scheduled" || (w != null && currentTimeSec >= w.end && todayCode != "NS")) {
-        var nextDutyCode: String? = null
-        var daysAhead = 0
-
-        for (d in (today.dayOfMonth + 1)..today.lengthOfMonth()) {
-            val candidate = roster[d.toString()]?.code?.uppercase() ?: ""
-            if (windows.containsKey(candidate)) {
-                nextDutyCode = candidate
-                daysAhead = d - today.dayOfMonth
-                break
-            }
-        }
-
-        // Cross-month search if not found in current month (e.g. Month boundary transition)
-        if (nextDutyCode == null && nextMonthRoster.isNotEmpty()) {
-            val daysRemainingCurrentMonth = today.lengthOfMonth() - today.dayOfMonth
-            val nextMonthDate = today.plusMonths(1)
-            for (d in 1..nextMonthDate.lengthOfMonth()) {
-                val candidate = nextMonthRoster[d.toString()]?.code?.uppercase() ?: ""
-                if (windows.containsKey(candidate)) {
-                    nextDutyCode = candidate
-                    daysAhead = daysRemainingCurrentMonth + d
-                    break
-                }
-            }
-        }
-
-        if (nextDutyCode != null && windows.containsKey(nextDutyCode)) {
-            val nextWin = windows[nextDutyCode]!!
-            val secondsUntilMidnight = (86400L - currentTimeSec).coerceAtLeast(0)
-            val intermediateSeconds = (daysAhead - 1) * 86400L
-            val totalSec = secondsUntilMidnight + intermediateSeconds + nextWin.start
-            shiftLabel = "Next Shift Starts in:"
-            shiftTime = formatDelta(totalSec)
-        }
-    }
-
-    // Dynamic Upcoming Rest Day Calculation
-    val todayIsRest = todayCode == "OFF" || todayCode.startsWith("SW") || todayCode == "L"
-    var restLabel = "Next Rest Day:"
-    var restValue = "Scheduled Next Cycle"
-
-    if (todayIsRest) {
-        restLabel = "Rest Day:"
-        restValue = "Today (Full Rest)"
-    } else {
-        var restDaysAway: Int? = null
-        var restDateFormatted: String? = null
-
-        for (d in (today.dayOfMonth + 1)..today.lengthOfMonth()) {
-            val s = roster[d.toString()]?.code?.uppercase() ?: ""
-            if (s == "OFF" || s.startsWith("SW") || s == "L") {
-                restDaysAway = d - today.dayOfMonth
-                val dObj = today.withDayOfMonth(d)
-                val dFmt = dObj.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
-                restDateFormatted = dFmt
-                break
-            }
-        }
-
-        // Cross-month rest day search if not found in remaining days of current month
-        if (restDaysAway == null && nextMonthRoster.isNotEmpty()) {
-            val daysRemainingCurrentMonth = today.lengthOfMonth() - today.dayOfMonth
-            val nextMonthDate = today.plusMonths(1)
-            for (d in 1..nextMonthDate.lengthOfMonth()) {
-                val s = nextMonthRoster[d.toString()]?.code?.uppercase() ?: ""
-                if (s == "OFF" || s.startsWith("SW") || s == "L") {
-                    restDaysAway = daysRemainingCurrentMonth + d
-                    val dObj = nextMonthDate.withDayOfMonth(d)
-                    restDateFormatted = dObj.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
-                    break
-                }
-            }
-        }
-
-        if (restDaysAway == 1) {
-            restLabel = "Next Rest Day:"
-            restValue = "Tomorrow ($restDateFormatted)"
-        } else if (restDaysAway == 2) {
-            restLabel = "Next Rest Day:"
-            restValue = "In 2 Days ($restDateFormatted)"
-        } else if (restDaysAway != null) {
-            restLabel = "Next Rest Day:"
-            restValue = "In $restDaysAway Days ($restDateFormatted)"
-        }
-    }
-
-    return PortalTimersData(
-        shiftLabel = shiftLabel,
-        shiftTime = shiftTime,
-        isShiftRunning = isRunning,
-        restLabel = restLabel,
-        restValue = restValue
-    )
 }
 
 data class ManagerStaffDutyInfo(
@@ -2331,7 +2179,7 @@ fun ManagerRadarSection(
     val yesterday = today.minusDays(1)
     val yesterdayDayKey = yesterday.dayOfMonth.toString()
 
-    val nowTime = java.time.LocalTime.now()
+    val nowTime = java.time.LocalTime.now(rosterZone)
     val nowMin = nowTime.hour * 60 + nowTime.minute
     val isPostMidnightMorning = nowMin < 450 // 00:00 to 07:30 AM
 
@@ -2349,7 +2197,7 @@ fun ManagerRadarSection(
     val offStaff = mutableListOf<ManagerStaffDutyInfo>()
     val overnightActiveEngIds = mutableSetOf<String>()
 
-    val effectiveYesterdayRoster = if (state.yesterdayRoster.isNotEmpty()) state.yesterdayRoster else state.liveRoster
+    val effectiveYesterdayRoster = if (today.dayOfMonth == 1) state.yesterdayRoster else state.liveRoster
 
     // 1. Overnight Shift Rollover: If between 00:00 and 07:30 AM, yesterday's NS engineer is actively on duty!
     if (isPostMidnightMorning) {
@@ -2370,7 +2218,7 @@ fun ManagerRadarSection(
         val isOvernightActive = eng.id in overnightActiveEngIds || eng.name.lowercase() in overnightActiveEngIds
 
         val engRoster = getRosterForEngineer(state.liveRoster, eng)
-        val shift = engRoster[dayKey] ?: ShiftCode.OFF
+        val shift = engRoster[dayKey] ?: return@forEach
         val code = shift.code.trim().uppercase()
 
         val isEngActive = when (code) {
@@ -2554,7 +2402,7 @@ fun ManagerDashboardView(
     onDismissUpdateBanner: () -> Unit = {}
 ) {
     val engineer = state.loggedInEngineer
-    val today = LocalDate.now()
+    val today = LocalDate.now(rosterZone)
     val todayMd = String.format("%02d-%02d", today.monthValue, today.dayOfMonth)
     val bday = (engineer?.birthday ?: "").trim().replace("/", "-")
     val jDate = (engineer?.joinDate ?: "").trim().replace("/", "-")
@@ -2780,7 +2628,7 @@ fun DashboardView(
     val engineer = state.loggedInEngineer
     val context = LocalContext.current
     val roster = getRosterForEngineer(state.liveRoster, engineer)
-    val today = LocalDate.now()
+    val today = LocalDate.now(rosterZone)
     val tomorrow = today.plusDays(1)
     val todayMd = String.format("%02d-%02d", today.monthValue, today.dayOfMonth)
     val bday = (engineer?.birthday ?: "").trim().replace("/", "-")
@@ -2802,13 +2650,13 @@ fun DashboardView(
     }
 
     var currentTimeSec by remember {
-        mutableStateOf(java.time.LocalTime.now().toSecondOfDay().toLong())
+        mutableStateOf(java.time.LocalTime.now(rosterZone).toSecondOfDay().toLong())
     }
 
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(1000L)
-            currentTimeSec = java.time.LocalTime.now().toSecondOfDay().toLong()
+            currentTimeSec = java.time.LocalTime.now(rosterZone).toSecondOfDay().toLong()
         }
     }
 
@@ -2820,8 +2668,11 @@ fun DashboardView(
         getRosterForEngineer(state.nextMonthRoster, engineer)
     }
 
-    val timers = remember(roster, nextMonthRoster, today, currentTimeSec, isManagement) {
-        computePortalTimers(roster, today, currentTimeSec, isManagement, nextMonthRoster)
+    val previousLast = if (today.dayOfMonth == 1) {
+        getRosterForEngineer(state.yesterdayRoster, engineer)[today.minusDays(1).dayOfMonth.toString()]?.code
+    } else null
+    val timers = remember(roster, nextMonthRoster, previousLast, today, currentTimeSec, isManagement) {
+        computePortalTimers(roster, today, currentTimeSec, isManagement, nextMonthRoster, previousLast)
     }
 
     val todayShift = roster[today.dayOfMonth.toString()]
@@ -3539,11 +3390,15 @@ fun VibrantShiftCard(title: String, shift: ShiftCode?, accentColor: Color, modif
 
                 Column {
 
-                    Text(text = shift?.name ?: "Rest Day", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = NeumorphicTokens.TextMain)
+                    Text(text = shift?.name ?: "Not Scheduled", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = NeumorphicTokens.TextMain)
 
                     Text(
 
-                        text = if (shift != null && shift !is ShiftCode.OFF && shift !is ShiftCode.SW && !shift.code.startsWith("SW")) "Active Duty" else "Rest Day",
+                        text = when {
+                            shift == null -> "Pending Roster"
+                            RosterWindow.isRest(shift.code) -> "Rest Day"
+                            else -> "Active Duty"
+                        },
 
                         fontSize = 11.sp,
 
@@ -3739,19 +3594,21 @@ fun TeamShiftsView(
 
     // Live IST clock (updates every 30s so badge and on-duty count stay fresh)
     var istNow by remember {
-        mutableStateOf(java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Kolkata")))
+        mutableStateOf(java.time.ZonedDateTime.now(rosterZone))
     }
     LaunchedEffect(Unit) {
         while (true) {
-            istNow = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Kolkata"))
+            istNow = java.time.ZonedDateTime.now(rosterZone)
             kotlinx.coroutines.delay(30_000L)
         }
     }
 
-    val activeEngineers = remember(state.engineers, state.selectedDate, state.liveRoster) {
+    val teamRoster = if (YearMonth.from(state.selectedDate).toString() == state.liveRosterMonthKey)
+        state.liveRoster else state.teamRoster
+    val activeEngineers = remember(state.engineers, state.selectedDate, teamRoster) {
         val nonManagement = state.engineers.filter { !it.isManagementAccount }
         val sorted = sortEngineersByWeekOffs(nonManagement)
-        filterEngineersByResignation(sorted, state.selectedDate.year, state.selectedDate.monthValue, state.selectedDate.dayOfMonth, state.liveRoster)
+        filterEngineersByResignation(sorted, state.selectedDate.year, state.selectedDate.monthValue, state.selectedDate.dayOfMonth, teamRoster)
     }
 
     val today = istNow.toLocalDate()
@@ -3764,11 +3621,11 @@ fun TeamShiftsView(
         else -> null
     }
 
-    val sortedShiftGroups = remember(activeEngineers, state.liveRoster, state.selectedDate) {
+    val sortedShiftGroups = remember(activeEngineers, teamRoster, state.selectedDate) {
         val groups = LinkedHashMap<ShiftCode, MutableList<Engineer>>()
         activeEngineers.forEach { engineer ->
-            val engRoster = getRosterForEngineer(state.liveRoster, engineer)
-            val shift = engRoster[state.selectedDate.dayOfMonth.toString()] ?: ShiftCode.OFF
+            val engRoster = getRosterForEngineer(teamRoster, engineer)
+            val shift = engRoster[state.selectedDate.dayOfMonth.toString()] ?: return@forEach
             groups.getOrPut(shift) { mutableListOf() }.add(engineer)
         }
         groups.entries.sortedBy { getShiftChronologicalOrder(it.key) }
@@ -3788,17 +3645,16 @@ fun TeamShiftsView(
         workingShiftGroups.sumOf { it.value.size }
     }
 
-    val onDutyNowCount = remember(activeEngineers, state.liveRoster, state.selectedDate, nowMinutes, isToday) {
+    val onDutyNowCount = remember(activeEngineers, teamRoster, state.yesterdayRoster, state.selectedDate, nowMinutes, isToday) {
         if (!isToday) return@remember 0
         val yesterdayDate = today.minusDays(1)
         activeEngineers.count { engineer ->
-            val engRoster = getRosterForEngineer(state.liveRoster, engineer)
+            val engRoster = getRosterForEngineer(teamRoster, engineer)
             val todayShift = engRoster[today.dayOfMonth.toString()] ?: ShiftCode.OFF
             val onTodayShift = isEngineerOnDutyAt(todayShift, nowMinutes) && todayShift.code != "NS"
             val startingNightTonight = todayShift.code == "NS" && nowMinutes >= 1260
-            val overnightFromYesterday = nowMinutes < 450 &&
-                yesterdayDate.monthValue == today.monthValue &&
-                (engRoster[yesterdayDate.dayOfMonth.toString()]?.code == "NS")
+            val previous = if (today.dayOfMonth == 1) getRosterForEngineer(state.yesterdayRoster, engineer) else engRoster
+            val overnightFromYesterday = nowMinutes < 450 && previous[yesterdayDate.dayOfMonth.toString()] == ShiftCode.NS
             onTodayShift || startingNightTonight || overnightFromYesterday
         }
     }
@@ -4699,7 +4555,7 @@ fun MyCalendarView(
     val roster = if (isMonthReady) getRosterForEngineer(state.gridRoster, engineer) else emptyMap()
     val showCalendarSkeleton = state.isGridLoading || (state.gridLoadError == null && state.gridRosterMonthKey != expectedMonthKey)
 
-    val today = LocalDate.now()
+    val today = LocalDate.now(rosterZone)
     val themeAccent = LocalThemeAccent.current
 
     // Infinite breathing transition for Current Day glow & animated border
@@ -6521,7 +6377,7 @@ fun AccountView(
     val engineer = state.loggedInEngineer
     val activeAccent = LocalThemeAccent.current
 
-    val today = LocalDate.now()
+    val today = LocalDate.now(rosterZone)
     val todayMd = String.format("%02d-%02d", today.monthValue, today.dayOfMonth)
     val bday = (engineer?.birthday ?: "").trim().replace("/", "-")
     val jDate = (engineer?.joinDate ?: "").trim().replace("/", "-")

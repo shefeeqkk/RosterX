@@ -29,6 +29,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
 import java.time.LocalDate
+import java.time.YearMonth
+import com.rosterx.domain.model.rosterZone
 
 import java.util.Locale
 
@@ -53,9 +55,9 @@ data class AdminRosterState(
 
     val rosterLoadError: String? = null,
 
-    val currentYear: Int = LocalDate.now().year,
+    val currentYear: Int = LocalDate.now(rosterZone).year,
 
-    val currentMonth: Int = LocalDate.now().monthValue,
+    val currentMonth: Int = LocalDate.now(rosterZone).monthValue,
 
     val errorMessage: String? = null,
 
@@ -111,7 +113,7 @@ class AdminRosterViewModel @Inject constructor(
 
     fun resetToCurrentMonth() {
         loadDataJob?.cancel()
-        val now = LocalDate.now()
+        val now = LocalDate.now(rosterZone)
         _state.value = _state.value.copy(
             currentYear = now.year,
             currentMonth = now.monthValue,
@@ -301,7 +303,8 @@ class AdminRosterViewModel @Inject constructor(
                         _state.value = _state.value.copy(constraints = loadedConstraints)
 
                         // Sync Operations Radar Widget for Admin
-                        if (rosterResult.isSuccess && engineers.isNotEmpty()) {
+                        val today = LocalDate.now(rosterZone)
+                        if (monthKey == YearMonth.from(today).toString() && rosterResult.isSuccess && engineers.isNotEmpty()) {
                             val fullStringRoster = mutableMapOf<String, Map<String, String>>()
                             val rawRoster = rosterResult.getOrNull() ?: emptyMap()
                             rawRoster.forEach { (engId, daysMap) ->
@@ -317,6 +320,9 @@ class AdminRosterViewModel @Inject constructor(
                                 managerName = adminName,
                                 engineers = engineers,
                                 roster = fullStringRoster,
+                                yesterdayRoster = if (today.dayOfMonth == 1) {
+                                    repository.getRoster(YearMonth.from(today.minusDays(1)).toString()).getOrNull().orEmpty()
+                                } else fullStringRoster,
                                 monthKey = monthKey
                             )
                         }
