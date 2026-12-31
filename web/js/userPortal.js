@@ -13,6 +13,7 @@
  *   Profile & Settings (Tenure/Birthday, Weekly Offs, Edit Profile + Remove Photo, 6 Brand Palettes)
  */
 
+import { getIstNow } from './dateUtils.js';
 import { authService } from './authService.js?v=2.0.5';
 import { AtlasService } from './atlasService.js?v=2.0.5';
 import { themeController } from './themeController.js?v=2.0.5';
@@ -76,11 +77,6 @@ function getShiftVisual(rawCode) {
   return { code: code || 'OFF', name: code || 'Rest', timing: 'Rest Day', bg: '#E2E8F0', fg: '#334155', order: 10 };
 }
 
-function getIstNow() {
-  const now = new Date();
-  return new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60000);
-}
-
 function toIsoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -93,6 +89,32 @@ function getInitials(name) {
   const parts = String(name || 'TM').trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   return (parts[0] || 'TM').slice(0, 2).toUpperCase();
+}
+
+function periodOf(date) {
+  return toPeriodKey(date.getFullYear(), date.getMonth() + 1);
+}
+
+function isRest(code) {
+  return OFF_OR_LEAVE_CODES.has(code) || code.startsWith('SW');
+}
+
+// Scan actual calendar days. IST has 24-hour days regardless of the browser's DST.
+function upcoming(now, current, next = {}) {
+  let dutyStart, restDate;
+  const year = now.getFullYear(), month = now.getMonth();
+  const remaining = new Date(year, month + 1, 0).getDate() - now.getDate();
+  const limit = remaining + new Date(year, month + 2, 0).getDate();
+  for (let offset = 1; offset <= limit; offset++) {
+    const shifts = offset <= remaining ? current : next;
+    const day = offset <= remaining ? now.getDate() + offset : offset - remaining;
+    const code = (shifts[day] || '').toUpperCase();
+    const spec = SHIFT_SPECS[code];
+    if (!dutyStart && spec) dutyStart = offset * 86400 + spec.startH * 3600 + spec.startM * 60;
+    if (!restDate && isRest(code)) restDate = new Date(year, month, now.getDate() + offset);
+    if (dutyStart && restDate) break;
+  }
+  return { dutyStart, restDate };
 }
 
 function formatDuration(sec) {
@@ -378,7 +400,9 @@ class RosterXUserPortal {
 
     // Live 1-second shift countdown timer on Engineer Dashboard
     setInterval(() => {
-      if (!this.isManager && this.activeTab === 'dashboard' && !this.activeSubView) {
+      if (this.dashboardDay !== toIsoDate(getIstNow())) {
+        this.refreshAllData();
+      } else if (!this.isManager && this.activeTab === 'dashboard' && !this.activeSubView) {
         this.updateLiveTimersInDom();
       }
     }, 1000);
@@ -501,6 +525,11 @@ class RosterXUserPortal {
     try {
       const now = getIstNow();
 
+      const rolledOver = this.dashboardDay && this.dashboardDay !== toIsoDate(now);
+      if (rolledOver && toIsoDate(this.selectedDate) === this.dashboardDay) {
+        this.selectedDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      }
+      this.dashboardDay = toIsoDate(now);
       // --- PHASE 1: DASHBOARD ESSENTIALS (CONCURRENT FAST PATH) ---
       const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
       // Recheck the upcoming month on sync even if Calendar previously cached it.
@@ -508,10 +537,13 @@ class RosterXUserPortal {
       if (!this.isManager && tomorrow.getMonth() !== now.getMonth()) {
         dashboardDates.push(tomorrow);
       }
+      if (!this.isManager && now.getDate() === 1 && now.getHours() < 8) {
+        dashboardDates.push(new Date(now.getFullYear(), now.getMonth(), 0));
+      }
       const [engRes] = await Promise.all([
         this.atlas.getEngineers().catch(() => []),
         ...dashboardDates.map(date =>
-          this.ensureRosterLoaded(date.getFullYear(), date.getMonth() + 1, date === tomorrow)
+          this.ensureRosterLoaded(date.getFullYear(), date.getMonth() + 1, showFeedback || date === tomorrow || (rolledOver && date === now))
         )
       ]);
 
@@ -527,6 +559,17 @@ class RosterXUserPortal {
         this.updateTopBarUser();
       }
 
+      // Tomorrow may still be in this month while duty or rest is further away.
+      if (!this.isManager && periodOf(now) === periodOf(tomorrow)) {
+        const shifts = this.getRosterMapForEngineer(this.rosterCache.get(periodOf(now)), this.getSelfEngineer());
+        const { dutyStart, restDate } = upcoming(now, shifts);
+        const restingToday = isRest((shifts[now.getDate()] || '').toUpperCase());
+        if (Object.keys(shifts).length && (!dutyStart || (!restDate && !restingToday))) {
+          const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+          this.ensureRosterLoaded(next.getFullYear(), next.getMonth() + 1, true)
+            .then(() => this.updateLiveTimersInDom());
+        }
+      }
       // Render Dashboard immediately with Phase 1 essentials!
       this.renderActiveView();
 
@@ -733,7 +776,7 @@ class RosterXUserPortal {
 
   getRosterEngineers(rosterDoc) {
     const SYSTEM_ADMIN_USERNAMES = new Set(['admin', 'sysadmin', 'administrator', 'system_admin']);
-    const now = new Date();
+    const now = getIstNow();
     const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const targetMonthKey = (rosterDoc && rosterDoc._id) ? String(rosterDoc._id).trim() : `${this.gridYear}-${String(this.gridMonth).padStart(2, '0')}`;
 
@@ -1112,12 +1155,14 @@ class RosterXUserPortal {
   // =========================================================================
   // TAB 1A: ENGINEER DASHBOARD
   // =========================================================================
-  computeEngineerTimers(myShifts) {
-    const now = getIstNow();
+  computeEngineerTimers(myShifts, now) {
     const todayDay = now.getDate();
-    if (!myShifts || Object.keys(myShifts).length === 0) {
-      return { shiftLabel: 'Next Shift:', shiftTime: 'Not Published', isRunning: false, restValue: 'Pending Roster' };
-    }
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), todayDay - 1);
+    const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const self = this.getSelfEngineer();
+    const previous = todayDay === 1
+      ? this.getRosterMapForEngineer(this.rosterCache.get(periodOf(yesterday)), self) : myShifts;
+    const following = this.getRosterMapForEngineer(this.rosterCache.get(periodOf(next)), self);
     const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
     const rawToday = String(myShifts[String(todayDay)] || '').trim().toUpperCase();
     const spec = SHIFT_SPECS[rawToday];
@@ -1126,7 +1171,12 @@ class RosterXUserPortal {
     let shiftTime = '--';
     let isRunning = false;
 
-    if (spec) {
+    const nightEnd = SHIFT_SPECS.NS.endH * 3600 + SHIFT_SPECS.NS.endM * 60;
+    if (nowSec < nightEnd && previous[yesterday.getDate()]?.toUpperCase() === 'NS') {
+      isRunning = true;
+      shiftLabel = 'Shift Ends in:';
+      shiftTime = formatDuration(nightEnd - nowSec);
+    } else if (spec) {
       const startSec = spec.startH * 3600 + spec.startM * 60;
       const endSec = (spec.nextDay ? 24 : 0) * 3600 + spec.endH * 3600 + spec.endM * 60;
       if (nowSec >= startSec && nowSec < endSec) {
@@ -1138,45 +1188,36 @@ class RosterXUserPortal {
       }
     }
 
+    const { dutyStart, restDate } = upcoming(now, myShifts, following);
     if (shiftTime === '--') {
-      const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-      for (let d = todayDay + 1; d <= daysInMonth; d++) {
-        const c = String(myShifts[String(d)] || '').trim().toUpperCase();
-        const s = SHIFT_SPECS[c];
-        if (s) {
-          const target = new Date(now.getFullYear(), now.getMonth(), d, s.startH, s.startM, 0);
-          shiftTime = formatDuration((target - now) / 1000);
-          break;
-        }
+      if (dutyStart) shiftTime = formatDuration(dutyStart - nowSec);
+      else {
+        shiftLabel = 'Next Shift:';
+        shiftTime = 'Not Published';
       }
     }
 
-    let restValue = 'Upcoming';
-    if (rawToday && !spec) {
+    let restValue = 'Pending Roster';
+    if (isRest(rawToday)) {
       restValue = 'Today (Full Rest)';
-    } else {
-      const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-      for (let d = todayDay + 1; d <= daysInMonth; d++) {
-        const c = String(myShifts[String(d)] || '').trim().toUpperCase();
-        if (c && !SHIFT_SPECS[c]) {
-          const dt = new Date(now.getFullYear(), now.getMonth(), d);
-          restValue = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-          break;
-        }
-      }
+    } else if (restDate) {
+      restValue = restDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     }
     return { shiftLabel, shiftTime, isRunning, restValue };
   }
 
   updateLiveTimersInDom() {
     const now = getIstNow();
-    const doc = this.rosterCache.get(toPeriodKey(now.getFullYear(), now.getMonth() + 1));
+    const doc = this.rosterCache.get(periodOf(now));
     const myShifts = this.getRosterMapForEngineer(doc, this.getSelfEngineer());
-    const t = this.computeEngineerTimers(myShifts);
+    const t = this.computeEngineerTimers(myShifts, now);
     const lbl = document.getElementById('rxDashShiftTimerLabel');
     const val = document.getElementById('rxDashShiftTimerValue');
     if (lbl) lbl.textContent = t.shiftLabel;
     if (val) val.textContent = t.shiftTime;
+    document.querySelectorAll('[data-dashboard-rest]').forEach(el => {
+      if (el.textContent !== t.restValue) el.textContent = t.restValue;
+    });
   }
 
   renderEngineerDashboard() {
@@ -1184,12 +1225,12 @@ class RosterXUserPortal {
     if (!panel) return;
     const now = getIstNow();
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    const doc = this.rosterCache.get(toPeriodKey(now.getFullYear(), now.getMonth() + 1));
+    const doc = this.rosterCache.get(periodOf(now));
     const selfEng = this.getSelfEngineer();
     const myShifts = this.getRosterMapForEngineer(doc, selfEng);
 
     const todayShift = getShiftOrUnscheduled(myShifts[String(now.getDate())]);
-    const tomDoc = this.rosterCache.get(toPeriodKey(tomorrow.getFullYear(), tomorrow.getMonth() + 1));
+    const tomDoc = this.rosterCache.get(periodOf(tomorrow));
     const tomShifts = this.getRosterMapForEngineer(tomDoc, selfEng);
     const tomorrowShift = getShiftOrUnscheduled(tomShifts[String(tomorrow.getDate())]);
 
@@ -1201,10 +1242,10 @@ class RosterXUserPortal {
       if (!c) return;
       if (c === 'NS') nightShifts++;
       else if (WORKING_SHIFT_CODES.has(c)) dayShifts++;
-      else if (OFF_OR_LEAVE_CODES.has(c) || c.startsWith('SW')) restDays++;
+      else if (isRest(c)) restDays++;
     });
 
-    const timers = this.computeEngineerTimers(myShifts);
+    const timers = this.computeEngineerTimers(myShifts, now);
     const displayName = selfEng?.full_name || selfEng?.name || 'Engineer';
     const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     const todayShort = now.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
@@ -1236,7 +1277,7 @@ class RosterXUserPortal {
               <div style="padding:8px 12px;border-radius:12px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);display:flex;align-items:center;gap:8px;font-size:12px;">
                 <i class="ph ph-sun" style="color:#D97706;font-size:16px;" aria-hidden="true"></i>
                 <span style="color:#B45309;font-weight:600;">Rest Day:</span>
-                <strong style="color:#92400E;font-weight:800;">${escapeHtml(timers.restValue)}</strong>
+                <strong data-dashboard-rest style="color:#92400E;font-weight:800;">${escapeHtml(timers.restValue)}</strong>
               </div>
             </div>
           </div>
@@ -1291,7 +1332,7 @@ class RosterXUserPortal {
                 <div style="font-size:9.5px;font-weight:700;color:var(--nm-text-muted);">Weekly Offs / Rest</div>
                 <div style="font-size:26px;font-weight:900;color:#D97706;">${restDays}</div>
               </div>
-              <div style="font-size:11px;font-weight:700;color:#B45309;">Rest Day: ${escapeHtml(timers.restValue)}</div>
+              <div style="font-size:11px;font-weight:700;color:#B45309;">Rest Day: <span data-dashboard-rest>${escapeHtml(timers.restValue)}</span></div>
             </div>
           </div>
         </div>
@@ -1307,7 +1348,7 @@ class RosterXUserPortal {
     const panel = document.getElementById('panel_dashboard');
     if (!panel) return;
     const now = getIstNow();
-    const doc = this.rosterCache.get(toPeriodKey(now.getFullYear(), now.getMonth() + 1));
+    const doc = this.rosterCache.get(periodOf(now));
     const selfEng = this.getSelfEngineer();
     const displayName = selfEng?.full_name || selfEng?.name || 'Manager';
     const rosterEngs = this.getRosterEngineers(doc);
@@ -1499,17 +1540,19 @@ class RosterXUserPortal {
       .flatMap((g) => g.members.map((eng) => ({ eng, vis: g.vis })));
 
     const scheduledCount = workingGroups.reduce((acc, g) => acc + g.members.length, 0);
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    const overnight = isToday && nowMinutes < 450;
+    const dutyDoc = overnight && periodOf(yesterday) !== periodOf(today)
+      ? await this.ensureRosterLoaded(yesterday.getFullYear(), yesterday.getMonth() + 1) : doc;
+    if (d !== this.selectedDate) return;
+    const dutyEngineers = dutyDoc === doc ? engs : this.getRosterEngineers(dutyDoc);
     const onDutyNowCount = isToday
-      ? engs.filter((e) => {
-          const m = this.getRosterMapForEngineer(doc, e);
-          const todayCode = String(m[String(today.getDate())] || '').trim().toUpperCase();
-          const spec = TIMELINE_SPECS[todayCode];
-          const onToday = spec && todayCode !== 'NS' && nowMinutes >= spec.start && nowMinutes < spec.end;
-          const nightTonight = todayCode === 'NS' && nowMinutes >= 1260;
-          const yDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-          const overnight = nowMinutes < 450 && yDate.getMonth() === today.getMonth()
-            && String(m[String(yDate.getDate())] || '').trim().toUpperCase() === 'NS';
-          return onToday || nightTonight || overnight;
+      ? dutyEngineers.filter(e => {
+          const shifts = this.getRosterMapForEngineer(dutyDoc, e);
+          if (overnight) return shifts[yesterday.getDate()]?.toUpperCase() === 'NS';
+          const code = shifts[today.getDate()]?.toUpperCase();
+          const spec = TIMELINE_SPECS[code];
+          return code === 'NS' ? nowMinutes >= 1260 : spec && nowMinutes >= spec.start && nowMinutes < spec.end;
         }).length
       : 0;
 

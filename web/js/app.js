@@ -365,8 +365,7 @@ class RosterXApp {
     if (!isResigned) return false;
 
     const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
-    const now = new Date();
-    const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const currentMonthKey = currentPeriodKey();
     const resDate = def.resignation_date || def.resigned_date || def.resigned_month || eng.resignation_date || eng.resigned_date || eng.resigned_month;
     if (resDate) {
       const resMonthKey = String(resDate).substring(0, 7);
@@ -1476,9 +1475,10 @@ class RosterXApp {
 
     let sourceRoster = [];
     if (this.state.currentYear === todayYear && this.state.currentMonth === todayMonth && this.state.gridRoster && this.state.gridRoster.length > 0 && !this._isInitialSyncPending) {
+      this.state.todayRosterKey = todayPeriodKey;
       this.state.todayRoster = this.state.gridRoster;
       sourceRoster = this.state.gridRoster;
-    } else if (this.state.todayRoster && this.state.todayRoster.length > 0) {
+    } else if (this.state.todayRosterKey === todayPeriodKey && this.state.todayRoster && this.state.todayRoster.length > 0) {
       sourceRoster = this.state.todayRoster;
     } else {
       setRadarLoading();
@@ -1487,6 +1487,7 @@ class RosterXApp {
         const remoteDoc = await this.atlasService.getRoster(todayPeriodKey);
         if (remoteDoc && remoteDoc.engineers && remoteDoc.engineers.length > 0) {
           const totalDays = new Date(todayYear, todayMonth, 0).getDate();
+          this.state.todayRosterKey = todayPeriodKey;
           this.state.todayRoster = remoteDoc.engineers.map(e => {
             let shifts = e.shifts;
             if (shifts && !Array.isArray(shifts) && typeof shifts === 'object') {
