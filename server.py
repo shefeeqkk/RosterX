@@ -4196,11 +4196,9 @@ def build_roster_grounding_context(current_user=None, target_month=None):
     Zero synthetic or mock data is injected.
     """
     now_ist = get_ist_now()
-    cur_year = now_ist.year
-    cur_month = now_ist.month
-    cur_day = now_ist.day
-    default_month_key = f"{cur_year}-{str(cur_month).zfill(2)}"
-    
+    role = str((current_user or {}).get("role") or "").strip().lower()
+    can_view_drafts = role in ("admin", "administrator", "manager")
+
     # 1. Multi-week window: Yesterday through Next 35 days (37 days total)
     start_date = now_ist - timedelta(days=1)
     end_date = now_ist + timedelta(days=35)
@@ -4221,7 +4219,7 @@ def build_roster_grounding_context(current_user=None, target_month=None):
         try:
             for m_key in spanned_months:
                 doc = ATLAS_DB["rosters"].find_one({"_id": m_key})
-                if doc:
+                if doc and (can_view_drafts or str(doc.get("status")).strip().lower() != "draft"):
                     doc_copy = copy.deepcopy(doc)
                     doc_copy["month_id"] = str(doc_copy.pop("_id", ""))
                     multi_month_rosters[m_key] = doc_copy
@@ -4229,18 +4227,6 @@ def build_roster_grounding_context(current_user=None, target_month=None):
         except Exception as e:
             print(f"[RAG] MongoDB multi-month roster query error: {e}")
             traceback.print_exc()
-
-    # Fallback if active month document is missing: load latest published roster
-    if default_month_key not in multi_month_rosters and ATLAS_DB is not None:
-        try:
-            latest_doc = ATLAS_DB["rosters"].find_one({}, sort=[("_id", -1)])
-            if latest_doc:
-                doc_copy = copy.deepcopy(latest_doc)
-                doc_copy["month_id"] = str(doc_copy.pop("_id", ""))
-                multi_month_rosters[default_month_key] = doc_copy
-                raw_roster_docs_clean.append(doc_copy)
-        except Exception as e:
-            print(f"[RAG] DB fallback roster query error: {e}")
 
     # Build chronological daily shift schedule for all 37 days
     multi_week_daily_schedule = []
@@ -4297,7 +4283,10 @@ def build_roster_grounding_context(current_user=None, target_month=None):
             tomorrow_shifts = entry["shifts"]
 
     on_duty_now = []
-    for eng_name, s_today in today_shifts.items():
+    # Overnight duty belongs to yesterday even when today's roster is unpublished.
+    candidates = yesterday_shifts if is_early_morning_ns else today_shifts
+    for eng_name in candidates:
+        s_today = today_shifts.get(eng_name)
         is_on_duty = False
         duty_shift = None
         duty_note = ""

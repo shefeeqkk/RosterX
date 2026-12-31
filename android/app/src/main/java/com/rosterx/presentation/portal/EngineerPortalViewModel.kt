@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 import java.time.LocalDate
+import java.time.YearMonth
 
 import java.util.Locale
 
@@ -49,7 +50,8 @@ data class PortalState(
 
     
 
-    // Live Roster (Anchored to operational month for Dashboard & Team Shifts)
+    // Team browsing must never replace the dashboard or widget's operational roster.
+    val teamRoster: Map<String, Map<String, ShiftCode>> = emptyMap(),
 
     val liveRoster: Map<String, Map<String, ShiftCode>> = emptyMap(),
 
@@ -69,15 +71,15 @@ data class PortalState(
 
     val gridLoadError: String? = null,
 
-    val gridYear: Int = LocalDate.now().year,
+    val gridYear: Int = LocalDate.now(rosterZone).year,
 
-    val gridMonth: Int = LocalDate.now().monthValue,
+    val gridMonth: Int = LocalDate.now(rosterZone).monthValue,
 
     
 
     val loggedInEngineer: Engineer? = null,
 
-    val selectedDate: LocalDate = LocalDate.now(),
+    val selectedDate: LocalDate = LocalDate.now(rosterZone),
 
     val searchQuery: String = "",
 
@@ -265,10 +267,10 @@ class EngineerPortalViewModel @Inject constructor(
                     rosterCache.clear()
                 }
 
-                val selected = _state.value.selectedDate
-                val liveMonthKey = String.format(Locale.US, "%d-%02d", selected.year, selected.monthValue)
+                val operationalDate = LocalDate.now(rosterZone)
+                val liveMonthKey = String.format(Locale.US, "%d-%02d", operationalDate.year, operationalDate.monthValue)
                 val gridMonthKey = String.format(Locale.US, "%d-%02d", _state.value.gridYear, _state.value.gridMonth)
-                val nextDate = selected.plusMonths(1)
+                val nextDate = operationalDate.plusMonths(1)
                 val nextMonthKey = String.format(Locale.US, "%d-%02d", nextDate.year, nextDate.monthValue)
 
                 val cachedLive = if (forceRefresh) null else rosterCache[liveMonthKey]
@@ -352,14 +354,14 @@ class EngineerPortalViewModel @Inject constructor(
                 }
             }
 
-            // 2. Load Live Operational Roster for selectedDate
+            // 2. Load the operational roster for today
             val liveRosterMap = mutableMapOf<String, Map<String, ShiftCode>>()
             if (liveRosterResult.isSuccess) {
                 val rawRoster = liveRosterResult.getOrNull() ?: emptyMap()
                 rawRoster.forEach { (engId, daysMap) ->
                     val shiftMap = mutableMapOf<String, ShiftCode>()
                     daysMap.forEach { (day, shiftStr) ->
-                        shiftMap[day] = ShiftCode.fromString(shiftStr)
+                        if (shiftStr.isNotBlank()) shiftMap[day] = ShiftCode.fromString(shiftStr)
                     }
                     liveRosterMap[engId] = shiftMap
                 }
@@ -367,8 +369,7 @@ class EngineerPortalViewModel @Inject constructor(
             }
 
             // Resolve yesterday's roster to handle overnight Night Shift (NS) rollovers (00:00 - 07:30 AM)
-            val todayDate = LocalDate.now()
-            val yesterdayDate = todayDate.minusDays(1)
+            val yesterdayDate = operationalDate.minusDays(1)
             val yesterdayMonthKey = String.format(Locale.US, "%d-%02d", yesterdayDate.year, yesterdayDate.monthValue)
             val effectiveLive = if (liveRosterResult.isSuccess) liveRosterMap else (rosterCache[liveMonthKey] ?: emptyMap())
             val yesterdayRosterMap = if (yesterdayMonthKey == liveMonthKey) {
@@ -378,16 +379,18 @@ class EngineerPortalViewModel @Inject constructor(
             }
 
             // --- PHASE 1 COMPLETE: DISMISS LOADING SPINNER AND SHOW DASHBOARD INSTANTLY ---
-            val activeLiveKey = String.format(Locale.US, "%d-%02d", _state.value.selectedDate.year, _state.value.selectedDate.monthValue)
+            if (operationalDate != LocalDate.now(rosterZone)) {
+                onComplete?.invoke()
+                return@launch
+            }
             val activeGridKey = String.format(Locale.US, "%d-%02d", _state.value.gridYear, _state.value.gridMonth)
-            val shouldUpdateLive = liveMonthKey == activeLiveKey && liveRosterResult.isSuccess
             val shouldUpdateGrid = gridMonthKey == activeGridKey && gridMonthKey == liveMonthKey && liveRosterResult.isSuccess
 
             _state.value = _state.value.copy(
                 isLoading = false,
                 engineers = engineers,
-                liveRoster = if (shouldUpdateLive) effectiveLive else _state.value.liveRoster,
-                liveRosterMonthKey = if (shouldUpdateLive) liveMonthKey else _state.value.liveRosterMonthKey,
+                liveRoster = effectiveLive,
+                liveRosterMonthKey = liveMonthKey,
                 yesterdayRoster = yesterdayRosterMap,
                 nextMonthRoster = cachedNext ?: emptyMap(),
                 gridRoster = if (shouldUpdateGrid) effectiveLive else _state.value.gridRoster,
@@ -398,6 +401,8 @@ class EngineerPortalViewModel @Inject constructor(
                 errorMessage = null
             )
 
+            val selectedKey = YearMonth.from(_state.value.selectedDate).toString()
+            if (selectedKey != liveMonthKey) loadTeamRoster(selectedKey)
             onComplete?.invoke()
 
             // --- PHASE 2: BACKGROUND AUTO-PREFETCH (NON-BLOCKING) ---
@@ -439,7 +444,7 @@ class EngineerPortalViewModel @Inject constructor(
                         rawRoster.forEach { (engId, daysMap) ->
                             val shiftMap = mutableMapOf<String, ShiftCode>()
                             daysMap.forEach { (day, shiftStr) ->
-                                shiftMap[day] = ShiftCode.fromString(shiftStr)
+                                if (shiftStr.isNotBlank()) shiftMap[day] = ShiftCode.fromString(shiftStr)
                             }
                             map[engId] = shiftMap
                         }
@@ -458,7 +463,7 @@ class EngineerPortalViewModel @Inject constructor(
                         raw.forEach { (engId, daysMap) ->
                             val shiftMap = mutableMapOf<String, ShiftCode>()
                             daysMap.forEach { (day, shiftStr) ->
-                                shiftMap[day] = ShiftCode.fromString(shiftStr)
+                                if (shiftStr.isNotBlank()) shiftMap[day] = ShiftCode.fromString(shiftStr)
                             }
                             prevMap[engId] = shiftMap
                         }
@@ -470,7 +475,7 @@ class EngineerPortalViewModel @Inject constructor(
                 // 2b. Next Month Roster (for cross-month tomorrow shift, widget & next duty countdown)
                 var resolvedNext = _state.value.nextMonthRoster
                 val resolvedNextKey = nextMonthKey.ifBlank {
-                    val nextDate = LocalDate.now().plusMonths(1)
+                    val nextDate = LocalDate.now(rosterZone).plusMonths(1)
                     String.format(Locale.US, "%d-%02d", nextDate.year, nextDate.monthValue)
                 }
                 if (resolvedNext.isEmpty() || !rosterCache.containsKey(resolvedNextKey)) {
@@ -481,7 +486,7 @@ class EngineerPortalViewModel @Inject constructor(
                         raw.forEach { (engId, daysMap) ->
                             val shiftMap = mutableMapOf<String, ShiftCode>()
                             daysMap.forEach { (day, shiftStr) ->
-                                shiftMap[day] = ShiftCode.fromString(shiftStr)
+                                if (shiftStr.isNotBlank()) shiftMap[day] = ShiftCode.fromString(shiftStr)
                             }
                             nextMap[engId] = shiftMap
                         }
@@ -519,6 +524,7 @@ class EngineerPortalViewModel @Inject constructor(
                 // 4. Server Diagnostics
                 val diag = repository.getServerDiagnostics()
 
+                if (liveMonthKey != YearMonth.now(rosterZone).toString()) return@launch
                 val activeGridKeyNow = String.format(Locale.US, "%d-%02d", _state.value.gridYear, _state.value.gridMonth)
                 val shouldApplyPrefetchedGrid = fetchedGridRosterMap != null && gridMonthKey == activeGridKeyNow
 
@@ -572,12 +578,12 @@ class EngineerPortalViewModel @Inject constructor(
         liveMonthKey: String
     ) {
         try {
-            val today = LocalDate.now()
+            val today = LocalDate.now(rosterZone)
             val todayDayStr = today.dayOfMonth.toString()
             val yesterday = today.minusDays(1)
             val yesterdayDayStr = yesterday.dayOfMonth.toString()
             val activeEngineers = engineers.filter { it.isEligibleForShiftRoster(today) }
-            val nowTime = java.time.LocalTime.now()
+            val nowTime = java.time.LocalTime.now(rosterZone)
             val nowMin = nowTime.hour * 60 + nowTime.minute
             val isPostMidnightMorning = nowMin < 450 // 00:00 to 07:30 AM
 
@@ -588,7 +594,7 @@ class EngineerPortalViewModel @Inject constructor(
             // 1. Overnight Shift Rollover: If between 00:00 and 07:30 AM, yesterday's NS engineer is actively on duty!
             if (isPostMidnightMorning) {
                 activeEngineers.forEach { eng ->
-                    val yShiftMap = findShiftMap(eng, yesterdayRosterMap) ?: findShiftMap(eng, effectiveLive)
+                    val yShiftMap = findShiftMap(eng, yesterdayRosterMap)
                     val yShift = yShiftMap?.get(yesterdayDayStr) ?: com.rosterx.domain.model.ShiftCode.OFF
                     val yCode = yShift.code.uppercase()
                     if (yCode == "NS") {
@@ -618,10 +624,10 @@ class EngineerPortalViewModel @Inject constructor(
                         eng.username.lowercase() in overnightActiveEngNames
 
                 val shiftMap = findShiftMap(eng, effectiveLive)
-                val shift = shiftMap?.get(todayDayStr) ?: com.rosterx.domain.model.ShiftCode.OFF
+                val shift = shiftMap?.get(todayDayStr) ?: return@forEach
                 val code = shift.code.uppercase()
 
-                val isRest = code in setOf("OFF", "L") || code.startsWith("SW")
+                val isRest = RosterWindow.isRest(code)
                 if (!isRest) {
                     val meta = com.rosterx.widget.RosterXAppWidgetProvider.resolveMeta(code)
                     val isActive = when (code) {
@@ -745,7 +751,7 @@ class EngineerPortalViewModel @Inject constructor(
                 // 2. Engineer: Save logged-in user's individual shift schedule for Personal widget (Strict Role-Based)
                 val engShifts = findShiftMap(currentEng, effectiveLive) ?: emptyMap()
                 val nextEngShifts = findShiftMap(currentEng, nextMonthRosterMap) ?: emptyMap()
-                if (engShifts.isNotEmpty()) {
+                if (effectiveLive.isNotEmpty() || yesterdayRosterMap.isNotEmpty() || nextMonthRosterMap.isNotEmpty()) {
                     val stringMap = engShifts.mapValues { it.value.code }
                     val nextStringMap = nextEngShifts.mapValues { it.value.code }
                     com.rosterx.widget.RosterXAppWidgetProvider.saveWidgetData(
@@ -754,17 +760,33 @@ class EngineerPortalViewModel @Inject constructor(
                         shiftsMap = stringMap,
                         monthKey = liveMonthKey,
                         keepManagerMode = false,
-                        nextMonthShiftsMap = nextStringMap
+                        nextMonthShiftsMap = nextStringMap,
+                        previousLast = if (today.dayOfMonth == 1) findShiftMap(currentEng, yesterdayRosterMap)?.get(yesterdayDayStr)?.code else null
                     )
                 }
             }
         } catch (_: Exception) {}
     }
 
+    fun onOperationalDayChanged(previous: LocalDate) {
+        val today = LocalDate.now(rosterZone)
+        val state = _state.value
+        val first = today.dayOfMonth == 1
+        _state.value = state.copy(
+            selectedDate = if (state.selectedDate == previous) today else state.selectedDate,
+            teamRoster = if (first) emptyMap() else state.teamRoster,
+            yesterdayRoster = state.liveRoster,
+            liveRoster = if (first) state.nextMonthRoster else state.liveRoster,
+            liveRosterMonthKey = YearMonth.from(today).toString(),
+            nextMonthRoster = if (first) emptyMap() else state.nextMonthRoster
+        )
+        refreshAllData()
+    }
+
     fun resetToCurrentDateAndMonth() {
         gridFetchJob?.cancel()
         liveFetchJob?.cancel()
-        val today = LocalDate.now()
+        val today = LocalDate.now(rosterZone)
         _state.value = _state.value.copy(
             selectedDate = today,
             gridYear = today.year,
@@ -780,47 +802,27 @@ class EngineerPortalViewModel @Inject constructor(
     }
 
     fun selectDate(date: LocalDate) {
-        val oldKey = String.format(Locale.US, "%d-%02d", _state.value.selectedDate.year, _state.value.selectedDate.monthValue)
-        val newKey = String.format(Locale.US, "%d-%02d", date.year, date.monthValue)
+        val key = YearMonth.from(date).toString()
+        val changed = YearMonth.from(_state.value.selectedDate) != YearMonth.from(date)
         _state.value = _state.value.copy(selectedDate = date)
         analyticsManager.logEvent("team_shifts_date_selected", mapOf("date" to date.toString()))
-        if (oldKey != newKey || _state.value.liveRosterMonthKey != newKey || _state.value.liveRoster.isEmpty()) {
-            loadLiveRosterOnly()
+        if (key == _state.value.liveRosterMonthKey) {
+            liveFetchJob?.cancel()
+        } else if (changed || _state.value.teamRoster.isEmpty()) {
+            loadTeamRoster(key)
         }
     }
 
-    private fun loadLiveRosterOnly() {
+    private fun loadTeamRoster(key: String) {
         liveFetchJob?.cancel()
+        _state.value = _state.value.copy(teamRoster = emptyMap())
         liveFetchJob = viewModelScope.launch {
-            val selected = _state.value.selectedDate
-            val liveMonthKey = String.format(Locale.US, "%d-%02d", selected.year, selected.monthValue)
-            _state.value = _state.value.copy(
-                liveRoster = emptyMap(),
-                liveRosterMonthKey = ""
-            )
-
-            val liveRosterResult = repository.getRoster(liveMonthKey)
-            val activeLiveKey = String.format(Locale.US, "%d-%02d", _state.value.selectedDate.year, _state.value.selectedDate.monthValue)
-            if (liveMonthKey != activeLiveKey) {
-                return@launch
-            }
-
-            if (liveRosterResult.isSuccess) {
-                val rawRoster = liveRosterResult.getOrNull() ?: emptyMap()
-                val liveRosterMap = mutableMapOf<String, Map<String, ShiftCode>>()
-                rawRoster.forEach { (engId, daysMap) ->
-                    val shiftMap = mutableMapOf<String, ShiftCode>()
-                    daysMap.forEach { (day, shiftStr) ->
-                        shiftMap[day] = ShiftCode.fromString(shiftStr)
-                    }
-                    liveRosterMap[engId] = shiftMap
-                }
-                rosterCache[liveMonthKey] = liveRosterMap
-                _state.value = _state.value.copy(
-                    liveRoster = liveRosterMap,
-                    liveRosterMonthKey = liveMonthKey
-                )
-            }
+            val result = repository.getRoster(key)
+            if (key != YearMonth.from(_state.value.selectedDate).toString()) return@launch
+            val roster = result.getOrNull()?.mapValues { (_, days) ->
+                days.filterValues { it.isNotBlank() }.mapValues { ShiftCode.fromString(it.value) }
+            } ?: emptyMap()
+            _state.value = _state.value.copy(teamRoster = roster)
         }
     }
 
@@ -911,7 +913,7 @@ class EngineerPortalViewModel @Inject constructor(
                 rawRoster.forEach { (engId, daysMap) ->
                     val shiftMap = mutableMapOf<String, ShiftCode>()
                     daysMap.forEach { (day, shiftStr) ->
-                        shiftMap[day] = ShiftCode.fromString(shiftStr)
+                        if (shiftStr.isNotBlank()) shiftMap[day] = ShiftCode.fromString(shiftStr)
                     }
                     gridRosterMap[engId] = shiftMap
                 }

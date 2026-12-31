@@ -24,7 +24,7 @@ export function getIstNow(baseDate = new Date()) {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
-      hour12: false
+      hourCycle: 'h23'
     });
     const parts = formatter.formatToParts(baseDate);
     const p = {};
@@ -48,11 +48,12 @@ export function getIstNow(baseDate = new Date()) {
 }
 
 /**
- * Returns standard operational period key 'YYYY-MM' (e.g. '2026-11') for local device now.
+ * Returns standard operational period key 'YYYY-MM' (e.g. '2026-11') for the IST date.
  */
 export function currentPeriodKey(baseDate = new Date()) {
-  const y = baseDate.getFullYear();
-  const m = String(baseDate.getMonth() + 1).padStart(2, '0');
+  const ist = getIstNow(baseDate);
+  const y = ist.getFullYear();
+  const m = String(ist.getMonth() + 1).padStart(2, '0');
   return `${y}-${m}`;
 }
 

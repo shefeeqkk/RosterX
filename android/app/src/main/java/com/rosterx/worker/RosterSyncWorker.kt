@@ -9,6 +9,7 @@ import com.rosterx.data.remote.EngineerDto
 import com.rosterx.data.remote.RosterApiService
 import com.rosterx.data.remote.RosterDocDto
 import com.rosterx.domain.model.Engineer
+import com.rosterx.domain.model.rosterZone
 import com.rosterx.domain.model.EngineerRole
 import com.rosterx.domain.model.EngineerStatus
 import com.rosterx.widget.RosterXAppWidgetProvider
@@ -33,7 +34,7 @@ class RosterSyncWorker(
                 .build()
             val apiService = retrofit.create(RosterApiService::class.java)
 
-            val today = LocalDate.now()
+            val today = LocalDate.now(rosterZone)
             val currentMonthKey = String.format(Locale.US, "%d-%02d", today.year, today.monthValue)
             val yesterday = today.minusDays(1)
             val yesterdayMonthKey = String.format(Locale.US, "%d-%02d", yesterday.year, yesterday.monthValue)
@@ -46,7 +47,7 @@ class RosterSyncWorker(
                 val rawEngineers = engineersResp.documents ?: engineersResp.engineers ?: emptyList()
                 val engineers = rawEngineers.map { it.toDomain() }
 
-                var yesterdayRoster = rawRoster
+                var yesterdayRoster = if (yesterdayMonthKey == currentMonthKey) rawRoster else emptyMap()
                 if (yesterdayMonthKey != currentMonthKey) {
                     try {
                         val yResp = apiService.getRoster(yesterdayMonthKey)
@@ -88,19 +89,22 @@ class RosterSyncWorker(
                             engineers = engineers,
                             monthKey = currentMonthKey
                         )
-                        RosterXAppWidgetProvider.recomputeManagerDutyList(context, today, LocalTime.now())
+                        RosterXAppWidgetProvider.recomputeManagerDutyList(context, today, LocalTime.now(rosterZone))
                     } else {
                         // 2. Engineer: Save Personal Shifts (keepManagerMode = false)
                         val engShifts = RosterXAppWidgetProvider.findEngineerShifts(user, rawRoster) ?: emptyMap()
                         val nextEngShifts = RosterXAppWidgetProvider.findEngineerShifts(user, nextMonthRoster) ?: emptyMap()
-                        if (engShifts.isNotEmpty()) {
+                        if (rawRoster.isNotEmpty() || yesterdayRoster.isNotEmpty() || nextMonthRoster.isNotEmpty()) {
                             RosterXAppWidgetProvider.saveWidgetData(
                                 context = context,
                                 engineerName = user.fullName.takeIf { it.isNotBlank() } ?: user.name,
                                 shiftsMap = engShifts,
                                 monthKey = currentMonthKey,
                                 keepManagerMode = false,
-                                nextMonthShiftsMap = nextEngShifts
+                                nextMonthShiftsMap = nextEngShifts,
+                                previousLast = if (today.dayOfMonth == 1) {
+                                    RosterXAppWidgetProvider.findEngineerShifts(user, yesterdayRoster)?.get(yesterday.dayOfMonth.toString())
+                                } else null
                             )
                         }
                     }
@@ -139,6 +143,10 @@ class RosterSyncWorker(
                     if (!entry.value.isJsonNull) {
                         dayMap[entry.key] = entry.value.asString
                     }
+                }
+            } else if (shiftsElem != null && shiftsElem.isJsonArray) {
+                shiftsElem.asJsonArray.forEachIndexed { index, value ->
+                    if (!value.isJsonNull) dayMap[(index + 1).toString()] = value.asString
                 }
             }
             engRoster.engineerId?.let { if (it.isNotBlank()) result[it] = dayMap }

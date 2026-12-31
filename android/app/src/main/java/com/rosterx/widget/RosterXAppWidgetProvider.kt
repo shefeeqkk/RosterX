@@ -21,7 +21,9 @@ import com.rosterx.domain.model.EngineerRole
 import com.rosterx.domain.model.isEligibleForShiftRoster
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
+import java.time.YearMonth
+import com.rosterx.domain.model.RosterWindow
+import com.rosterx.domain.model.rosterZone
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -53,6 +55,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
         private const val KEY_ENGINEER_NAME = "key_engineer_name"
         private const val KEY_SHIFTS_JSON = "key_shifts_json"
         private const val KEY_NEXT_MONTH_SHIFTS_JSON = "key_next_month_shifts_json"
+        private const val KEY_PREVIOUS_LAST = "previous_last_shift"
         private const val KEY_MONTH_KEY = "key_month_key"
         private const val KEY_IS_MANAGER = "key_is_manager"
         private const val KEY_IS_LOGGED_OUT = "key_is_logged_out"
@@ -88,6 +91,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
 
         fun resolveMeta(code: String): ShiftMeta {
             val upper = code.trim().uppercase()
+            if (upper == "—") return ShiftMeta("Not Scheduled", "Pending Roster", "#E2E8F0", "#334155", 0L, 0L)
             if (shiftRegistry.containsKey(upper)) return shiftRegistry[upper]!!
             if (upper.startsWith("SW")) return ShiftMeta("Swap Off", "Rest Day", "#FEF08A", "#854D0E", 0L, 0L)
             return ShiftMeta(code, "Assigned Duty", "#E2E8F0", "#334155", 0L, 0L)
@@ -101,7 +105,8 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
             shiftsMap: Map<String, String>,
             monthKey: String,
             keepManagerMode: Boolean = false,
-            nextMonthShiftsMap: Map<String, String>? = null
+            nextMonthShiftsMap: Map<String, String>? = null,
+            previousLast: String? = null
         ) {
             try {
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -109,6 +114,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                     .putString(KEY_ENGINEER_NAME, engineerName)
                     .putString(KEY_SHIFTS_JSON, gson.toJson(shiftsMap))
                     .putString(KEY_MONTH_KEY, monthKey)
+                    .putString(KEY_PREVIOUS_LAST, previousLast)
                     .putBoolean(KEY_IS_LOGGED_OUT, false)
 
                 if (nextMonthShiftsMap != null) {
@@ -137,6 +143,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                     .remove(KEY_SHIFTS_JSON)
                     .remove(KEY_NEXT_MONTH_SHIFTS_JSON)
                     .remove(KEY_MONTH_KEY)
+                    .remove(KEY_PREVIOUS_LAST)
                     .remove(KEY_MANAGER_DUTY_LIST_JSON)
                     .remove(KEY_MANAGER_DATE_STR)
                     .remove(KEY_MANAGER_SUMMARY_STR)
@@ -328,8 +335,8 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
 
         fun recomputeManagerDutyList(
             context: Context,
-            targetDate: LocalDate = LocalDate.now(),
-            targetTime: LocalTime = LocalTime.now()
+            targetDate: LocalDate = LocalDate.now(rosterZone),
+            targetTime: LocalTime = LocalTime.now(rosterZone)
         ): Boolean {
             try {
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -339,7 +346,9 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
 
                 val dateFormatted = targetDate.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
 
-                if (rosterJson.isNullOrBlank() || engJson.isNullOrBlank()) {
+                if (rosterJson.isNullOrBlank() || engJson.isNullOrBlank() ||
+                    prefs.getString(KEY_ROSTER_MONTH_KEY, null) != YearMonth.from(targetDate).toString()) {
+                    prefs.edit().remove(KEY_MANAGER_DUTY_LIST_JSON).apply()
                     // Update header date so widget never displays an outdated calendar day
                     prefs.edit().putString(KEY_MANAGER_DATE_STR, dateFormatted).apply()
                     try {
@@ -356,7 +365,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                 val fullRoster: Map<String, Map<String, String>> = gson.fromJson(rosterJson, typeRoster) ?: emptyMap()
                 val yesterdayRoster: Map<String, Map<String, String>> = if (!yesterdayRosterJson.isNullOrBlank()) {
                     gson.fromJson(yesterdayRosterJson, typeRoster) ?: emptyMap()
-                } else fullRoster
+                } else emptyMap()
 
                 val engineers: List<Engineer> = gson.fromJson(engJson, typeEngineers) ?: emptyList()
                 val activeEngineers = engineers.filter { it.isEligibleForShiftRoster(targetDate) }
@@ -375,7 +384,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                 // 1. Overnight Shift Rollover: If between 00:00 and 07:30 AM, yesterday's NS engineer is actively on duty!
                 if (isPostMidnightMorning) {
                     activeEngineers.forEach { eng ->
-                        val yShiftMap = findEngineerShifts(eng, yesterdayRoster) ?: findEngineerShifts(eng, fullRoster)
+                        val yShiftMap = findEngineerShifts(eng, if (targetDate.dayOfMonth == 1) yesterdayRoster else fullRoster)
                         val yCode = (yShiftMap?.get(yesterdayDayStr) ?: "OFF").trim().uppercase()
 
                         if (yCode == "NS") {
@@ -406,9 +415,9 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                             eng.username.lowercase() in overnightActiveEngNames
 
                     val shiftMap = findEngineerShifts(eng, fullRoster)
-                    val rawCode = (shiftMap?.get(todayDayStr) ?: "OFF").trim().uppercase()
+                    val rawCode = shiftMap?.get(todayDayStr)?.trim()?.uppercase()?.takeIf { it.isNotEmpty() } ?: return@forEach
 
-                    val isRest = rawCode in setOf("OFF", "L") || rawCode.startsWith("SW")
+                    val isRest = RosterWindow.isRest(rawCode)
                     if (!isRest) {
                         val meta = resolveMeta(rawCode)
                         val isActive = when (rawCode) {
@@ -646,9 +655,9 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                 managerViews.setOnClickPendingIntent(R.id.widget_root, pendingLaunch)
 
                 // Dynamically recompute today's duty roster for current date & time
-                val today = LocalDate.now()
+                val today = LocalDate.now(rosterZone)
                 val todayFmt = today.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
-                val recomputed = recomputeManagerDutyList(context, today, LocalTime.now())
+                val recomputed = recomputeManagerDutyList(context, today, LocalTime.now(rosterZone))
 
                 val dateStr = prefs.getString(KEY_MANAGER_DATE_STR, todayFmt) ?: todayFmt
                 val updatedDutyJson = prefs.getString(KEY_MANAGER_DUTY_LIST_JSON, null)
@@ -717,24 +726,21 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                 emptyMap()
             }
 
-            val today = LocalDate.now()
+            val today = LocalDate.now(rosterZone)
             val tomorrow = today.plusDays(1)
-            val todayNum = today.dayOfMonth
-            val tomorrowNum = tomorrow.dayOfMonth
-
-            val todayCode = (shiftsMap[todayNum.toString()] ?: "OFF").trim().uppercase()
-            val tomorrowCode = (if (tomorrow.monthValue != today.monthValue) {
-                (nextMonthShiftsMap[tomorrowNum.toString()] ?: "OFF")
-            } else {
-                (shiftsMap[tomorrowNum.toString()] ?: "OFF")
-            }).trim().uppercase()
+            val savedMonth = runCatching { YearMonth.parse(prefs.getString(KEY_MONTH_KEY, "").orEmpty()) }.getOrNull()
+            val schedule = RosterWindow(today, savedMonth ?: YearMonth.from(today),
+                if (savedMonth == null) emptyMap() else shiftsMap, nextMonthShiftsMap,
+                prefs.getString(KEY_PREVIOUS_LAST, null))
+            val todayCode = schedule.code(today) ?: "—"
+            val tomorrowCode = schedule.code(tomorrow) ?: "—"
 
             // 3. Shift metadata resolution
             val todayMeta = resolveMeta(todayCode)
             val tomorrowMeta = resolveMeta(tomorrowCode)
 
             // Today Card (responsive titles to prevent multi-line wrap on narrow 2x2 widgets)
-            val todayTitleStr = if (isCompact) "TODAY (${String.format(Locale.US, "%02d", todayNum)})" else "TODAY (${today.format(DateTimeFormatter.ofPattern("MMM dd"))})"
+            val todayTitleStr = if (isCompact) "TODAY (${String.format(Locale.US, "%02d", today.dayOfMonth)})" else "TODAY (${today.format(DateTimeFormatter.ofPattern("MMM dd"))})"
             views.setTextViewText(R.id.widget_today_title, todayTitleStr)
             views.setTextViewText(R.id.widget_today_badge, todayCode)
             views.setInt(R.id.widget_today_badge_bg, "setColorFilter", Color.parseColor(todayMeta.bg))
@@ -743,7 +749,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_today_timing, todayMeta.timing)
 
             // Tomorrow Card
-            val tmrwTitleStr = if (isCompact) "TMRW (${String.format(Locale.US, "%02d", tomorrowNum)})" else "TOMORROW (${tomorrow.format(DateTimeFormatter.ofPattern("MMM dd"))})"
+            val tmrwTitleStr = if (isCompact) "TMRW (${String.format(Locale.US, "%02d", tomorrow.dayOfMonth)})" else "TOMORROW (${tomorrow.format(DateTimeFormatter.ofPattern("MMM dd"))})"
             views.setTextViewText(R.id.widget_tomorrow_title, tmrwTitleStr)
             views.setTextViewText(R.id.widget_tomorrow_badge, tomorrowCode)
             views.setInt(R.id.widget_tomorrow_badge_bg, "setColorFilter", Color.parseColor(tomorrowMeta.bg))
@@ -752,7 +758,7 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_tomorrow_timing, tomorrowMeta.timing)
 
             // 4. Widget Shift Status Display (Static times without minutes to avoid stale widget countdowns)
-            val now = LocalTime.now()
+            val now = LocalTime.now(rosterZone)
             val curSec = now.toSecondOfDay().toLong()
 
             fun extractTimingBounds(timingStr: String): Pair<String, String> {
@@ -763,15 +769,13 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                 return Pair(start, end)
             }
 
-            var shiftTimerText = "Scheduled Rest Day (OFF)"
-            val activeWindow = shiftRegistry[todayCode]
+            var shiftTimerText = "Pending Roster"
+            val overnight = schedule.overnight(curSec)
+            val activeWindow = shiftRegistry[if (overnight) "NS" else todayCode]
             var nextAlarmEpochMillis: Long? = null
 
             if (activeWindow != null && activeWindow.endSec > 0) {
-                var adjCur = curSec
-                if (todayCode == "NS" && curSec < 27000L) {
-                    adjCur += 86400L
-                }
+                val adjCur = if (overnight) curSec + 86400L else curSec
 
                 val (startTime, endTime) = extractTimingBounds(activeWindow.timing)
 
@@ -788,35 +792,10 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            if (shiftTimerText == "Scheduled Rest Day (OFF)" || (activeWindow != null && curSec >= activeWindow.endSec && todayCode != "NS")) {
-                var nextCode: String? = null
-                var daysAhead = 0
-
-                for (d in (todayNum + 1)..today.lengthOfMonth()) {
-                    val candidate = (shiftsMap[d.toString()] ?: "").trim().uppercase()
-                    if (shiftRegistry.containsKey(candidate) && candidate != "OFF" && candidate != "L") {
-                        nextCode = candidate
-                        daysAhead = d - todayNum
-                        break
-                    }
-                }
-
-                // Cross-month search into next month if remaining days of current month are rest/off
-                if (nextCode == null && nextMonthShiftsMap.isNotEmpty()) {
-                    val daysRemainingInCurrentMonth = today.lengthOfMonth() - todayNum
-                    val nextMonthLength = today.plusMonths(1).lengthOfMonth()
-                    for (d in 1..nextMonthLength) {
-                        val candidate = (nextMonthShiftsMap[d.toString()] ?: "").trim().uppercase()
-                        if (shiftRegistry.containsKey(candidate) && candidate != "OFF" && candidate != "L") {
-                            nextCode = candidate
-                            daysAhead = daysRemainingInCurrentMonth + d
-                            break
-                        }
-                    }
-                }
-
-                if (nextCode != null && shiftRegistry.containsKey(nextCode)) {
-                    val nextMeta = shiftRegistry[nextCode]!!
+            if (nextAlarmEpochMillis == null) {
+                val daysAhead = schedule.nextDay { (shiftRegistry[it]?.endSec ?: 0L) > 0L }
+                if (daysAhead != null) {
+                    val nextMeta = shiftRegistry.getValue(schedule.code(today.plusDays(daysAhead.toLong())).orEmpty())
                     val (nextStart, _) = extractTimingBounds(nextMeta.timing)
                     val secUntilMidnight = (86400L - curSec).coerceAtLeast(0)
                     val interSec = (daysAhead - 1) * 86400L
@@ -835,40 +814,14 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_timer_text, shiftTimerText)
 
             // 5. Dynamic Upcoming Rest Day Calculation
-            val todayIsRest = todayCode == "OFF" || todayCode.startsWith("SW") || todayCode == "L"
-            var restDayText = if (isCompact) "Next Rest: Next Cycle" else "Next Rest Day: Scheduled Next Cycle"
-
-            if (todayIsRest) {
+            var restDayText = "Next Rest: Pending Roster"
+            if (RosterWindow.isRest(todayCode)) {
                 restDayText = if (isCompact) "Rest: Today" else "Rest Day: Today"
             } else {
-                var restDaysAway: Int? = null
-                var restDateFmt: String? = null
-
-                for (d in (todayNum + 1)..today.lengthOfMonth()) {
-                    val s = (shiftsMap[d.toString()] ?: "").trim().uppercase()
-                    if (s == "OFF" || s.startsWith("SW") || s == "L") {
-                        restDaysAway = d - todayNum
-                        val dObj = today.withDayOfMonth(d)
-                        restDateFmt = dObj.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
-                        break
-                    }
+                val restDaysAway = schedule.nextDay { RosterWindow.isRest(it) }
+                val restDateFmt = restDaysAway?.let {
+                    today.plusDays(it.toLong()).format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
                 }
-
-                // Cross-month rest day search if not found in remaining days of current month
-                if (restDaysAway == null && nextMonthShiftsMap.isNotEmpty()) {
-                    val daysRemainingInCurrentMonth = today.lengthOfMonth() - todayNum
-                    val nextMonthDate = today.plusMonths(1)
-                    for (d in 1..nextMonthDate.lengthOfMonth()) {
-                        val s = (nextMonthShiftsMap[d.toString()] ?: "").trim().uppercase()
-                        if (s == "OFF" || s.startsWith("SW") || s == "L") {
-                            restDaysAway = daysRemainingInCurrentMonth + d
-                            val dObj = nextMonthDate.withDayOfMonth(d)
-                            restDateFmt = dObj.format(DateTimeFormatter.ofPattern("EEE, MMM dd"))
-                            break
-                        }
-                    }
-                }
-
                 if (restDaysAway == 1) {
                     restDayText = if (isCompact) "Next Rest: Tomorrow" else "Next Rest Day: Tomorrow ($restDateFmt)"
                 } else if (restDaysAway == 2) {
@@ -891,8 +844,8 @@ class RosterXAppWidgetProvider : AppWidgetProvider() {
     private fun scheduleNextUpdateAlarm(context: Context, targetEpochMillis: Long? = null) {
         try {
             val nowMillis = System.currentTimeMillis()
-            val zone = ZoneId.systemDefault()
-            val today = LocalDate.now()
+            val zone = rosterZone
+            val today = LocalDate.now(rosterZone)
 
             // 1. Midnight rollover alarm (fires 2 seconds after midnight)
             val nextMidnight = today.plusDays(1)
