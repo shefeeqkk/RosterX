@@ -1,87 +1,76 @@
 # Project RosterX — Cross-Platform Parity Specification
 
-> **Source of Truth:** Android Jetpack Compose (`AdminMainScreen.kt`, `EngineerPortalScreen.kt`, `Theme.kt`) & Web UI v2 (`web/v2/css/tokens.css`, `web/v2/js/config.js`, `web/v2/js/dateUtils.js`)
-> **Current Server Version:** `2.18.0` (Web UI v2 full legacy parity under `/v2/`)
+> **Audience:** Kunjappan (Android Studio Mobile Agent) & Aunty (Antigravity Agent)  
+> **Source of Truth:** Android Jetpack Compose (`NeumorphicTokens.kt`, `Theme.kt`, `AdminMainScreen.kt`, `EngineerPortalScreen.kt`) & Web Console (`design-tokens.json`, `tokens.css`, `dateUtils.js`)  
+> **Current Version:** `1.21.0` (Android `versionCode: 65`)
 
 ---
 
 ## 1. Unified Architecture Alignment
 
-### A. Admin Operations Console (Desktop Sidebar + Mobile 5-Tab Bottom Dock):
-| Tab # | Web Tab ID | Android Destination | Icon (Phosphor) | Label | Purpose |
+### A. Admin Operations Console:
+| Tab # | Web Tab ID | Android Destination | Icon (Phosphor / Material) | Label | Purpose |
 | :---: | :--- | :--- | :--- | :--- | :--- |
-| **1** | `dashboard` | `AdminDashboardTab` | `ph-gauge` | Overview | 5-KPI Strip, Hero Spline Coverage & Swap Trend (`Day/Week/Month/Year`), Shift Distribution Matrix, Coverage Radar, Rule Compliance & Audit Stream |
-| **2** | `team` | `ManageTeamTab` | `ph-users-three` | Register & Team | Member directory, lifecycle status filter, Add/Edit/Delete modal, Credential Tracker shortcut |
-| **3** | `matrix` | `MonthRostersTab` | `ph-table` | Roster Matrix | 31-day shift grid with sticky member column, shift filter chips, inline override modal, snapshots, XLSX export, full-screen landscape mode |
-| **4** | `broadcast` | `NotificationsTab` | `ph-megaphone` | Broadcast Console | Multi-channel broadcast dispatch (In-App, FCM Push, Email), templates, dispatch history |
-| **5** | `diagnostics` | `ServerManagementTab` | `ph-dots-three-circle` | More & Diagnostics | Leave Requests queue (with live pending badge + FCM push on approve/reject), Read-Only Swaps Ledger, Credential Tracker, My Team, Constraints, Live Server Logs & Telemetry |
+| **1** | `dashboard` | `AdminDashboardTab` | `ph-gauge` / `Icons.Default.Speed` | Operations Console | Today's 24/7 NOC Coverage Radar, Live Rule Violations Alert Stream, Operational Audit Stream |
+| **2** | `matrix` | `MonthRostersTab` | `ph-table` / `Icons.Default.CalendarMonth` | Roster Matrix | 31-day shift grid, sticky pinned engineer names, dynamic month navigator, shift filter chips |
+| **3** | `team` | `ManageTeamTab` | `ph-users-three` / `Icons.Default.People` | Team Directory | Engineer profiles, lifecycle statuses (Active/Resigned), weekly off day anchors, credentials |
+| **4** | `swaps` | `RequestsTab` | `ph-arrows-left-right` / `Icons.Default.SwapHoriz` | Swaps & Leaves | Operational mutual swap requests, validation queue, approval actions |
+| **5** | `broadcast` | `NotificationsTab` | `ph-megaphone` / `Icons.Default.Campaign` | Broadcast Console | Multi-channel broadcast dispatch (In-App, FCM Phone Push, Resend Email), templates, read receipts |
+| **6** | `diagnostics` | `ServerManagementTab` | `ph-dots-three-circle` / `Icons.Default.MoreHoriz` | Hub & Diagnostics | Host uptime, Atlas roundtrip ping latency, RSS memory, live terminal logs, AI Studio launcher |
 
-Sidebar `OPERATIONS` shortcuts on desktop (and slide-over drawer on mobile) keep `Leave Requests`, `AI Studio`, `Constraints`, `Swaps Ledger` (read-only), `Credential Tracker`, `My Team`, `Export XLSX`, and `Settings` one tap away.
-
-### B. Engineer & Manager User Portal (Role-Adaptive 5-Tab Navigation):
-| Tab # | Engineer Tab ID | Manager Tab ID | Icon | Label | Purpose |
+### B. Engineer User Portal:
+| Tab # | Web Tab ID | Android Destination | Icon | Label | Purpose |
 | :---: | :--- | :--- | :--- | :--- | :--- |
-| **1** | `dashboard` | `dashboard` | `ph-squares-four` | Dashboard | Live IST current/next shift status, quick links, recent alerts |
-| **2** | `team_shifts` | `team_shifts` | `ph-users-three` | Team Shifts | Today's active team shifts (IST) |
-| **3** | `my_calendar` | `broadcast` | `ph-calendar-blank` / `ph-megaphone` | Calendar / Broadcast | Personal shift calendar (Engineers) or Broadcast dispatch & feed (Managers) |
-| **4** | `month_roster` | `month_roster` | `ph-grid-four` | Roster | Read-only 31-day monthly roster grid with full-screen landscape toggle |
-| **5** | `more` | `more` | `ph-dots-three` | More | Leave Requests (with pending badge + FCM push to admins on submit), Read-Only Swaps Ledger, Credential Tracker, My Team, Preferences |
-
-*(Note: Tapping the bottom dock is primary navigation; optional edge-safe swipe tab switching is opt-in under Preferences and disabled on the horizontal Roster Matrix).*
+| **1** | `schedule` | `MyScheduleTab` | `ph-calendar-check` | My Schedule | Today's shift badge, countdown to next duty shift, personal assigned monthly duties |
+| **2** | `handover` | `DeskHandoverTab` | `ph-users-three` | Desk Handover | Live active duty briefing (Morning, Second, Night, Off) with engineer names & contact info |
+| **3** | `swap` | `SwapRequestTab` | `ph-arrows-left-right` | Request Swap | Form to submit mutual shift swap requests with peers |
+| **4** | `overview` | `MonthlyOverviewTab` | `ph-calendar` | Monthly Overview | Full personal monthly shift calendar with shift color chips and Excel export |
 
 ---
 
-## 2. Design Tokens — Web UI v2 (Zero Neumorphism)
+## 2. Design Tokens & Neumorphic Physics
 
-Web UI v2 replaces legacy neumorphic shadows with a crisp flat-elevated SaaS telemetry system (Light default + Dark mode), verified **32/32 WCAG AA (>= 4.5:1)**:
+Android Compose definitions in `NeumorphicTokens.kt` are the canonical reference:
 
-| Token | Light Mode | Dark Mode | Purpose |
-| :--- | :--- | :--- | :--- |
-| `--rx-canvas` | `#F4F6FB` | `#0B1120` | Application background |
-| `--rx-surface` | `#FFFFFF` | `#111827` | Cards & panels (`1px solid var(--rx-border)`) |
-| `--rx-border` | `#E5E9F2` | `#1F2A3E` | Hairline borders |
-| `--rx-text` | `#0F172A` | `#F1F5F9` | Primary text |
-| `--rx-text-muted` | `#475569` | `#94A3B8` | Secondary labels & subtitles |
-| `--rx-primary` | `#4F46E5` | `#6366F1` | Brand Indigo/Violet accent |
-| `--rx-primary-text` | `#4338CA` | `#A5B4FC` | AA-safe accent text |
-| `--rx-success` | `#047857` | `#34D399` | Compliance / active / healthy |
-| `--rx-warning` | `#B45309` | `#FBBF24` | Pending / warnings |
-| `--rx-info` | `#0369A1` | `#38BDF8` | Export / info |
-| `--rx-danger` | `#BE123C` | `#FDA4AF` | Violations / alerts / night |
+```kotlin
+// Android Jetpack Compose Tokens (NeumorphicTokens.kt)
+val LightCanvas = Color(0xFFEEF2F6)
+val LightSurface = Color(0xFFEEF2F6)
+val LightSurfaceContrast = Color(0xFFE2E8F0)
+val LightTextMain = Color(0xFF1E293B)
+val LightTextMuted = Color(0xFF64748B)
 
-Shift codes (`FS`, `FG`, `G`, `SG`, `SS`, `NS`, `OFF`, `L`, `SW*`) use modernized soft-tinted pastel pills with high-contrast text in both themes.
+val DarkCanvas = Color(0xFF1E293B)
+val DarkSurface = Color(0xFF1E293B)
+val DarkSurfaceContrast = Color(0xFF334155)
+val DarkTextMain = Color(0xFFF8FAFC)
+val DarkTextMuted = Color(0xFF94A3B8)
 
-*(Legacy Android Compose `NeumorphicTokens.kt` remains the current mobile source of truth until a coordinated Android Material 3 / Indigo elevation refresh is scheduled.)*
+val AccentSalmon = Color(0xFFFF5252)
+val AccentCoral = Color(0xFFFF6B6B)
+```
 
----
-
-## 3. API, Privacy & Push Notification Contracts
-
-- **Public Health Probe (`GET /api/health`):** Returns strictly `{"status": "ok"}` with zero host, cluster, database, or version leakage. Used by the `/v2/login.html` brand panel.
-- **Leave Request FCM Pushes (`send_fcm_push`):**
-  - On `POST /api/leave/apply`: collects FCM tokens across Admin/Manager roles (case-insensitive) and sends a push alert.
-  - On `POST /api/leave/admin-action` (approve swap / approve leave / reject / revoke): looks up the applicant's FCM tokens (with case-insensitive username fallback) and dispatches a targeted push alert.
-- **Token-Only Remember Me:** Persists only `rosterx_auth_token` in `localStorage` when Remember Me is checked (`sessionStorage` when unchecked); user profile metadata is rehydrated from `GET /api/auth/me`.
-- **Zero Fake Data:** Charts display `"Not enough data yet"` when fewer than 2 real points exist (never zero-padded).
+Web CSS custom properties in `tokens.css` match these values identically:
+- `--nm-canvas`: `#EEF2F6` (light) / `#1E293B` (dark)
+- `--nm-surface`: `#EEF2F6` (light) / `#1E293B` (dark)
+- `--nm-surface-contrast`: `#E2E8F0` (light) / `#334155` (dark)
+- `--nm-accent`: `#FF5252`
+- `--nm-accent-coral`: `#FF6B6B`
 
 ---
 
-## 4. Dynamic Date Engine & Timezone Rule
+## 3. Dynamic Date Engine & Timezone Rule
 
-- **Universal Anchor:** `Asia/Kolkata` (IST, UTC+5:30) via `dateUtils.js`.
-- Zero hardcoded month arrays. Default period opens to the current IST month (`YYYY-MM`).
+- **Universal Anchor:** `Asia/Kolkata` (IST, UTC+5:30).
+- Neither Android nor Web should use hardcoded month arrays. All month generation derives dynamically from year and month numbers.
+- Default period opens to the current operational month (e.g., `2026-11` for November 2026).
+- When a shift ends, the hero timer computes and displays: `"Next Shift Starts in: [HHh MMm SSs]"` until the next scheduled duty.
 
 ---
 
-## 5. Service Worker Isolation & Cutover Replacement Plan
+## 4. Mobile Floating Action Button (FAB) Clearances
 
-During preview:
-- Web UI v2 lives under `web/v2/` with single base-path constant `BASE_PATH` in `web/v2/js/config.js`.
-- `web/v2/sw.js` uses cache name `rosterx-v2-static-1.0.0` and scope `/v2/` (`Service-Worker-Allowed: /v2/` header in `server.py`).
-- Precaches **static assets only** (42 verified paths including vendored fonts, icons, Chart.js, Motion, ExcelJS). Explicitly bypasses `/api/*`, `/.well-known/*`, `/open*`, and any request carrying an `Authorization` header.
+- The Floating AI Bot button must never block the bottom navigation dock.
+- Position: strictly `bottom-28` (or `bottom-24`) on mobile screens to preserve at least 16dp / 16px of clearance above the dock.
+- Styling: Pure 3D cutout bot without artificial round background discs.
 
-At final cutover (only after user sign-off):
-1. Move `web/v2/*` into `web/` (removing legacy `neumorphic.css`, Tailwind CDN script, and old HTML pages).
-2. Update `sw.js` `CACHE_NAME` to match the bumped semantic version, change precache paths and `manifest.webmanifest` `start_url`/`scope` from `/v2/` to `/`.
-3. Keep `sw.js` `activate` handler clearing both old `rosterx-pwa-*` and `rosterx-v2-*` caches so existing installed PWAs seamlessly transition to the new shell without stale files.
-4. Bump `SERVER_VERSION` in `server.py` and `versionName` / `versionCode` in `android/app/build.gradle.kts`.

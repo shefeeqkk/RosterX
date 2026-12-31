@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.18.0"
-SERVER_BUILD_CODE = 255
+SERVER_VERSION = "2.16.1"
+SERVER_BUILD_CODE = 254
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -4906,11 +4906,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
         # iOS PWA Service Worker & Web App Manifest response header hooks
         if path_lower == "/sw.js":
             self._sw_headers = True
-            self._sw_allowed_scope = "/"
-        elif path_lower == "/v2/sw.js":
-            self._sw_headers = True
-            self._sw_allowed_scope = "/v2/"
-        elif path_lower in ("/manifest.webmanifest", "/v2/manifest.webmanifest"):
+        elif path_lower == "/manifest.webmanifest":
             self._manifest_cache_headers = True
 
         super().do_GET()
@@ -5018,11 +5014,6 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 "festivals": festivals,
                 "today": today_str
             }, extra_headers={"Cache-Control": "public, max-age=60"})
-            return
-
-        # 0.01 GET /api/health (Public minimal up/down health probe — zero host/DB/version metadata)
-        if clean_path in ("/api/health", "/api/health/"):
-            self.send_json_response({"status": "ok"}, extra_headers={"Cache-Control": "no-store"})
             return
 
         # 0. GET /api/server-info (Public connectivity metadata for discovery)
@@ -8577,7 +8568,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             admin_tokens = []
             if ATLAS_DB is not None:
                 try:
-                    for a in ATLAS_DB.engineers.find({"role": {"$in": ["admin", "Admin", "ADMIN", "manager", "Manager", "MANAGER"]}}, {"fcm_tokens": 1}):
+                    for a in ATLAS_DB.engineers.find({"role": {"$in": ["admin", "manager"]}}, {"fcm_tokens": 1}):
                         toks = a.get("fcm_tokens", [])
                         if isinstance(toks, list):
                             admin_tokens.extend([str(t).strip() for t in toks if t and str(t).strip()])
@@ -8848,11 +8839,6 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             if ATLAS_DB is not None:
                 try:
                     eng_doc = ATLAS_DB.engineers.find_one({"username": applicant_user}, {"fcm_tokens": 1})
-                    if not eng_doc and applicant_user:
-                        eng_doc = ATLAS_DB.engineers.find_one(
-                            {"username": {"$regex": f"^{re.escape(str(applicant_user).strip())}$", "$options": "i"}},
-                            {"fcm_tokens": 1}
-                        )
                     if eng_doc:
                         toks = eng_doc.get("fcm_tokens", [])
                         if isinstance(toks, list):
@@ -9906,7 +9892,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         if getattr(self, "_sw_headers", False):
-            self.send_header("Service-Worker-Allowed", getattr(self, "_sw_allowed_scope", "/"))
+            self.send_header("Service-Worker-Allowed", "/")
             self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
             self.send_header("Pragma", "no-cache")
             self.send_header("Expires", "0")
@@ -9921,7 +9907,6 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
         self.send_header("X-XSS-Protection", "1; mode=block")
         self._custom_cache_control = False
         self._sw_headers = False
-        self._sw_allowed_scope = "/"
         self._manifest_cache_headers = False
         super().end_headers()
 
