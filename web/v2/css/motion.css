@@ -1,0 +1,104 @@
+/* ==========================================================================
+   RosterX Web UI v2 — Motion AI Physics & React Bits Micro-Interactions
+   Taste Skill dials: DESIGN_VARIANCE=3, MOTION_INTENSITY=5, VISUAL_DENSITY=7
+   All sweeping transforms and pulses gated by prefers-reduced-motion.
+   ========================================================================== */
+
+.rx-pressable {
+  transition: transform var(--rx-duration-fast) var(--rx-ease-out);
+}
+
+.rx-pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Spotlight subtle accent border hover (React Bits inspired) */
+.rx-spotlight {
+  position: relative;
+  transition:
+    border-color var(--rx-duration-fast) var(--rx-ease-out),
+    box-shadow var(--rx-duration-fast) var(--rx-ease-out);
+}
+
+.rx-spotlight:hover {
+  border-color: color-mix(in oklab, var(--rx-primary) 42%, var(--rx-border));
+  box-shadow: 0 8px 24px -10px color-mix(in oklab, var(--rx-primary) 24%, transparent);
+}
+
+/* Final visible state guaranteed for reduced-motion users */
+.rx-reveal {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rxRevealUp {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .rx-reveal {
+    animation: rxRevealUp var(--rx-duration-base) var(--rx-ease-out) both;
+    animation-delay: calc(min(var(--i, 0), 8) * 32ms);
+  }
+
+  @keyframes rxModalEnter {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .rx-modal {
+    animation: rxModalEnter var(--rx-duration-base) var(--rx-ease-spring) both;
+  }
+
+  @keyframes rxToastIn {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .rx-toast {
+    animation: rxToastIn var(--rx-duration-base) var(--rx-ease-spring) both;
+  }
+
+  @keyframes rxLivePulse {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.48;
+      transform: scale(0.88);
+    }
+  }
+
+  .rx-status-dot.is-live {
+    animation: rxLivePulse 2.2s ease-in-out infinite;
+  }
+
+  @keyframes rxSpin {
+    to { transform: rotate(360deg); }
+  }
+
+  .is-spinning i,
+  .rx-spin {
+    animation: rxSpin 0.8s linear infinite;
+  }
+}

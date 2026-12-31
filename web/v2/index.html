@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F4F6FB" />
+  <meta name="description" content="RosterX Admin Operations Console — Shift scheduling, coverage radar & diagnostics" />
+  <title>Operations Console — RosterX</title>
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="apple-touch-icon" href="assets/logo.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <script>
+    (function () {
+      try {
+        var m = localStorage.getItem('rosterx_theme') || 'light';
+        var eff = m === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : m;
+        document.documentElement.setAttribute('data-theme', eff);
+        document.documentElement.classList.toggle('dark', eff === 'dark');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="vendor/inter/inter.css" />
+  <link rel="stylesheet" href="vendor/phosphor/regular/style.css" />
+  <link rel="stylesheet" href="vendor/phosphor/fill/style.css" />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/motion.css" />
+  <link rel="stylesheet" href="css/skeleton.css" />
+  <script defer src="vendor/chartjs/chart.umd.min.js"></script>
+  <script defer src="vendor/motion/motion.min.js"></script>
+  <script defer src="vendor/exceljs/exceljs.min.js"></script>
+</head>
+<body>
+  <a href="#rxMainContent" class="rx-skip-link">Skip to main content</a>
+  <div id="rxDrawerBackdrop" class="rx-drawer-backdrop no-print"></div>
+
+  <div class="rx-app">
+    <!-- Fixed Desktop Sidebar / Mobile Slide-Over Drawer -->
+    <aside id="rxSidebar" class="rx-sidebar no-print" aria-label="Primary sidebar navigation">
+      <div class="rx-brand">
+        <img src="assets/logo.png" alt="RosterX logo" class="rx-brand-logo" />
+        <div class="rx-brand-text">
+          <span class="rx-brand-name">RosterX</span>
+          <span class="rx-brand-badge">Operations Console</span>
+        </div>
+      </div>
+
+      <nav class="rx-nav-group" aria-label="Main tabs">
+        <div class="rx-nav-list" id="rxPrimaryNavList">
+          <button type="button" class="rx-nav-item is-active rx-pressable" data-tab="dashboard">
+            <i class="ph ph-gauge" aria-hidden="true"></i>
+            <span>Overview</span>
+          </button>
+          <button type="button" class="rx-nav-item rx-pressable" data-tab="team">
+            <i class="ph ph-users-three" aria-hidden="true"></i>
+            <span>Register &amp; Team</span>
+          </button>
+          <button type="button" class="rx-nav-item rx-pressable" data-tab="matrix">
+            <i class="ph ph-table" aria-hidden="true"></i>
+            <span>Roster Matrix</span>
+          </button>
+          <button type="button" class="rx-nav-item rx-pressable" data-tab="broadcast">
+            <i class="ph ph-megaphone" aria-hidden="true"></i>
+            <span>Broadcast Console</span>
+          </button>
+          <button type="button" class="rx-nav-item rx-pressable" data-tab="diagnostics">
+            <i class="ph ph-dots-three-circle" aria-hidden="true"></i>
+            <span>More &amp; Diagnostics</span>
+            <span class="rx-nav-badge hidden" data-leave-badge></span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="rx-nav-group">
+        <div class="rx-nav-group-label">Operations</div>
+        <button type="button" class="rx-nav-item rx-pressable" data-ops-action="leaves">
+          <i class="ph ph-calendar-check" aria-hidden="true"></i>
+          <span>Leave Requests</span>
+          <span class="rx-nav-badge hidden" data-leave-badge></span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-ops-action="ai">
+          <i class="ph ph-sparkle" aria-hidden="true"></i>
+          <span>AI Studio</span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-ops-action="constraints">
+          <i class="ph ph-sliders" aria-hidden="true"></i>
+          <span>Constraints</span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-ops-action="swaps">
+          <i class="ph ph-arrows-left-right" aria-hidden="true"></i>
+          <span>Swaps Ledger</span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-ops-action="credentials">
+          <i class="ph ph-key" aria-hidden="true"></i>
+          <span>Credential Tracker</span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-ops-action="myteam">
+          <i class="ph ph-identification-badge" aria-hidden="true"></i>
+          <span>My Team</span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-ops-action="export">
+          <i class="ph ph-file-xls" aria-hidden="true"></i>
+          <span>Export XLSX</span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-ops-action="settings">
+          <i class="ph ph-gear" aria-hidden="true"></i>
+          <span>Settings</span>
+        </button>
+      </div>
+
+      <div class="rx-sidebar-spacer"></div>
+
+      <!-- Pinned Indigo Gradient Status Card (Real /api/server-info data) -->
+      <div class="rx-status-card" aria-live="polite">
+        <div class="rx-status-card-head">
+          <span class="rx-status-card-icon"><i class="ph ph-shield-check" aria-hidden="true"></i></span>
+          <span class="rx-status-card-pill">
+            <span id="rxStatusDot" class="rx-status-dot is-unavailable"></span>
+            <span id="rxStatusPill">Checking…</span>
+          </span>
+        </div>
+        <div class="rx-status-card-title" id="rxStatusTitle">Checking Health…</div>
+        <div class="rx-status-card-meta" id="rxStatusMeta" style="white-space:pre-line;">Awaiting live telemetry</div>
+        <button type="button" id="btnVerifyHealth" class="rx-status-card-btn rx-pressable">
+          Verify Health
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="rx-main-wrap">
+      <div id="rxOfflineBanner" class="hidden"></div>
+      <div id="rxInstallBanner" class="hidden"></div>
+
+      <header class="rx-topbar no-print">
+        <div class="rx-topbar-left">
+          <button type="button" id="rxMobileMenuBtn" class="rx-mobile-menu-btn rx-pressable" aria-label="Open menu">
+            <i class="ph ph-list" aria-hidden="true"></i>
+          </button>
+          <div class="rx-page-title-wrap">
+            <h1 class="rx-page-title" id="rxPageTitle">Operations Dashboard</h1>
+            <p class="rx-page-subtitle" id="rxPageSubtitle">Live shift coverage, trends &amp; rule compliance</p>
+          </div>
+        </div>
+
+        <div class="rx-topbar-right">
+          <button type="button" id="btnCommandPalette" class="rx-search-trigger rx-pressable" aria-label="Quick search (Ctrl+K)">
+            <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+            <span>Search team, shifts…</span>
+            <span class="rx-search-kbd">Ctrl K</span>
+          </button>
+          <button type="button" id="btnHeaderRefresh" class="rx-btn rx-btn-icon rx-pressable" aria-label="Refresh live data" title="Refresh">
+            <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
+          </button>
+          <button type="button" id="btnTopAddMember" class="rx-btn rx-btn-success-outline rx-btn-pill rx-desktop-action rx-pressable">
+            <i class="ph ph-plus" aria-hidden="true"></i> Add Member
+          </button>
+          <button type="button" id="btnTopAiGenerate" class="rx-btn rx-btn-primary rx-btn-pill rx-desktop-action rx-pressable">
+            <i class="ph ph-sparkle" aria-hidden="true"></i> AI Generate
+          </button>
+          <button type="button" id="btnTopNotifications" class="rx-btn rx-btn-icon rx-pressable" style="position:relative;" aria-label="Notifications" title="Notifications">
+            <i class="ph ph-bell" aria-hidden="true"></i>
+            <span class="rx-nav-badge hidden" data-leave-badge style="position:absolute;top:-4px;right:-4px;min-width:17px;height:17px;padding:0 4px;font-size:0.62rem;"></span>
+          </button>
+          <button type="button" id="btnThemeToggle" data-theme-toggle class="rx-btn rx-btn-icon rx-pressable" aria-label="Switch theme">
+            <i class="ph ph-sun" aria-hidden="true"></i>
+          </button>
+          <button type="button" id="btnTopSettings" class="rx-btn rx-btn-icon rx-desktop-action rx-pressable" aria-label="Settings" title="Settings">
+            <i class="ph ph-gear" aria-hidden="true"></i>
+          </button>
+          <button type="button" id="btnProfileMenu" class="rx-profile-pill rx-pressable" aria-label="Account profile">
+            <span class="rx-avatar" id="rxProfileAvatar">AD</span>
+            <span class="rx-profile-meta">
+              <span class="rx-profile-name" id="rxProfileName">Admin</span>
+              <span class="rx-profile-role" id="rxProfileRole">ADMIN</span>
+            </span>
+            <i class="ph ph-caret-down rx-desktop-action" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
+
+      <main id="rxMainContent" class="rx-content">
+        <section id="tabContent_dashboard" class="rx-tab-panel" aria-label="Operations Dashboard"></section>
+        <section id="tabContent_team" class="rx-tab-panel hidden" aria-label="Register and Team"></section>
+        <section id="tabContent_matrix" class="rx-tab-panel hidden" aria-label="Roster Matrix"></section>
+        <section id="tabContent_broadcast" class="rx-tab-panel hidden" aria-label="Broadcast Console"></section>
+        <section id="tabContent_diagnostics" class="rx-tab-panel hidden" aria-label="More Hub and Diagnostics"></section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile PWA 5-Tab Bottom Dock -->
+  <nav class="rx-bottom-dock no-print" aria-label="Mobile navigation">
+    <div class="rx-dock-inner">
+      <div class="rx-dock-pill" id="rxDockPill" aria-hidden="true"></div>
+      <button type="button" class="rx-dock-btn is-active" data-tab="dashboard">
+        <i class="ph ph-gauge" aria-hidden="true"></i><span>Overview</span>
+      </button>
+      <button type="button" class="rx-dock-btn" data-tab="team">
+        <i class="ph ph-users-three" aria-hidden="true"></i><span>Team</span>
+      </button>
+      <button type="button" class="rx-dock-btn" data-tab="matrix">
+        <i class="ph ph-table" aria-hidden="true"></i><span>Roster</span>
+      </button>
+      <button type="button" class="rx-dock-btn" data-tab="broadcast">
+        <i class="ph ph-megaphone" aria-hidden="true"></i><span>Alerts</span>
+      </button>
+      <button type="button" class="rx-dock-btn" data-tab="diagnostics">
+        <i class="ph ph-dots-three-circle" aria-hidden="true"></i><span>More</span>
+        <span class="rx-dock-dot-badge hidden" data-leave-badge></span>
+      </button>
+    </div>
+  </nav>
+
+  <script type="module" src="js/adminApp.js"></script>
+</body>
+</html>

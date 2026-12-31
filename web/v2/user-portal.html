@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F4F6FB" />
+  <meta name="description" content="RosterX Team Portal — View live IST shifts, calendar, leave requests & announcements" />
+  <title>Team Portal — RosterX</title>
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="apple-touch-icon" href="assets/logo.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <script>
+    (function () {
+      try {
+        var m = localStorage.getItem('rosterx_theme') || 'light';
+        var eff = m === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : m;
+        document.documentElement.setAttribute('data-theme', eff);
+        document.documentElement.classList.toggle('dark', eff === 'dark');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="vendor/inter/inter.css" />
+  <link rel="stylesheet" href="vendor/phosphor/regular/style.css" />
+  <link rel="stylesheet" href="vendor/phosphor/fill/style.css" />
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/layout.css" />
+  <link rel="stylesheet" href="css/components.css" />
+  <link rel="stylesheet" href="css/motion.css" />
+  <link rel="stylesheet" href="css/skeleton.css" />
+  <script defer src="vendor/exceljs/exceljs.min.js"></script>
+</head>
+<body>
+  <a href="#rxMainContent" class="rx-skip-link">Skip to main content</a>
+  <div id="rxDrawerBackdrop" class="rx-drawer-backdrop no-print"></div>
+
+  <div class="rx-app">
+    <aside id="rxSidebar" class="rx-sidebar no-print" aria-label="Portal navigation">
+      <div class="rx-brand">
+        <img src="assets/logo.png" alt="RosterX logo" class="rx-brand-logo" />
+        <div class="rx-brand-text">
+          <span class="rx-brand-name">RosterX</span>
+          <span class="rx-brand-badge">Team Portal</span>
+        </div>
+      </div>
+
+      <nav class="rx-nav-group" aria-label="Main tabs">
+        <div class="rx-nav-list" id="rxPrimaryNavList"></div>
+      </nav>
+
+      <div class="rx-nav-group">
+        <div class="rx-nav-group-label">Quick Access</div>
+        <button type="button" class="rx-nav-item rx-pressable" data-more-shortcut="leaves">
+          <i class="ph ph-calendar-check" aria-hidden="true"></i>
+          <span>Leave Requests</span>
+          <span class="rx-nav-badge hidden" data-leave-badge></span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-more-shortcut="swaps">
+          <i class="ph ph-arrows-left-right" aria-hidden="true"></i>
+          <span>Swaps Ledger</span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-more-shortcut="credentials">
+          <i class="ph ph-key" aria-hidden="true"></i>
+          <span>Credential Tracker</span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-more-shortcut="myteam">
+          <i class="ph ph-identification-badge" aria-hidden="true"></i>
+          <span>My Team</span>
+        </button>
+        <button type="button" class="rx-nav-item rx-pressable" data-more-shortcut="settings">
+          <i class="ph ph-gear" aria-hidden="true"></i>
+          <span>Preferences</span>
+        </button>
+      </div>
+
+      <div class="rx-sidebar-spacer"></div>
+
+      <!-- Engineer Live Current/Next Shift Countdown Card -->
+      <div class="rx-status-card" aria-live="polite">
+        <div class="rx-status-card-head">
+          <span class="rx-status-card-icon"><i class="ph ph-clock" aria-hidden="true"></i></span>
+          <span class="rx-status-card-pill">
+            <span id="rxShiftDot" class="rx-status-dot is-unavailable"></span>
+            <span id="rxShiftPill">Loading…</span>
+          </span>
+        </div>
+        <div class="rx-status-card-title" id="rxShiftTitle">Current / Next Shift</div>
+        <div class="rx-status-card-meta" id="rxShiftMeta" style="white-space:pre-line;">Checking live IST roster…</div>
+        <button type="button" id="btnShiftCardAction" class="rx-status-card-btn rx-pressable">
+          Open Schedule
+        </button>
+      </div>
+    </aside>
+
+    <div class="rx-main-wrap">
+      <div id="rxOfflineBanner" class="hidden"></div>
+      <div id="rxInstallBanner" class="hidden"></div>
+
+      <header class="rx-topbar no-print">
+        <div class="rx-topbar-left">
+          <button type="button" id="rxMobileMenuBtn" class="rx-mobile-menu-btn rx-pressable" aria-label="Open menu">
+            <i class="ph ph-list" aria-hidden="true"></i>
+          </button>
+          <div class="rx-page-title-wrap">
+            <h1 class="rx-page-title" id="rxPageTitle">My Shift Dashboard</h1>
+            <p class="rx-page-subtitle" id="rxPageSubtitle">Live IST schedule</p>
+          </div>
+        </div>
+        <div class="rx-topbar-right">
+          <button type="button" id="btnHeaderRefresh" class="rx-btn rx-btn-icon rx-pressable" aria-label="Refresh schedule" title="Refresh">
+            <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
+          </button>
+          <button type="button" id="btnThemeToggle" data-theme-toggle class="rx-btn rx-btn-icon rx-pressable" aria-label="Switch theme">
+            <i class="ph ph-sun" aria-hidden="true"></i>
+          </button>
+          <button type="button" id="btnProfileMenu" class="rx-profile-pill rx-pressable" aria-label="My profile">
+            <span class="rx-avatar" id="rxProfileAvatar">ME</span>
+            <span class="rx-profile-meta">
+              <span class="rx-profile-name" id="rxProfileName">Member</span>
+              <span class="rx-profile-role" id="rxProfileRole">ENGINEER</span>
+            </span>
+          </button>
+        </div>
+      </header>
+
+      <main id="rxMainContent" class="rx-content">
+        <section id="panel_dashboard" class="rx-tab-panel" aria-label="Shift Dashboard"></section>
+        <section id="panel_team_shifts" class="rx-tab-panel hidden" aria-label="Team Shifts"></section>
+        <section id="panel_my_calendar" class="rx-tab-panel hidden" aria-label="My Calendar"></section>
+        <section id="panel_broadcast" class="rx-tab-panel hidden" aria-label="Broadcast"></section>
+        <section id="panel_month_roster" class="rx-tab-panel hidden" aria-label="Month Roster"></section>
+        <section id="panel_more" class="rx-tab-panel hidden" aria-label="More Hub"></section>
+      </main>
+    </div>
+  </div>
+
+  <nav class="rx-bottom-dock no-print" aria-label="Mobile navigation">
+    <div class="rx-dock-inner" id="rxDockInner"></div>
+  </nav>
+
+  <script type="module" src="js/portalApp.js"></script>
+</body>
+</html>
