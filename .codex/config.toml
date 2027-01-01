@@ -1,0 +1,15 @@
+# Development only. See docs/android-mcp.md before trusting the checkout.
+[mcp_servers.stitch]
+url = "https://stitch.googleapis.com/mcp"
+env_http_headers = { "X-Goog-Api-Key" = "STITCH_API_KEY" }
+required = false
+default_tools_approval_mode = "prompt"
+
+[mcp_servers.mobile-mcp]
+command = "npx"
+args = ["-y", "@mobilenext/mobile-mcp@1.0.25"]
+env = { MOBILEMCP_DISABLE_TELEMETRY = "1" }
+startup_timeout_sec = 120
+required = false
+default_tools_approval_mode = "prompt"
+enabled_tools = ["mobile_list_available_devices", "mobile_list_elements_on_screen", "mobile_take_screenshot"]
