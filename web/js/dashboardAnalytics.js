@@ -2,16 +2,26 @@
  * RosterX — Admin Dashboard Analytics & Inline SVG Visualizations
  *
  * Zero-dependency ES module deriving 100% real telemetry from active RosterX
- * roster arrays, engineer records, and rule audit state. Uses IST date helpers
- * from dateUtils.js and obeys prefers-reduced-motion.
+ * roster arrays, engineer records, and daily coverage verification rules:
+ * - OK (Emerald #10b981): >=1 NS (cap 1), >=1 FS, >=1 SS, >=2 of FG/G/SG
+ * - Minor (Amber #f59e0b): NS/FS/SS met with only 1 FG/G/SG, OR NS > 1
+ * - Issue (Red #ef4444): Missing NS, FS, or SS, OR 0 of FG/G/SG
  */
 
 import { daysInMonth, getIstNow, monthLabel, parsePeriodKey } from './dateUtils.js';
 
 const MORNING_CODES = new Set(['FS', 'FG', 'G', 'SG']);
+const OTHER_DAY_CODES = new Set(['FG', 'G', 'SG']);
 const AFTERNOON_CODES = new Set(['SS']);
 const NIGHT_CODES = new Set(['NS']);
 const LEAVE_CODES = new Set(['L', 'LEAVE', 'SL', 'CL', 'EL', 'PL']);
+
+export const STATUS_COLORS = {
+  ok: '#10b981',     // Emerald
+  minor: '#f59e0b',  // Amber
+  issue: '#ef4444',  // Red
+  off: '#f97316'     // Orange (Off / Leave / SW*)
+};
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
@@ -35,7 +45,76 @@ function classifyShift(raw) {
 }
 
 /**
- * Derive the 5 real KPI metrics from live RosterX state.
+ * Evaluate a single day's Day + Night NOC coverage status.
+ * Rule: >=1 NS (cap 1), >=1 FS, >=1 SS, and >=2 other Day (FG / G / SG).
+ */
+export function evaluateDayCoverage({ fs = 0, fg = 0, g = 0, sg = 0, ss = 0, night = 0 } = {}) {
+  const otherDay = fg + g + sg;
+  const missingCritical = [];
+  if (night < 1) missingCritical.push('NS');
+  if (fs < 1) missingCritical.push('FS');
+  if (ss < 1) missingCritical.push('SS');
+  if (otherDay < 1) missingCritical.push('FG/G/SG');
+
+  if (missingCritical.length > 0) {
+    return {
+      status: 'issue',
+      color: STATUS_COLORS.issue,
+      label: 'Issue',
+      reason: `Missing ${missingCritical.join(', ')}`
+    };
+  }
+
+  const minorNotes = [];
+  if (otherDay === 1) minorNotes.push('Only 1 FG/G/SG');
+  if (night > 1) minorNotes.push(`${night} NS (cap 1)`);
+
+  if (minorNotes.length > 0) {
+    return {
+      status: 'minor',
+      color: STATUS_COLORS.minor,
+      label: 'Minor',
+      reason: minorNotes.join(' · ')
+    };
+  }
+
+  return {
+    status: 'ok',
+    color: STATUS_COLORS.ok,
+    label: 'OK',
+    reason: 'All coverage targets met'
+  };
+}
+
+/**
+ * Count shift codes for a single day index across the roster.
+ */
+function countDayShifts(roster, idx) {
+  let fs = 0, fg = 0, g = 0, sg = 0, ss = 0, night = 0, offLeave = 0;
+  (roster || []).forEach(eng => {
+    const code = String(eng.shifts && eng.shifts[idx] !== undefined ? eng.shifts[idx] : '').trim().toUpperCase();
+    if (!code) return;
+    if (code === 'FS') fs += 1;
+    else if (code === 'FG') fg += 1;
+    else if (code === 'G') g += 1;
+    else if (code === 'SG') sg += 1;
+    else if (code === 'SS') ss += 1;
+    else if (code === 'NS') night += 1;
+    else if (LEAVE_CODES.has(code) || code === 'OFF' || code.startsWith('SW')) offLeave += 1;
+    else if (OTHER_DAY_CODES.has(code)) g += 1;
+    else fg += 1;
+  });
+  const otherDay = fg + g + sg;
+  const dayDesk = fs + otherDay + ss;
+  return {
+    fs, fg, g, sg, ss, night, offLeave, otherDay, dayDesk,
+    total: dayDesk + night + offLeave,
+    verification: evaluateDayCoverage({ fs, fg, g, sg, ss, night })
+  };
+}
+
+/**
+ * Derive the 5 real KPI metrics synced with the daily coverage verification rule.
  */
 export function computeDashboardKpis({
   gridRoster = [],
@@ -61,50 +140,43 @@ export function computeDashboardKpis({
 
   const resignedCount = Math.max(0, totalEngineers - activeEngineers);
 
-  let dayToday = 0;
-  let nightToday = 0;
-  let offToday = 0;
-  let assignedToday = 0;
-
-  rosterForToday.forEach(eng => {
-    const raw = eng.shifts && eng.shifts[dIdx] !== undefined ? eng.shifts[dIdx] : '';
-    const cat = classifyShift(raw);
-    if (cat === 'empty') return;
-    assignedToday += 1;
-    if (cat === 'morning' || cat === 'afternoon') dayToday += 1;
-    else if (cat === 'night') nightToday += 1;
-    else offToday += 1;
-  });
-
+  const todayCounts = countDayShifts(rosterForToday, dIdx);
+  const dayToday = todayCounts.dayDesk;
+  const nightToday = todayCounts.night;
+  const offToday = todayCounts.offLeave;
+  const assignedToday = todayCounts.total;
   const onDutyToday = dayToday + nightToday;
+
+  const effectiveDays = Math.max(1, totalDays || 30);
+  const hasMonthShifts = rosterForMonth.some(
+    e => Array.isArray(e.shifts) && e.shifts.some(s => String(s || '').trim() !== '')
+  );
+
+  let okDays = 0;
+  let minorDays = 0;
+  let issueDays = 0;
+  let nightMonthTotal = 0;
+
+  if (hasMonthShifts) {
+    for (let day = 1; day <= effectiveDays; day++) {
+      const c = countDayShifts(rosterForMonth, day - 1);
+      nightMonthTotal += c.night;
+      if (c.verification.status === 'ok') okDays += 1;
+      else if (c.verification.status === 'minor') minorDays += 1;
+      else issueDays += 1;
+    }
+  }
 
   const nightViolations = auditState?.nightViolations?.length || 0;
   const deskViolations = auditState?.deskViolations?.length || 0;
   const fatigueViolations = auditState?.fatigueViolations?.length || 0;
-  const violationCount = nightViolations + deskViolations + fatigueViolations;
 
-  // Compliance ratio: % of days in the active month with zero night/desk violations
-  const violatedDays = new Set();
-  if (auditState) {
-    [...(auditState.nightViolations || []), ...(auditState.deskViolations || [])].forEach(v => {
-      if (v && v.day) violatedDays.add(Number(v.day));
-    });
-  }
-  const hasMonthShifts = rosterForMonth.some(
-    e => Array.isArray(e.shifts) && e.shifts.some(s => String(s || '').trim() !== '')
-  );
-  const effectiveDays = Math.max(1, totalDays || 30);
+  // Compliance % synced to daily coverage verification (OK days / total days)
   const compliancePct = hasMonthShifts
-    ? Math.max(0, Math.min(100, Math.round(((effectiveDays - violatedDays.size) / effectiveDays) * 1000) / 10))
+    ? Math.max(0, Math.min(100, Math.round((okDays / effectiveDays) * 1000) / 10))
     : null;
 
-  let nightMonthTotal = 0;
-  rosterForMonth.forEach(eng => {
-    const shifts = Array.isArray(eng.shifts) ? eng.shifts : [];
-    for (let i = 0; i < Math.min(shifts.length, effectiveDays); i++) {
-      if (classifyShift(shifts[i]) === 'night') nightMonthTotal += 1;
-    }
-  });
+  const coverageIssuesTotal = issueDays + minorDays;
   const nightAvgPerEng = rosterForMonth.length > 0
     ? Math.round((nightMonthTotal / rosterForMonth.length) * 10) / 10
     : 0;
@@ -120,19 +192,22 @@ export function computeDashboardKpis({
     offToday,
     assignedToday,
     compliancePct,
-    violationCount,
+    compliantDays: okDays,
+    minorDays,
+    issueDays,
+    violationCount: coverageIssuesTotal,
     nightViolations,
     deskViolations,
     fatigueViolations,
     nightMonthTotal,
     nightAvgPerEng,
-    compliantDays: Math.max(0, effectiveDays - violatedDays.size),
     totalDays: effectiveDays
   };
 }
 
 /**
- * Derive daily coverage trend points for 7d, 14d, or full Month.
+ * Derive daily coverage trend points for 7d, 14d, or full Month,
+ * each tagged with exact coverage verification status (ok | minor | issue).
  */
 export function computeCoverageSeries({
   roster = [],
@@ -159,25 +234,11 @@ export function computeCoverageSeries({
 
   const points = [];
   for (let day = startDay; day <= endDay; day++) {
-    const idx = day - 1;
-    let dayDesk = 0;
-    let night = 0;
-    let offLeave = 0;
-
-    (roster || []).forEach(eng => {
-      const cat = classifyShift(eng.shifts && eng.shifts[idx]);
-      if (cat === 'morning' || cat === 'afternoon') dayDesk += 1;
-      else if (cat === 'night') night += 1;
-      else if (cat === 'off' || cat === 'leave') offLeave += 1;
-    });
-
+    const counts = countDayShifts(roster, day - 1);
     points.push({
       day,
       label: `${String(day).padStart(2, '0')} ${shortMonth}`.trim(),
-      dayDesk,
-      night,
-      offLeave,
-      total: dayDesk + night + offLeave
+      ...counts
     });
   }
   return points;
@@ -287,8 +348,11 @@ function buildSmoothPath(coords, yMin, yMax) {
 }
 
 /**
- * Render the Daily Coverage Trend dual-series spline SVG chart with interactive
- * hover/focus tooltip and accessible hidden data table alternative.
+ * Render the Daily Coverage Trend SVG chart:
+ * - Day Coverage line uses horizontal linearGradient colored by day status
+ *   (Emerald = OK, Amber = Minor, Red = Issue) + matching dots per day.
+ * - Off / Leave / SW* line uses crisp Orange (#f97316) with soft fill.
+ * - Tooltip shows exact status badge, reason, and FS / FG·G·SG / SS / NS breakdown.
  */
 export function renderCoverageTrendChart(container, series, { periodTitle = 'Active Month' } = {}) {
   if (!container) return;
@@ -305,10 +369,10 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
   }
 
   const width = 920;
-  const height = 250;
+  const height = 256;
   const padL = 36;
-  const padR = 16;
-  const padT = 16;
+  const padR = 18;
+  const padT = 18;
   const padB = 34;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
@@ -332,6 +396,24 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
   const dayArea = `${dayLine} L ${dayCoords[dayCoords.length - 1].x.toFixed(1)} ${yBottom.toFixed(1)} L ${dayCoords[0].x.toFixed(1)} ${yBottom.toFixed(1)} Z`;
   const offArea = `${offLine} L ${offCoords[offCoords.length - 1].x.toFixed(1)} ${yBottom.toFixed(1)} L ${offCoords[0].x.toFixed(1)} ${yBottom.toFixed(1)} Z`;
 
+  // Horizontal gradient stops mapped to each day's exact verification status
+  const strokeStops = series.map((p, i) => {
+    const pct = series.length <= 1 ? 0 : ((i / (series.length - 1)) * 100);
+    return `<stop offset="${pct.toFixed(2)}%" stop-color="${p.verification.color}" />`;
+  }).join('');
+
+  const areaStops = series.map((p, i) => {
+    const pct = series.length <= 1 ? 0 : ((i / (series.length - 1)) * 100);
+    return `<stop offset="${pct.toFixed(2)}%" stop-color="${p.verification.color}" stop-opacity="0.18" />`;
+  }).join('');
+
+  // Status dots on the Day curve so every OK / Minor / Issue day is unmistakably clear
+  const statusDots = dayCoords.map(pt => {
+    const isWarn = pt.p.verification.status !== 'ok';
+    const r = isWarn ? 3.8 : 2.5;
+    return `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${r}" fill="${pt.p.verification.color}" stroke="#ffffff" stroke-width="${isWarn ? 1.5 : 1}" />`;
+  }).join('');
+
   const gridLines = Array.from({ length: yTicks + 1 }, (_, i) => {
     const val = Math.round((yMax / yTicks) * i);
     const y = yOf(val);
@@ -347,13 +429,15 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
     return `<text x="${xOf(i).toFixed(1)}" y="${height - 10}" text-anchor="middle" class="rx-trend-axis-text">${escapeHtml(p.label)}</text>`;
   }).join('');
 
+  const okCount = series.filter(p => p.verification.status === 'ok').length;
+  const minorCount = series.filter(p => p.verification.status === 'minor').length;
+  const issueCount = series.filter(p => p.verification.status === 'issue').length;
+
   const tableRows = series.map(p => (
-    `<tr><td>${escapeHtml(p.label)}</td><td>${p.dayDesk}</td><td>${p.offLeave}</td><td>${p.night}</td></tr>`
+    `<tr><td>${escapeHtml(p.label)}</td><td>${p.dayDesk}</td><td>${p.offLeave}</td><td>${p.night}</td><td>${escapeHtml(p.verification.label)}: ${escapeHtml(p.verification.reason)}</td></tr>`
   )).join('');
 
-  const maxDay = Math.max(...series.map(p => p.dayDesk));
-  const minDay = Math.min(...series.map(p => p.dayDesk));
-  const ariaSummary = `Daily coverage trend for ${periodTitle}: Day Desk ranges from ${minDay} to ${maxDay} engineers across ${series.length} days.`;
+  const ariaSummary = `Daily coverage verification for ${periodTitle}: ${okCount} OK, ${minorCount} minor, and ${issueCount} issue days. Off/Leave/SW* shown in orange.`;
 
   container.innerHTML = `
     <figure class="rx-trend-figure">
@@ -361,35 +445,46 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
       <div class="rx-trend-svg-wrap" data-rx-trend-wrap>
         <svg class="rx-trend-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(ariaSummary)}" preserveAspectRatio="xMidYMid meet">
           <defs>
-            <linearGradient id="rxDayAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="var(--nm-accent)" stop-opacity="0.24" />
-              <stop offset="100%" stop-color="var(--nm-accent)" stop-opacity="0.01" />
+            <linearGradient id="rxDayStatusStroke" x1="${padL}" y1="0" x2="${width - padR}" y2="0" gradientUnits="userSpaceOnUse">
+              ${strokeStops}
             </linearGradient>
-            <linearGradient id="rxOffAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#10b981" stop-opacity="0.20" />
-              <stop offset="100%" stop-color="#10b981" stop-opacity="0.01" />
+            <linearGradient id="rxDayStatusArea" x1="${padL}" y1="0" x2="${width - padR}" y2="0" gradientUnits="userSpaceOnUse">
+              ${areaStops}
+            </linearGradient>
+            <linearGradient id="rxDayVertMask" x1="0" y1="${padT}" x2="0" y2="${yBottom}" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06" />
+            </linearGradient>
+            <mask id="rxDayFadeMask">
+              <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="url(#rxDayVertMask)" />
+            </mask>
+            <linearGradient id="rxOffOrangeGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f97316" stop-opacity="0.22" />
+              <stop offset="100%" stop-color="#f97316" stop-opacity="0.01" />
             </linearGradient>
           </defs>
           ${gridLines}
-          <path d="${offArea}" fill="url(#rxOffAreaGrad)" />
-          <path d="${dayArea}" fill="url(#rxDayAreaGrad)" />
-          <path d="${offLine}" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="${dayLine}" fill="none" stroke="var(--nm-accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-          <line data-rx-crosshair x1="0" y1="${padT}" x2="0" y2="${yBottom}" stroke="var(--nm-accent)" stroke-opacity="0.35" stroke-dasharray="3 3" visibility="hidden" />
-          <circle data-rx-dot-day r="4.5" fill="var(--nm-accent)" stroke="#ffffff" stroke-width="2" visibility="hidden" />
-          <circle data-rx-dot-off r="4.5" fill="#10b981" stroke="#ffffff" stroke-width="2" visibility="hidden" />
+          <path d="${offArea}" fill="url(#rxOffOrangeGrad)" />
+          <path d="${dayArea}" fill="url(#rxDayStatusArea)" mask="url(#rxDayFadeMask)" />
+          <path d="${offLine}" fill="none" stroke="${STATUS_COLORS.off}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="${dayLine}" fill="none" stroke="url(#rxDayStatusStroke)" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round" />
+          ${statusDots}
+          <line data-rx-crosshair x1="0" y1="${padT}" x2="0" y2="${yBottom}" stroke="var(--nm-text-muted)" stroke-opacity="0.45" stroke-dasharray="3 3" visibility="hidden" />
+          <circle data-rx-dot-day r="5.5" fill="${STATUS_COLORS.ok}" stroke="#ffffff" stroke-width="2" visibility="hidden" />
+          <circle data-rx-dot-off r="4.5" fill="${STATUS_COLORS.off}" stroke="#ffffff" stroke-width="2" visibility="hidden" />
           ${xLabels}
         </svg>
         <div class="rx-trend-tooltip" data-rx-tooltip aria-hidden="true"></div>
       </div>
       <div class="rx-trend-legend" aria-hidden="true">
-        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:var(--nm-accent);"></span>Day Desk (FS/FG/G/SG/SS)</span>
-        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:#10b981;"></span>Off / Leave (OFF/L/SW*)</span>
-        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:#6366f1;"></span>Night Shift (NS) in tooltip</span>
+        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:${STATUS_COLORS.ok};"></span>Day OK (${okCount})</span>
+        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:${STATUS_COLORS.minor};"></span>Minor (${minorCount})</span>
+        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:${STATUS_COLORS.issue};"></span>Issue (${issueCount})</span>
+        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:${STATUS_COLORS.off};"></span>Off / Leave / SW*</span>
       </div>
       <table class="rx-sr-only">
         <caption>Daily Coverage Breakdown — ${escapeHtml(periodTitle)}</caption>
-        <thead><tr><th>Date</th><th>Day Desk</th><th>Off or Leave</th><th>Night Shift</th></tr></thead>
+        <thead><tr><th>Date</th><th>Day Desk</th><th>Off/Leave/SW*</th><th>Night Shift</th><th>Verification</th></tr></thead>
         <tbody>${tableRows}</tbody>
       </table>
     </figure>
@@ -417,29 +512,39 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
     const oPt = offCoords[clamped];
     if (!dPt || !oPt) return;
 
+    const p = dPt.p;
+    const v = p.verification;
+
     crosshair?.setAttribute('x1', dPt.x.toFixed(1));
     crosshair?.setAttribute('x2', dPt.x.toFixed(1));
     crosshair?.setAttribute('visibility', 'visible');
 
     dotDay?.setAttribute('cx', dPt.x.toFixed(1));
     dotDay?.setAttribute('cy', dPt.y.toFixed(1));
+    dotDay?.setAttribute('fill', v.color);
     dotDay?.setAttribute('visibility', 'visible');
 
     dotOff?.setAttribute('cx', oPt.x.toFixed(1));
     dotOff?.setAttribute('cy', oPt.y.toFixed(1));
     dotOff?.setAttribute('visibility', 'visible');
 
-    const p = dPt.p;
     tooltip.innerHTML = `
-      <div style="font-weight:800;margin-bottom:4px;">${escapeHtml(p.label)}</div>
-      <div style="display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;">
-        <span style="color:var(--nm-accent);font-weight:700;">Day Desk</span><strong>${p.dayDesk}</strong>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+        <strong>${escapeHtml(p.label)}</strong>
+        <span style="padding:1px 6px;border-radius:9999px;font-size:10px;font-weight:800;color:#fff;background:${v.color};">${escapeHtml(v.label)}</span>
       </div>
+      <div style="font-size:10px;color:var(--nm-text-muted);margin-bottom:5px;">${escapeHtml(v.reason)}</div>
       <div style="display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;">
-        <span style="color:#059669;font-weight:700;">Off / Leave</span><strong>${p.offLeave}</strong>
+        <span style="color:${v.color};font-weight:700;">Day Desk</span><strong>${p.dayDesk}</strong>
+      </div>
+      <div style="font-size:10px;color:var(--nm-text-muted);font-variant-numeric:tabular-nums;margin-bottom:2px;">
+        FS ${p.fs} · FG/G/SG ${p.otherDay} · SS ${p.ss}
       </div>
       <div style="display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;">
         <span style="color:#6366f1;font-weight:700;">Night (NS)</span><strong>${p.night}</strong>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;">
+        <span style="color:${STATUS_COLORS.off};font-weight:700;">Off / L / SW*</span><strong>${p.offLeave}</strong>
       </div>
     `;
 

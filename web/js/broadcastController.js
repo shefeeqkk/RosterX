@@ -302,6 +302,35 @@ export class BroadcastController {
     this.renderRecipientChips();
   }
 
+  prefillEmailRecipients(targetUsers = [], { subject = '', message = '' } = {}) {
+    const active = this.getActiveEngineers();
+    const matchKeys = new Set();
+    (targetUsers || []).forEach(u => {
+      const uname = String(u.username || '').trim().toLowerCase();
+      const email = String(u.email || '').trim().toLowerCase();
+      const found = active.find(eng => {
+        const eu = String(eng.username || '').trim().toLowerCase();
+        const ee = String(eng.email || '').trim().toLowerCase();
+        return (uname && eu === uname) || (email && ee === email) || (u.id && String(eng.id) === String(u.id));
+      });
+      if (found) {
+        matchKeys.add(this.getEngineerKey(found));
+      }
+    });
+
+    this.selectedEngineerIds = matchKeys;
+    this.setAudienceMode(matchKeys.size > 0 ? 'specific' : 'everyone');
+    this.renderRecipientChips();
+
+    if (this.dom.channelEmail) this.dom.channelEmail.checked = true;
+    if (this.dom.titleInput && subject) this.dom.titleInput.value = subject;
+    if (this.dom.messageInput && message) {
+      this.dom.messageInput.value = message;
+      if (this.dom.charCountEl) this.dom.charCountEl.textContent = `${message.length} / 1000`;
+    }
+    this.updatePreview();
+  }
+
   filterRecipientChips(query) {
     const q = (query || '').trim().toLowerCase();
     const chips = this.dom.recipientChipsContainer?.querySelectorAll('.recipient-chip');

@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.20.0"
-SERVER_BUILD_CODE = 278
+SERVER_VERSION = "2.21.0"
+SERVER_BUILD_CODE = 279
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -127,6 +127,77 @@ def detect_client_platform(headers) -> str:
     if "okhttp" in ua or "com.rosterx" in ua:
         return "Android App"
     return "Web Portal"
+
+_USER_DEVICE_LAST_WRITE = {}
+
+def detect_device_platform(headers) -> str:
+    """Classify client into Android, iOS, PWA, or Web for the Users & Devices panel."""
+    if not headers:
+        return "Web"
+    explicit = str(headers.get("X-Client-Platform") or "").strip().lower()
+    if explicit == "android":
+        return "Android"
+    if explicit == "ios":
+        return "iOS"
+    if explicit == "pwa":
+        return "PWA"
+    if explicit == "web":
+        return "Web"
+    if headers.get("X-Device-Info"):
+        return "Android"
+    ua = str(headers.get("User-Agent") or "").lower()
+    if "okhttp" in ua or "com.rosterx" in ua:
+        return "Android"
+    if "iphone" in ua or "ipad" in ua or "ipod" in ua:
+        return "iOS"
+    return "Web"
+
+def extract_app_version(headers) -> str:
+    """Return reported client semver from X-App-Version header, or empty string if absent."""
+    if not headers:
+        return ""
+    ver = str(headers.get("X-App-Version") or "").strip()
+    if ver and re.match(r"^[0-9]+\.[0-9]+(?:\.[0-9]+)?", ver):
+        return ver[:24]
+    return ""
+
+def upsert_user_device(username, name, role, headers, email="", phone="", force=False):
+    """Persist per-user/per-device telemetry in Atlas user_devices (throttled every 5 min)."""
+    if ATLAS_DB is None or not username:
+        return
+    try:
+        uname = str(username).strip().lower()
+        dev = parse_device_info(headers)
+        plat = detect_device_platform(headers)
+        ver = extract_app_version(headers)
+        now_ts = time.time()
+        cache_key = (uname, dev, plat, ver)
+        if not force and (now_ts - _USER_DEVICE_LAST_WRITE.get(cache_key, 0)) < 300:
+            return
+        _USER_DEVICE_LAST_WRITE[cache_key] = now_ts
+        device_key = f"{plat.lower()}::{dev[:80].lower()}"
+        doc_set = {
+            "username": str(username).strip(),
+            "name": str(name or username).strip(),
+            "role": str(role or "engineer").strip().lower(),
+            "platform": plat,
+            "device": dev,
+            "last_seen": now_ts,
+            "last_seen_iso": datetime.now(timezone.utc).isoformat(),
+        }
+        if email:
+            doc_set["email"] = str(email).strip()
+        if phone:
+            doc_set["phone"] = str(phone).strip()
+        if ver:
+            doc_set["app_version"] = ver
+        ATLAS_DB["user_devices"].update_one(
+            {"username_lower": uname, "device_key": device_key},
+            {"$set": {**doc_set, "username_lower": uname, "device_key": device_key}},
+            upsert=True,
+        )
+    except Exception:
+        pass
 
 def parse_device_info(headers) -> str:
     """Parse HTTP headers into a concise, human-readable device/platform string."""
@@ -4740,7 +4811,18 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 token = urllib.parse.unquote(match.group(1).strip())
         if not token:
             return None
-        return verify_jwt(token)
+        claims = verify_jwt(token)
+        if claims and claims.get("username"):
+            upsert_user_device(
+                claims.get("username"),
+                claims.get("full_name") or claims.get("name") or claims.get("username"),
+                claims.get("role", "engineer"),
+                self.headers,
+                email=claims.get("email", ""),
+                phone=claims.get("phone", ""),
+                force=False,
+            )
+        return claims
 
     def require_auth(self, allowed_roles=None):
         """
@@ -4781,7 +4863,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
 
         self.send_header("Access-Control-Allow-Origin", allowed_origin)
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, User-Agent, Cache-Control, Pragma, X-Forwarded-For, X-Forwarded-Proto, CF-Connecting-IP")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, User-Agent, Cache-Control, Pragma, X-Forwarded-For, X-Forwarded-Proto, CF-Connecting-IP, X-App-Version, X-Client-Platform, X-Device-Info, X-Device-Model")
         self.send_header("Access-Control-Expose-Headers", "Authorization, Content-Length")
 
     def send_json_response(self, data, status_code=200, extra_headers=None):
@@ -5100,12 +5182,80 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
             if not audit_records and SERVER_AUDIT_LOGS:
                 audit_records = list(SERVER_AUDIT_LOGS)[:50]
 
+            users_devices = []
+            if ATLAS_DB is not None:
+                try:
+                    eng_docs = list(ATLAS_DB["engineers"].find({}, {"_id": 0, "password_hash": 0, "password": 0, "fcm_tokens": 0}))
+                    eng_by_uname = {}
+                    for ed in eng_docs:
+                        uk = str(ed.get("username") or "").strip().lower()
+                        if uk:
+                            eng_by_uname[uk] = ed
+
+                    # Fallback lookup from recent audit_logs for device/timestamp when user_devices not populated yet
+                    latest_audit_by_uname = {}
+                    for rec in audit_records:
+                        uk = str(rec.get("username") or "").strip().lower()
+                        if uk and uk not in latest_audit_by_uname:
+                            latest_audit_by_uname[uk] = rec
+
+                    seen_unames = set()
+                    if "user_devices" in ATLAS_DB.list_collection_names():
+                        dev_docs = list(ATLAS_DB["user_devices"].find({}, {"_id": 0}).sort("last_seen", -1).limit(500))
+                        for dd in dev_docs:
+                            uk = str(dd.get("username_lower") or dd.get("username") or "").strip().lower()
+                            eng = eng_by_uname.get(uk, {})
+                            seen_unames.add(uk)
+                            users_devices.append({
+                                "id": eng.get("id") or eng.get("engineer_id") or dd.get("username") or "",
+                                "username": dd.get("username") or eng.get("username") or "",
+                                "name": to_proper_name(eng.get("full_name") or eng.get("name") or dd.get("name") or dd.get("username") or ""),
+                                "email": str(eng.get("email") or dd.get("email") or "").strip(),
+                                "phone": str(eng.get("phone") or dd.get("phone") or "").strip(),
+                                "role": str(eng.get("role") or dd.get("role") or "engineer").strip().lower(),
+                                "status": str(eng.get("status") or "Active").strip(),
+                                "platform": str(dd.get("platform") or "Web").strip(),
+                                "device": str(dd.get("device") or "Unknown Device").strip(),
+                                "app_version": str(dd.get("app_version") or "").strip(),
+                                "last_seen": dd.get("last_seen") or 0,
+                                "last_seen_iso": str(dd.get("last_seen_iso") or "").strip(),
+                            })
+
+                    for uk, eng in eng_by_uname.items():
+                        if uk in seen_unames:
+                            continue
+                        arec = latest_audit_by_uname.get(uk, {})
+                        raw_plat = str(eng.get("platform") or arec.get("platform") or "").strip().lower()
+                        plat_norm = "Android" if "android" in raw_plat else ("iOS" if "ios" in raw_plat else ("PWA" if "pwa" in raw_plat else "Web"))
+                        dev_str = str(arec.get("device") or (arec.get("details") or {}).get("device") or "").strip() or "—"
+                        last_ts = eng.get("last_active") or arec.get("timestamp") or 0
+                        users_devices.append({
+                            "id": eng.get("id") or eng.get("engineer_id") or eng.get("username") or "",
+                            "username": eng.get("username") or "",
+                            "name": to_proper_name(eng.get("full_name") or eng.get("name") or eng.get("username") or ""),
+                            "email": str(eng.get("email") or "").strip(),
+                            "phone": str(eng.get("phone") or "").strip(),
+                            "role": str(eng.get("role") or "engineer").strip().lower(),
+                            "status": str(eng.get("status") or "Active").strip(),
+                            "platform": plat_norm,
+                            "device": dev_str,
+                            "app_version": "",
+                            "last_seen": last_ts,
+                            "last_seen_iso": str(arec.get("datetime") or "").strip(),
+                        })
+
+                    users_devices.sort(key=lambda r: float(r.get("last_seen") or 0), reverse=True)
+                except Exception as e_ud:
+                    print(f"  [USERS DEVICES TELEMETRY ERROR] {e_ud}")
+
             self.send_json_response({
                 "success": True,
                 "data": {
                     "total_engineers": total_engineers,
+                    "latest_version": SERVER_VERSION,
                     "platform_breakdown": platform_counts,
                     "active_windows": active_windows,
+                    "users_devices": users_devices,
                     "recent_audit_log": audit_records,
                     "timestamp": time.time()
                 }
@@ -6596,6 +6746,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                         platform_client = detect_client_platform(self.headers)
                         device_client = parse_device_info(self.headers)
                         record_audit_event(user_payload.get("name"), user_payload.get("username"), user_payload.get("role"), platform_client, "User Sign-In", details={"device": device_client}, device=device_client)
+                        upsert_user_device(user_payload.get("username"), user_payload.get("name"), user_payload.get("role"), self.headers, email=user_payload.get("email", ""), phone=user_payload.get("phone", ""), force=True)
                         if ATLAS_DB is not None:
                             try:
                                 ATLAS_DB["engineers"].update_one(
@@ -6641,6 +6792,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     platform_client = detect_client_platform(self.headers)
                     device_client = parse_device_info(self.headers)
                     record_audit_event(user_payload.get("name"), user_payload.get("username"), user_payload.get("role"), platform_client, "User Sign-In", details={"device": device_client}, device=device_client)
+                    upsert_user_device(user_payload.get("username"), user_payload.get("name"), user_payload.get("role"), self.headers, email=user_payload.get("email", ""), phone=user_payload.get("phone", ""), force=True)
                     if ATLAS_DB is not None:
                         try:
                             ATLAS_DB["engineers"].update_one(
@@ -6699,6 +6851,7 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                 platform_client = detect_client_platform(self.headers)
                 device_client = parse_device_info(self.headers)
                 record_audit_event(user_payload.get("name"), user_payload.get("username"), user_payload.get("role"), platform_client, "User Sign-In", details={"device": device_client}, device=device_client)
+                upsert_user_device(user_payload.get("username"), user_payload.get("name"), user_payload.get("role"), self.headers, email=user_payload.get("email", ""), phone=user_payload.get("phone", ""), force=True)
                 self.send_json_response({
                     "success": True,
                     "user": user_payload,

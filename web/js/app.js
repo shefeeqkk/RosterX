@@ -102,7 +102,8 @@ import {
   animateCountUp,
   renderCoverageTrendChart,
   renderWorkloadMatrix
-} from './dashboardAnalytics.js?v=2.20.0';
+} from './dashboardAnalytics.js?v=2.21.0';
+import { UsersPanelController } from './usersPanel.js?v=2.21.0';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -1067,6 +1068,22 @@ class RosterXApp {
     this.mountAdminAppearancePicker();
     this.bindAdminHubSwitcher();
 
+    const usersHost = document.getElementById('rxUsersPanelHost');
+    if (usersHost) {
+      this.usersPanel = new UsersPanelController({
+        container: usersHost,
+        onToast: (msg, type) => this.showToast(msg, type),
+        onEmailUsers: (users, opts) => {
+          this.switchTab('broadcast');
+          setTimeout(() => {
+            broadcastController.prefillEmailRecipients(users, opts);
+            this.showToast(`Pre-filled ${users.length} email recipient${users.length === 1 ? '' : 's'} in Broadcast Console.`);
+          }, 80);
+        }
+      });
+      this.usersPanel.mount();
+    }
+
     // 6. Deep-link routing parity (/open/roster, /open/notifications, /open/credentials, /open/profile)
     const deepLink = consumeDeepLinkHash();
     if (deepLink === 'roster') {
@@ -1276,9 +1293,20 @@ class RosterXApp {
 
     document.getElementById('btnTopAddEngineer')?.addEventListener('click', openAddEng);
     document.getElementById('btnSidebarAddEngineer')?.addEventListener('click', openAddEng);
-    document.getElementById('btnSidebarRunAudit')?.addEventListener('click', runAuditAction);
+    document.getElementById('btnSidebarServerMgmt')?.addEventListener('click', () => {
+      this.switchTab('diagnostics');
+      this.switchAdminHub('diagnostics');
+    });
+    document.getElementById('btnSidebarLeaveApprovals')?.addEventListener('click', () => {
+      this.switchTab('diagnostics');
+      this.switchAdminHub('leave_approvals');
+    });
+    document.getElementById('btnSidebarCredentials')?.addEventListener('click', () => {
+      this.switchTab('diagnostics');
+      this.switchAdminHub('credentials');
+    });
+    document.getElementById('btnMoreHubOpenUsers')?.addEventListener('click', () => this.switchTab('users'));
     document.getElementById('btnDashAuditCard')?.addEventListener('click', runAuditAction);
-    document.getElementById('btnSidebarEditRules')?.addEventListener('click', () => this.openConstraintsModal());
     document.getElementById('btnSidebarExportRoster')?.addEventListener('click', () => this.openExportModal());
     document.getElementById('btnDashExportCard')?.addEventListener('click', () => this.openExportModal());
     document.getElementById('btnDashRecoveryCard')?.addEventListener('click', () => this.openRecoveryModal());
@@ -1381,6 +1409,7 @@ class RosterXApp {
 
     const tabTitleMap = {
       dashboard: 'Dashboard',
+      users: 'Users',
       team: 'Register & Team',
       matrix: 'Roster Matrix',
       broadcast: 'Broadcast Console',
@@ -1388,6 +1417,7 @@ class RosterXApp {
     };
     const tabSubtitleMap = {
       dashboard: 'RosterX NOC Telemetry & Shift Coverage',
+      users: 'Contacts, devices, platforms & app versions',
       team: 'Engineer directory, roles & weekly-off lifecycle',
       matrix: 'Interactive monthly shift scheduling grid',
       broadcast: 'Multi-channel In-App, FCM Push & Email dispatch',
@@ -1441,6 +1471,8 @@ class RosterXApp {
 
     // Contextual refresh based on tab
     if (tabId === 'dashboard') {
+      this.refreshDashboardTelemetry();
+    } else if (tabId === 'users') {
       this.refreshDashboardTelemetry();
     } else if (tabId === 'matrix') {
       this.renderHeaders();
@@ -1566,6 +1598,13 @@ class RosterXApp {
 
         this._hasAuditStreamLoaded = true;
         this.renderAuditStream(userTel.recent_audit_log || []);
+
+        if (this.usersPanel) {
+          this.usersPanel.setData({
+            usersDevices: userTel.users_devices || [],
+            latestVersion: userTel.latest_version || ''
+          });
+        }
       }
 
       if (serverTel || userTel) {
@@ -1908,12 +1947,15 @@ class RosterXApp {
       kpiViolDelta.textContent = kpis.hasData && kpis.violationCount === 0 ? 'Clear' : '';
       kpiViolDelta.className = `rx-kpi-delta ${kpis.violationCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`;
     }
+    if (kpiCompEl && kpis.compliancePct !== null) {
+      if (kpiCompSub) kpiCompSub.textContent = `${kpis.compliantDays} of ${kpis.totalDays} days OK`;
+    }
     if (kpiViolSub) {
       kpiViolSub.textContent = !kpis.hasData
         ? 'No schedule loaded'
         : kpis.violationCount > 0
-          ? `NS ${kpis.nightViolations} · Desk ${kpis.deskViolations} · Rest ${kpis.fatigueViolations}`
-          : 'All NOC rules satisfied';
+          ? `${kpis.issueDays} issue · ${kpis.minorDays} minor days`
+          : 'All NS/FS/SS/Day targets met';
     }
     if (sbViolBadge) {
       if (kpis.hasData && kpis.violationCount > 0) {
@@ -1956,17 +1998,34 @@ class RosterXApp {
     const trendDayPill = document.getElementById('trendPillDayAvg');
     const trendOffPill = document.getElementById('trendPillOffAvg');
     const trendNsPill = document.getElementById('trendPillNightTotal');
+    const trendStatusPill = document.getElementById('trendPillCoverageStatus');
     if (series.length > 0 && series.some(p => p.total > 0)) {
       const avgDay = (series.reduce((s, p) => s + p.dayDesk, 0) / series.length).toFixed(1);
       const avgOff = (series.reduce((s, p) => s + p.offLeave, 0) / series.length).toFixed(1);
       const nsSum = series.reduce((s, p) => s + p.night, 0);
+      const issues = series.filter(p => p.verification.status === 'issue').length;
+      const minors = series.filter(p => p.verification.status === 'minor').length;
       if (trendDayPill) trendDayPill.textContent = `Avg Day: ${avgDay}`;
       if (trendOffPill) trendOffPill.textContent = `Avg Off/L: ${avgOff}`;
       if (trendNsPill) trendNsPill.textContent = `NS: ${nsSum}`;
+      if (trendStatusPill) {
+        trendStatusPill.classList.remove('hidden', 'rx-stat-pill--emerald', 'rx-stat-pill--amber', 'rx-stat-pill--rose', 'rx-stat-pill--slate');
+        if (issues > 0) {
+          trendStatusPill.classList.add('rx-stat-pill--rose');
+          trendStatusPill.textContent = `${issues} Issue · ${minors} Minor`;
+        } else if (minors > 0) {
+          trendStatusPill.classList.add('rx-stat-pill--amber');
+          trendStatusPill.textContent = `${minors} Minor`;
+        } else {
+          trendStatusPill.classList.add('rx-stat-pill--emerald');
+          trendStatusPill.textContent = 'All Days OK';
+        }
+      }
     } else {
       if (trendDayPill) trendDayPill.textContent = 'Avg Day: —';
       if (trendOffPill) trendOffPill.textContent = 'Avg Off/L: —';
       if (trendNsPill) trendNsPill.textContent = 'NS: —';
+      if (trendStatusPill) trendStatusPill.classList.add('hidden');
     }
 
     // Render Stacked Engineer Workload Matrix
@@ -2162,8 +2221,8 @@ class RosterXApp {
 
     // 1. Build & Architecture Specs
     const build = serverTel.build || {};
-    const versionStr = build.server_version || serverTel.version || '2.20.0';
-    const buildCode = build.build_code || 278;
+    const versionStr = build.server_version || serverTel.version || '2.21.0';
+    const buildCode = build.build_code || 279;
     const gitBranch = build.git_branch || 'main';
     const gitCommit = build.git_commit || 'HEAD';
     const deployEnv = build.deployed_environment || (serverTel.environment?.is_render ? 'Render Cloud Production' : 'Local Host');

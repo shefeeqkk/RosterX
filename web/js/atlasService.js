@@ -33,6 +33,14 @@ export class AtlasService {
               (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem(STORAGE_KEYS.AUTH_TOKEN) || sessionStorage.getItem('rosterx_token')));
     } catch (_) {}
     const headers = { 'Accept': 'application/json', ...extra };
+    if (typeof window !== 'undefined' && typeof navigator !== 'undefined') {
+      const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        || Boolean(navigator.standalone);
+      const ua = String(navigator.userAgent || '');
+      const isIos = /iPhone|iPad|iPod/i.test(ua);
+      headers['X-Client-Platform'] = isStandalone ? 'PWA' : (isIos ? 'iOS' : 'Web');
+      headers['X-App-Version'] = '2.21.0';
+    }
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }

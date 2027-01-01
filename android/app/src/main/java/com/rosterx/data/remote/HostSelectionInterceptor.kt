@@ -21,11 +21,13 @@ class HostSelectionInterceptor @Inject constructor(
 
         val reqBuilder = request.newBuilder()
 
-        // Attach device info header
+        // Attach device & version telemetry headers
         reqBuilder.header(
             "X-Device-Info",
             "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL} (Android ${android.os.Build.VERSION.RELEASE})"
         )
+        reqBuilder.header("X-Client-Platform", "Android")
+        reqBuilder.header("X-App-Version", com.rosterx.BuildConfig.VERSION_NAME)
 
         // 1. Attach authorization token if user is authenticated
         val token = sessionManager.getAuthToken()
