@@ -95,6 +95,14 @@ import {
   renderTeamDirectorySkeleton,
   renderRosterMatrixSkeleton
 } from './skeleton.js?v=2.13.0';
+import {
+  computeDashboardKpis,
+  computeCoverageSeries,
+  computeEngineerWorkload,
+  animateCountUp,
+  renderCoverageTrendChart,
+  renderWorkloadMatrix
+} from './dashboardAnalytics.js?v=2.20.0';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -895,7 +903,7 @@ class RosterXApp {
         'btnSaveAtlasDirect', 'btnSaveDraftDirect', 'btnToolbarClearGrid',
         'btnOpenImportModal', 'btnOpenTeamModal', 
         'btnOpenConstraintsModal', 'btnOpenSwapsModal', 'btnOpenRecoveryModal',
-        'btnQuickEditRules'
+        'btnQuickEditRules', 'btnTopAddEngineer', 'btnSidebarAddEngineer', 'btnSidebarEditRules'
       ];
       writeButtonIds.forEach(id => {
         const el = document.getElementById(id);
@@ -1221,6 +1229,121 @@ class RosterXApp {
       this.showToast('Live telemetry refreshed from MongoDB Atlas & host runtime.');
     });
 
+    // Desktop Theme Cycle Toggle
+    document.getElementById('btnThemeToggle')?.addEventListener('click', () => {
+      themeController.cycleTheme();
+    });
+
+    // Collapsible Desktop Sidebar (248px <-> 72px rail, persisted in localStorage)
+    const sidebarEl = document.getElementById('rxDesktopSidebar');
+    const toggleBtn = document.getElementById('btnToggleSidebar');
+    const syncSidebarToggleA11y = () => {
+      if (!toggleBtn || !sidebarEl) return;
+      const isTablet = window.innerWidth >= 768 && window.innerWidth < 1024;
+      const isCollapsed = isTablet
+        ? !sidebarEl.classList.contains('is-tablet-expanded')
+        : document.documentElement.classList.contains('rx-sidebar-collapsed');
+      toggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+      toggleBtn.setAttribute('aria-label', isCollapsed ? 'Expand sidebar' : 'Collapse sidebar');
+      toggleBtn.title = isCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    };
+    syncSidebarToggleA11y();
+    toggleBtn?.addEventListener('click', () => {
+      if (!sidebarEl) return;
+      const isTablet = window.innerWidth >= 768 && window.innerWidth < 1024;
+      if (isTablet) {
+        sidebarEl.classList.toggle('is-tablet-expanded');
+      } else {
+        const collapsed = document.documentElement.classList.toggle('rx-sidebar-collapsed');
+        try {
+          localStorage.setItem('rosterx_sidebar_collapsed', collapsed ? '1' : '0');
+        } catch (_) {}
+      }
+      syncSidebarToggleA11y();
+    });
+    window.addEventListener('resize', syncSidebarToggleA11y);
+
+    // Sidebar OPERATIONS & Topbar Quick Actions
+    const openAddEng = () => this.openEngineerForm(null);
+    const runAuditAction = () => {
+      this.runRuleAudit();
+      this.openAuditDetailsModal();
+    };
+    const refreshLiveAction = () => {
+      this.refreshDashboardTelemetry();
+      this.showToast('Live telemetry refreshed from MongoDB Atlas & host runtime.');
+    };
+
+    document.getElementById('btnTopAddEngineer')?.addEventListener('click', openAddEng);
+    document.getElementById('btnSidebarAddEngineer')?.addEventListener('click', openAddEng);
+    document.getElementById('btnSidebarRunAudit')?.addEventListener('click', runAuditAction);
+    document.getElementById('btnDashAuditCard')?.addEventListener('click', runAuditAction);
+    document.getElementById('btnSidebarEditRules')?.addEventListener('click', () => this.openConstraintsModal());
+    document.getElementById('btnSidebarExportRoster')?.addEventListener('click', () => this.openExportModal());
+    document.getElementById('btnDashExportCard')?.addEventListener('click', () => this.openExportModal());
+    document.getElementById('btnDashRecoveryCard')?.addEventListener('click', () => this.openRecoveryModal());
+    document.getElementById('btnDashBroadcastCard')?.addEventListener('click', () => this.switchTab('broadcast'));
+    document.getElementById('btnDashMobileMatrix')?.addEventListener('click', () => this.switchTab('matrix'));
+    document.getElementById('btnSidebarRefreshData')?.addEventListener('click', refreshLiveAction);
+    document.getElementById('btnSidebarVerifyStatus')?.addEventListener('click', refreshLiveAction);
+
+    // KPI Card Deep-Jump Navigation
+    document.getElementById('kpiCardEngineers')?.addEventListener('click', () => this.switchTab('team'));
+    document.getElementById('kpiCardOnDuty')?.addEventListener('click', () => {
+      document.getElementById('radarMorningEngineers')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    document.getElementById('kpiCardCompliance')?.addEventListener('click', () => {
+      this.runRuleAudit();
+      this.openAuditDetailsModal();
+    });
+    document.getElementById('kpiCardViolations')?.addEventListener('click', () => {
+      this.runRuleAudit();
+      this.openAuditDetailsModal();
+    });
+    document.getElementById('kpiCardNightLoad')?.addEventListener('click', () => this.switchTab('matrix'));
+
+    // Segmented Daily Coverage Trend Range Toggle (7d | 14d | Month)
+    this._dashTrendRange = this._dashTrendRange || 'month';
+    document.querySelectorAll('[data-trend-range]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const range = btn.getAttribute('data-trend-range');
+        if (!range) return;
+        this._dashTrendRange = range;
+        document.querySelectorAll('[data-trend-range]').forEach(b => {
+          const active = b.getAttribute('data-trend-range') === range;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        this.refreshDashboardAnalytics();
+      });
+    });
+
+    // Live Dashboard Search Filtering (desktop + mobile inputs synced)
+    this._dashSearchQuery = '';
+    const desktopSearch = document.getElementById('dashSearchInput');
+    const mobileSearch = document.getElementById('dashSearchInputMobile');
+    const desktopClear = document.getElementById('btnDashSearchClear');
+    const mobileClear = document.getElementById('btnDashSearchClearMobile');
+
+    const applyDashSearch = (value) => {
+      const next = String(value || '');
+      this._dashSearchQuery = next;
+      if (desktopSearch && desktopSearch.value !== next) desktopSearch.value = next;
+      if (mobileSearch && mobileSearch.value !== next) mobileSearch.value = next;
+      desktopClear?.classList.toggle('hidden', !next);
+      mobileClear?.classList.toggle('hidden', !next);
+      this.renderWorkloadMatrixView();
+      if (Array.isArray(this._lastAuditRecords)) {
+        this.renderAuditStream(this._lastAuditRecords);
+      }
+      this.applyRadarSearchFilter();
+    };
+
+    desktopSearch?.addEventListener('input', (e) => applyDashSearch(e.target.value));
+    mobileSearch?.addEventListener('input', (e) => applyDashSearch(e.target.value));
+    desktopClear?.addEventListener('click', () => { applyDashSearch(''); desktopSearch?.focus(); });
+    mobileClear?.addEventListener('click', () => { applyDashSearch(''); mobileSearch?.focus(); });
+
     document.getElementById('btnOpenTeamModalFromTab')?.addEventListener('click', () => {
       this.openEngineerForm(null);
     });
@@ -1257,14 +1380,33 @@ class RosterXApp {
     this.activeTab = tabId;
 
     const tabTitleMap = {
-      dashboard: 'Operations Dashboard',
-      team: 'Register & Team Management',
-      matrix: 'Roster Matrix & Coverage',
+      dashboard: 'Dashboard',
+      team: 'Register & Team',
+      matrix: 'Roster Matrix',
       broadcast: 'Broadcast Console',
       diagnostics: 'More Hub & Diagnostics'
     };
-    const activeTitle = tabTitleMap[tabId] || 'Admin Operations Console';
+    const tabSubtitleMap = {
+      dashboard: 'RosterX NOC Telemetry & Shift Coverage',
+      team: 'Engineer directory, roles & weekly-off lifecycle',
+      matrix: 'Interactive monthly shift scheduling grid',
+      broadcast: 'Multi-channel In-App, FCM Push & Email dispatch',
+      diagnostics: 'Leave approvals, credentials, runtime logs & appearance'
+    };
+    const activeTitle = tabTitleMap[tabId] || 'Operations Console';
     document.title = `RosterX — ${activeTitle}`;
+
+    const topTitleEl = document.getElementById('topbarPageTitle');
+    const topSubEl = document.getElementById('topbarPageSubtitle');
+    if (topTitleEl) {
+      topTitleEl.textContent = activeTitle;
+      topTitleEl.classList.remove('rx-heading-enter');
+      void topTitleEl.offsetWidth;
+      topTitleEl.classList.add('rx-heading-enter');
+    }
+    if (topSubEl) {
+      topSubEl.textContent = tabSubtitleMap[tabId] || 'RosterX Operations Console';
+    }
 
     // Toggle panels
     document.querySelectorAll('.tab-panel').forEach(p => {
@@ -1275,32 +1417,15 @@ class RosterXApp {
       }
     });
 
-    // Update Desktop Nav Tabs (preserve compact height & swap icon contrast cleanly)
-    const inactiveIconClasses = {
-      dashboard: 'text-cyan-600 dark:text-cyan-400',
-      team: 'text-blue-600 dark:text-blue-400',
-      matrix: 'text-indigo-600 dark:text-indigo-400',
-      broadcast: 'text-purple-600 dark:text-purple-400',
-      diagnostics: 'text-emerald-600 dark:text-emerald-400'
-    };
-    const iconBaseMap = {
-      dashboard: 'ph ph-gauge text-base',
-      team: 'ph ph-users-three text-base',
-      matrix: 'ph ph-table text-base',
-      broadcast: 'ph ph-megaphone text-base',
-      diagnostics: 'ph ph-dots-three-circle text-base'
-    };
+    // Update Desktop Sidebar Navigation Tabs (.is-active + aria-current)
     document.querySelectorAll('.nav-tab-btn').forEach(btn => {
       const btnTab = btn.dataset.tab;
       const isTarget = btnTab === tabId;
+      btn.classList.toggle('is-active', isTarget);
       if (isTarget) {
-        btn.className = 'nav-tab-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow-sm bg-indigo-600 text-white border border-indigo-700 dark:border-indigo-500 cursor-pointer whitespace-nowrap';
+        btn.setAttribute('aria-current', 'page');
       } else {
-        btn.className = 'nav-tab-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 cursor-pointer shadow-xs whitespace-nowrap';
-      }
-      const iconEl = btn.querySelector('i');
-      if (iconEl && iconBaseMap[btnTab]) {
-        iconEl.className = `${iconBaseMap[btnTab]} ${isTarget ? 'text-white' : (inactiveIconClasses[btnTab] || 'text-slate-500')}`;
+        btn.removeAttribute('aria-current');
       }
     });
 
@@ -1377,6 +1502,27 @@ class RosterXApp {
             : 'text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase';
         }
 
+        // Sync pinned sidebar Live Status Card (Hybrid Dashboard shell)
+        const sbBadge = document.getElementById('telemetryStatusBadge');
+        const sbDot = document.getElementById('sidebarStatusDot');
+        const sbTitle = document.getElementById('sidebarStatusTitle');
+        const sbPing = document.getElementById('sidebarStatusPing');
+        const sbSync = document.getElementById('sidebarStatusSync');
+        const isOnline = Boolean(serverTel.atlas && String(serverTel.atlas.status || '').includes('CONNECTED'));
+        if (sbBadge) sbBadge.textContent = isOnline ? 'ONLINE' : 'DEGRADED';
+        if (sbDot) {
+          sbDot.style.background = isOnline ? '#6ee7b7' : '#fda4af';
+          sbDot.classList.toggle('is-live', isOnline);
+        }
+        if (sbTitle) sbTitle.textContent = isOnline ? 'Atlas & API Connected' : 'Atlas Check Needed';
+        if (sbPing && serverTel.atlas) {
+          sbPing.textContent = `Atlas Ping: ${serverTel.atlas.ping_ms} ms · ${serverTel.memory_rss_mb ? `${serverTel.memory_rss_mb} MB` : 'Live'}`;
+        }
+        if (sbSync) {
+          const istTime = getIstNow().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+          sbSync.textContent = `Sync: ${istTime} IST`;
+        }
+
         const collEl = document.getElementById('telemetryCollections');
         if (collEl && serverTel.atlas && serverTel.atlas.collections) {
           const c = serverTel.atlas.collections;
@@ -1431,13 +1577,21 @@ class RosterXApp {
       }
 
       await this.renderTodayNocCoverageRadar();
+      this.refreshDashboardAnalytics();
     } catch (e) {
       console.warn('Failed to refresh dashboard telemetry:', e);
       if (telGrid) setBusy(telGrid, false);
+      const sbBadge = document.getElementById('telemetryStatusBadge');
+      const sbTitle = document.getElementById('sidebarStatusTitle');
+      const sbPing = document.getElementById('sidebarStatusPing');
+      if (sbBadge) sbBadge.textContent = 'OFFLINE';
+      if (sbTitle) sbTitle.textContent = 'Server Unreachable';
+      if (sbPing) sbPing.textContent = 'Click Verify to retry';
       if (auditBox && !this._hasAuditStreamLoaded) {
         this._hasAuditStreamLoaded = true;
         this.renderAuditStream([]);
       }
+      this.refreshDashboardAnalytics();
     }
   }
 
@@ -1642,17 +1796,200 @@ class RosterXApp {
       setBusy(c, false);
       triggerReveal(c);
     });
+    this.applyRadarSearchFilter();
     const totalAssigned = morningList.length + afternoonList.length + nightList.length;
     announceLoading('radarLoadingStatus', `Coverage loaded: ${totalAssigned} on duty, ${noDutyList.length} resting`);
+  }
+
+  applyRadarSearchFilter() {
+    const q = String(this._dashSearchQuery || '').trim().toLowerCase();
+    const ids = ['radarMorningEngineers', 'radarAfternoonEngineers', 'radarNightEngineers', 'radarNoDutyEngineers'];
+    ids.forEach(id => {
+      const container = document.getElementById(id);
+      if (!container) return;
+      Array.from(container.children).forEach(child => {
+        if (!q) {
+          child.style.display = '';
+          return;
+        }
+        const txt = String(child.textContent || '').toLowerCase();
+        child.style.display = txt.includes(q) ? '' : 'none';
+      });
+    });
+  }
+
+  renderWorkloadMatrixView() {
+    const container = document.getElementById('dashWorkloadMatrixContainer');
+    if (!container) return;
+    const periodKey = `${this.state.currentYear}-${String(this.state.currentMonth).padStart(2, '0')}`;
+    const roster = (Array.isArray(this.state.gridRoster) && this.state.gridRoster.length > 0)
+      ? this.state.gridRoster
+      : (this.state.todayRoster || []);
+    const rows = computeEngineerWorkload(roster, this.state.totalDays);
+    const badge = document.getElementById('dashWorkloadPeriodBadge');
+    if (badge) badge.textContent = monthLabel(periodKey, 'short');
+    renderWorkloadMatrix(container, rows, {
+      searchQuery: this._dashSearchQuery || '',
+      onSelectEngineer: () => this.switchTab('matrix')
+    });
+  }
+
+  refreshDashboardAnalytics() {
+    const periodKey = `${this.state.currentYear}-${String(this.state.currentMonth).padStart(2, '0')}`;
+    const periodShort = monthLabel(periodKey, 'short');
+    const rosterForMonth = (Array.isArray(this.state.gridRoster) && this.state.gridRoster.length > 0)
+      ? this.state.gridRoster
+      : (this.state.todayRoster || []);
+
+    const kpis = computeDashboardKpis({
+      gridRoster: rosterForMonth,
+      todayRoster: this.state.todayRoster || rosterForMonth,
+      engineersList: this.state.engineersList || [],
+      auditState: this.state.auditState,
+      totalDays: this.state.totalDays
+    });
+
+    // 1. Active Engineers KPI
+    const kpiEngEl = document.getElementById('kpiActiveEngineers');
+    const kpiEngDelta = document.getElementById('kpiTotalEngDelta');
+    const kpiEngSub = document.getElementById('kpiActiveEngineersSub');
+    if (kpiEngEl) animateCountUp(kpiEngEl, kpis.activeEngineers);
+    if (kpiEngDelta) kpiEngDelta.textContent = kpis.resignedCount > 0 ? `/ ${kpis.totalEngineers}` : '';
+    if (kpiEngSub) {
+      kpiEngSub.textContent = kpis.resignedCount > 0
+        ? `${kpis.resignedCount} inactive · Team directory`
+        : `${kpis.totalEngineers} total in directory`;
+    }
+
+    // 2. On Duty Today KPI
+    const kpiDutyEl = document.getElementById('kpiOnDutyToday');
+    const kpiDutyPct = document.getElementById('kpiOnDutyPct');
+    const kpiDutySub = document.getElementById('kpiOnDutySub');
+    if (kpiDutyEl) animateCountUp(kpiDutyEl, kpis.onDutyToday);
+    if (kpiDutyPct) {
+      const denom = Math.max(1, kpis.assignedToday);
+      kpiDutyPct.textContent = kpis.assignedToday > 0 ? `(${Math.round((kpis.onDutyToday / denom) * 100)}%)` : '';
+    }
+    if (kpiDutySub) {
+      kpiDutySub.textContent = kpis.assignedToday > 0
+        ? `Day ${kpis.dayToday} · Night ${kpis.nightToday} · Off ${kpis.offToday}`
+        : 'Awaiting today’s roster';
+    }
+
+    // 3. Rule Compliance % KPI + circular SVG ring
+    const kpiCompEl = document.getElementById('kpiCompliancePct');
+    const kpiCompSub = document.getElementById('kpiComplianceSub');
+    const ringEl = document.getElementById('kpiComplianceRing');
+    const ringText = document.getElementById('kpiComplianceRingText');
+    const circumference = 113.1;
+    if (kpis.compliancePct !== null) {
+      if (kpiCompEl) animateCountUp(kpiCompEl, kpis.compliancePct, { suffix: '%', decimals: 1 });
+      if (kpiCompSub) kpiCompSub.textContent = `${kpis.compliantDays} of ${kpis.totalDays} days clean`;
+      if (ringEl) {
+        const offset = circumference - (kpis.compliancePct / 100) * circumference;
+        ringEl.style.strokeDashoffset = offset.toFixed(1);
+        ringEl.style.stroke = kpis.compliancePct >= 95 ? '#10b981' : kpis.compliancePct >= 80 ? '#f59e0b' : '#f43f5e';
+      }
+      if (ringText) ringText.textContent = `${Math.round(kpis.compliancePct)}%`;
+    } else {
+      if (kpiCompEl) kpiCompEl.textContent = '—';
+      if (kpiCompSub) kpiCompSub.textContent = 'Load roster to audit';
+      if (ringEl) ringEl.style.strokeDashoffset = String(circumference);
+      if (ringText) ringText.textContent = '—';
+    }
+
+    // 4. Rule Alerts / Violations KPI + Sidebar Badge
+    const kpiViolEl = document.getElementById('kpiViolationsCount');
+    const kpiViolDelta = document.getElementById('kpiViolationsDelta');
+    const kpiViolSub = document.getElementById('kpiViolationsSub');
+    const sbViolBadge = document.getElementById('sidebarViolationBadge');
+    if (kpiViolEl) animateCountUp(kpiViolEl, kpis.hasData ? kpis.violationCount : null);
+    if (kpiViolDelta) {
+      kpiViolDelta.textContent = kpis.hasData && kpis.violationCount === 0 ? 'Clear' : '';
+      kpiViolDelta.className = `rx-kpi-delta ${kpis.violationCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`;
+    }
+    if (kpiViolSub) {
+      kpiViolSub.textContent = !kpis.hasData
+        ? 'No schedule loaded'
+        : kpis.violationCount > 0
+          ? `NS ${kpis.nightViolations} · Desk ${kpis.deskViolations} · Rest ${kpis.fatigueViolations}`
+          : 'All NOC rules satisfied';
+    }
+    if (sbViolBadge) {
+      if (kpis.hasData && kpis.violationCount > 0) {
+        sbViolBadge.textContent = String(kpis.violationCount);
+        sbViolBadge.classList.remove('hidden', 'is-ok');
+      } else {
+        sbViolBadge.classList.add('hidden');
+      }
+    }
+
+    // 5. Night Shift Load KPI
+    const kpiNsEl = document.getElementById('kpiNightLoadTotal');
+    const kpiNsUnit = document.getElementById('kpiNightLoadUnit');
+    const kpiNsSub = document.getElementById('kpiNightLoadSub');
+    if (kpiNsEl) animateCountUp(kpiNsEl, kpis.hasData ? kpis.nightMonthTotal : null);
+    if (kpiNsUnit) kpiNsUnit.textContent = kpis.hasData ? 'NS' : '';
+    if (kpiNsSub) {
+      kpiNsSub.textContent = kpis.hasData
+        ? `Avg ${kpis.nightAvgPerEng} / engineer (${periodShort})`
+        : 'Monthly NS balance';
+    }
+
+    // Update Quick Export period labels
+    const quickPill = document.getElementById('dashQuickPeriodPill');
+    const exportSub = document.getElementById('dashExportTileSub');
+    if (quickPill) quickPill.textContent = periodShort;
+    if (exportSub) exportSub.textContent = `Download ${periodShort} Excel / CSV / App Sheet`;
+
+    // Render Daily Coverage Trend Chart
+    const rangeMode = this._dashTrendRange || 'month';
+    const series = computeCoverageSeries({
+      roster: rosterForMonth,
+      periodKey,
+      totalDays: this.state.totalDays,
+      rangeMode
+    });
+    const trendEl = document.getElementById('dashCoverageTrendChart');
+    renderCoverageTrendChart(trendEl, series, { periodTitle: periodShort });
+
+    const trendDayPill = document.getElementById('trendPillDayAvg');
+    const trendOffPill = document.getElementById('trendPillOffAvg');
+    const trendNsPill = document.getElementById('trendPillNightTotal');
+    if (series.length > 0 && series.some(p => p.total > 0)) {
+      const avgDay = (series.reduce((s, p) => s + p.dayDesk, 0) / series.length).toFixed(1);
+      const avgOff = (series.reduce((s, p) => s + p.offLeave, 0) / series.length).toFixed(1);
+      const nsSum = series.reduce((s, p) => s + p.night, 0);
+      if (trendDayPill) trendDayPill.textContent = `Avg Day: ${avgDay}`;
+      if (trendOffPill) trendOffPill.textContent = `Avg Off/L: ${avgOff}`;
+      if (trendNsPill) trendNsPill.textContent = `NS: ${nsSum}`;
+    } else {
+      if (trendDayPill) trendDayPill.textContent = 'Avg Day: —';
+      if (trendOffPill) trendOffPill.textContent = 'Avg Off/L: —';
+      if (trendNsPill) trendNsPill.textContent = 'NS: —';
+    }
+
+    // Render Stacked Engineer Workload Matrix
+    this.renderWorkloadMatrixView();
   }
 
   renderAuditStream(records) {
     const container = document.getElementById('dashboardAuditStreamContainer');
     if (!container) return;
 
+    if (Array.isArray(records)) {
+      this._lastAuditRecords = records;
+    }
+
     setBusy(container, false);
+    const tsEl = document.getElementById('auditStreamTimestamp');
+    if (tsEl) {
+      const istNowStr = getIstNow().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+      tsEl.textContent = `Last checked: ${istNowStr} IST`;
+    }
     try {
-      if (!Array.isArray(records) || records.length === 0) {
+      const source = Array.isArray(records) ? records : [];
+      if (source.length === 0) {
         container.innerHTML = `
           <div class="p-6 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-center text-slate-400 text-xs font-medium">
             <i class="ph ph-clock-counter-clockwise text-2xl mb-1 text-slate-300 dark:text-slate-600 block"></i>
@@ -1663,25 +2000,35 @@ class RosterXApp {
         return;
       }
 
+      const q = String(this._dashSearchQuery || '').trim().toLowerCase();
+      const filtered = q
+        ? source.filter(rec => `${rec.engineer_name || ''} ${rec.username || ''} ${rec.action || ''} ${rec.platform || ''} ${rec.device || ''}`.toLowerCase().includes(q))
+        : source;
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="rx-search-empty-note">No audit events match “${escapeHtml(this._dashSearchQuery)}”.</div>`;
+        return;
+      }
+
       container.innerHTML = '';
       triggerReveal(container);
-      records.slice(0, 30).forEach(rec => {
+      filtered.slice(0, 30).forEach(rec => {
         try {
           const isAndroid = rec.platform === 'Android App';
           const deviceStr = rec.device || (rec.details && rec.details.device) || '';
           const deviceBadge = deviceStr ? `<span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-200/80 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-mono font-medium">${escapeHtml(deviceStr)}</span>` : '';
           const row = document.createElement('div');
-          row.className = 'flex items-center justify-between p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs transition';
+          row.className = 'flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/55 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 text-xs transition';
           row.innerHTML = `
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isAndroid ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-blue-100 text-blue-800 border border-blue-300'}">
+            <div class="flex items-center gap-2 flex-wrap min-w-0">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isAndroid ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800' : 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800'}">
                 ${escapeHtml(rec.platform || 'Web Portal')}
               </span>
               ${deviceBadge}
-              <span class="font-bold text-slate-900">${escapeHtml(rec.engineer_name || rec.username || 'System')}</span>
-              <span class="text-slate-500">• ${escapeHtml(rec.action || 'Activity Event')}</span>
+              <span class="font-bold text-slate-900 dark:text-slate-100">${escapeHtml(rec.engineer_name || rec.username || 'System')}</span>
+              <span class="text-slate-500 dark:text-slate-400">• ${escapeHtml(rec.action || 'Activity Event')}</span>
             </div>
-            <span class="text-slate-400 font-mono text-[11px] shrink-0">${escapeHtml(rec.datetime || '')}</span>
+            <span class="text-slate-500 dark:text-slate-400 font-mono text-[11px] shrink-0">${escapeHtml(rec.datetime || '')}</span>
           `;
           container.appendChild(row);
         } catch (itemErr) {
@@ -1691,7 +2038,7 @@ class RosterXApp {
     } catch (err) {
       console.error('Failed to render audit stream:', err);
       container.innerHTML = `
-        <div class="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-slate-400 text-xs font-medium">
+        <div class="p-6 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-center text-slate-400 text-xs font-medium">
           <i class="ph ph-warning text-2xl mb-1 text-amber-400 block"></i>
           Audit stream temporarily unavailable
         </div>
@@ -1815,8 +2162,8 @@ class RosterXApp {
 
     // 1. Build & Architecture Specs
     const build = serverTel.build || {};
-    const versionStr = build.server_version || serverTel.version || '2.19.3';
-    const buildCode = build.build_code || 277;
+    const versionStr = build.server_version || serverTel.version || '2.20.0';
+    const buildCode = build.build_code || 278;
     const gitBranch = build.git_branch || 'main';
     const gitCommit = build.git_commit || 'HEAD';
     const deployEnv = build.deployed_environment || (serverTel.environment?.is_render ? 'Render Cloud Production' : 'Local Host');
@@ -5009,6 +5356,10 @@ class RosterXApp {
         `;
         triggerReveal(dashContainer);
       }
+    }
+
+    if (typeof this.refreshDashboardAnalytics === 'function') {
+      this.refreshDashboardAnalytics();
     }
 
   }

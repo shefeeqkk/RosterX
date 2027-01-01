@@ -1,0 +1,521 @@
+/**
+ * RosterX — Admin Dashboard Analytics & Inline SVG Visualizations
+ *
+ * Zero-dependency ES module deriving 100% real telemetry from active RosterX
+ * roster arrays, engineer records, and rule audit state. Uses IST date helpers
+ * from dateUtils.js and obeys prefers-reduced-motion.
+ */
+
+import { daysInMonth, getIstNow, monthLabel, parsePeriodKey } from './dateUtils.js';
+
+const MORNING_CODES = new Set(['FS', 'FG', 'G', 'SG']);
+const AFTERNOON_CODES = new Set(['SS']);
+const NIGHT_CODES = new Set(['NS']);
+const LEAVE_CODES = new Set(['L', 'LEAVE', 'SL', 'CL', 'EL', 'PL']);
+
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function classifyShift(raw) {
+  const code = String(raw || '').trim().toUpperCase();
+  if (!code) return 'empty';
+  if (MORNING_CODES.has(code)) return 'morning';
+  if (AFTERNOON_CODES.has(code)) return 'afternoon';
+  if (NIGHT_CODES.has(code)) return 'night';
+  if (LEAVE_CODES.has(code)) return 'leave';
+  if (code === 'OFF' || code.startsWith('SW')) return 'off';
+  return 'morning';
+}
+
+/**
+ * Derive the 5 real KPI metrics from live RosterX state.
+ */
+export function computeDashboardKpis({
+  gridRoster = [],
+  todayRoster = [],
+  engineersList = [],
+  auditState = null,
+  totalDays = 30,
+  todayDay = null
+} = {}) {
+  const ist = getIstNow();
+  const dIdx = Math.max(0, (todayDay || ist.getDate()) - 1);
+
+  const rosterForMonth = Array.isArray(gridRoster) && gridRoster.length > 0 ? gridRoster : todayRoster;
+  const rosterForToday = Array.isArray(todayRoster) && todayRoster.length > 0 ? todayRoster : gridRoster;
+
+  const totalEngineers = Array.isArray(engineersList) && engineersList.length > 0
+    ? engineersList.length
+    : rosterForMonth.length;
+
+  const activeEngineers = Array.isArray(engineersList) && engineersList.length > 0
+    ? engineersList.filter(e => String(e.status || 'Active').toLowerCase() === 'active').length
+    : rosterForMonth.length;
+
+  const resignedCount = Math.max(0, totalEngineers - activeEngineers);
+
+  let dayToday = 0;
+  let nightToday = 0;
+  let offToday = 0;
+  let assignedToday = 0;
+
+  rosterForToday.forEach(eng => {
+    const raw = eng.shifts && eng.shifts[dIdx] !== undefined ? eng.shifts[dIdx] : '';
+    const cat = classifyShift(raw);
+    if (cat === 'empty') return;
+    assignedToday += 1;
+    if (cat === 'morning' || cat === 'afternoon') dayToday += 1;
+    else if (cat === 'night') nightToday += 1;
+    else offToday += 1;
+  });
+
+  const onDutyToday = dayToday + nightToday;
+
+  const nightViolations = auditState?.nightViolations?.length || 0;
+  const deskViolations = auditState?.deskViolations?.length || 0;
+  const fatigueViolations = auditState?.fatigueViolations?.length || 0;
+  const violationCount = nightViolations + deskViolations + fatigueViolations;
+
+  // Compliance ratio: % of days in the active month with zero night/desk violations
+  const violatedDays = new Set();
+  if (auditState) {
+    [...(auditState.nightViolations || []), ...(auditState.deskViolations || [])].forEach(v => {
+      if (v && v.day) violatedDays.add(Number(v.day));
+    });
+  }
+  const hasMonthShifts = rosterForMonth.some(
+    e => Array.isArray(e.shifts) && e.shifts.some(s => String(s || '').trim() !== '')
+  );
+  const effectiveDays = Math.max(1, totalDays || 30);
+  const compliancePct = hasMonthShifts
+    ? Math.max(0, Math.min(100, Math.round(((effectiveDays - violatedDays.size) / effectiveDays) * 1000) / 10))
+    : null;
+
+  let nightMonthTotal = 0;
+  rosterForMonth.forEach(eng => {
+    const shifts = Array.isArray(eng.shifts) ? eng.shifts : [];
+    for (let i = 0; i < Math.min(shifts.length, effectiveDays); i++) {
+      if (classifyShift(shifts[i]) === 'night') nightMonthTotal += 1;
+    }
+  });
+  const nightAvgPerEng = rosterForMonth.length > 0
+    ? Math.round((nightMonthTotal / rosterForMonth.length) * 10) / 10
+    : 0;
+
+  return {
+    hasData: hasMonthShifts || assignedToday > 0,
+    totalEngineers,
+    activeEngineers,
+    resignedCount,
+    onDutyToday,
+    dayToday,
+    nightToday,
+    offToday,
+    assignedToday,
+    compliancePct,
+    violationCount,
+    nightViolations,
+    deskViolations,
+    fatigueViolations,
+    nightMonthTotal,
+    nightAvgPerEng,
+    compliantDays: Math.max(0, effectiveDays - violatedDays.size),
+    totalDays: effectiveDays
+  };
+}
+
+/**
+ * Derive daily coverage trend points for 7d, 14d, or full Month.
+ */
+export function computeCoverageSeries({
+  roster = [],
+  periodKey,
+  totalDays = null,
+  rangeMode = 'month'
+} = {}) {
+  const { year, month } = parsePeriodKey(periodKey);
+  const monthDays = totalDays || daysInMonth(year, month);
+  const shortMonth = monthLabel(periodKey, 'short').split(' ')[0] || '';
+  const ist = getIstNow();
+  const isCurrentMonth = ist.getFullYear() === year && (ist.getMonth() + 1) === month;
+  const anchorDay = isCurrentMonth ? ist.getDate() : monthDays;
+
+  let startDay = 1;
+  let endDay = monthDays;
+  if (rangeMode === '7d') {
+    endDay = Math.min(monthDays, Math.max(7, anchorDay));
+    startDay = Math.max(1, endDay - 6);
+  } else if (rangeMode === '14d') {
+    endDay = Math.min(monthDays, Math.max(14, anchorDay));
+    startDay = Math.max(1, endDay - 13);
+  }
+
+  const points = [];
+  for (let day = startDay; day <= endDay; day++) {
+    const idx = day - 1;
+    let dayDesk = 0;
+    let night = 0;
+    let offLeave = 0;
+
+    (roster || []).forEach(eng => {
+      const cat = classifyShift(eng.shifts && eng.shifts[idx]);
+      if (cat === 'morning' || cat === 'afternoon') dayDesk += 1;
+      else if (cat === 'night') night += 1;
+      else if (cat === 'off' || cat === 'leave') offLeave += 1;
+    });
+
+    points.push({
+      day,
+      label: `${String(day).padStart(2, '0')} ${shortMonth}`.trim(),
+      dayDesk,
+      night,
+      offLeave,
+      total: dayDesk + night + offLeave
+    });
+  }
+  return points;
+}
+
+/**
+ * Derive stacked per-engineer workload rows for the active month.
+ */
+export function computeEngineerWorkload(roster = [], totalDays = 30) {
+  const days = Math.max(1, totalDays || 30);
+  return (roster || []).map(eng => {
+    let morning = 0;
+    let afternoon = 0;
+    let night = 0;
+    let off = 0;
+    let leave = 0;
+    const shifts = Array.isArray(eng.shifts) ? eng.shifts : [];
+    for (let i = 0; i < Math.min(shifts.length, days); i++) {
+      const cat = classifyShift(shifts[i]);
+      if (cat === 'morning') morning += 1;
+      else if (cat === 'afternoon') afternoon += 1;
+      else if (cat === 'night') night += 1;
+      else if (cat === 'off') off += 1;
+      else if (cat === 'leave') leave += 1;
+    }
+    const duty = morning + afternoon + night;
+    return {
+      id: eng.id || eng.engineer_id || '',
+      name: eng.name || 'Team Member',
+      morning,
+      afternoon,
+      night,
+      off,
+      leave,
+      duty,
+      total: duty + off + leave
+    };
+  }).sort((a, b) => b.duty - a.duty || a.name.localeCompare(b.name));
+}
+
+/**
+ * One-time tabular-numeral CountUp roll (respects prefers-reduced-motion).
+ */
+export function animateCountUp(el, target, { suffix = '', decimals = 0, duration = 420 } = {}) {
+  if (!el) return;
+  if (target === null || target === undefined || Number.isNaN(Number(target))) {
+    el.textContent = '—';
+    return;
+  }
+  const num = Number(target);
+  const formatted = `${num.toFixed(decimals)}${suffix}`;
+  const key = `${num}|${decimals}|${suffix}`;
+  if (el.dataset.rxCountKey === key) {
+    el.textContent = formatted;
+    return;
+  }
+  el.dataset.rxCountKey = key;
+
+  const prefersReduced = typeof window !== 'undefined'
+    && window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (prefersReduced || num === 0) {
+    el.textContent = formatted;
+    return;
+  }
+
+  const start = performance.now();
+  const from = 0;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const val = from + (num - from) * eased;
+    el.textContent = `${val.toFixed(decimals)}${suffix}`;
+    if (t < 1) {
+      requestAnimationFrame(step);
+    } else {
+      el.textContent = formatted;
+    }
+  };
+  requestAnimationFrame(step);
+}
+
+/**
+ * Smooth Catmull-Rom to Cubic Bezier SVG path clamped within [yMin, yMax].
+ */
+function buildSmoothPath(coords, yMin, yMax) {
+  if (coords.length === 0) return '';
+  if (coords.length === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+
+  const clampY = (y) => Math.max(yMin, Math.min(yMax, y));
+  let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[i - 1] || coords[i];
+    const p1 = coords[i];
+    const p2 = coords[i + 1];
+    const p3 = coords[i + 2] || p2;
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+/**
+ * Render the Daily Coverage Trend dual-series spline SVG chart with interactive
+ * hover/focus tooltip and accessible hidden data table alternative.
+ */
+export function renderCoverageTrendChart(container, series, { periodTitle = 'Active Month' } = {}) {
+  if (!container) return;
+
+  const hasValues = Array.isArray(series) && series.length > 0 && series.some(p => p.total > 0);
+  if (!hasValues) {
+    container.innerHTML = `
+      <div class="p-8 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+        <i class="ph ph-chart-line text-2xl block mb-1.5 opacity-60" aria-hidden="true"></i>
+        No shift assignments recorded for ${escapeHtml(periodTitle)} yet. Populate the Roster Matrix to see daily coverage trends.
+      </div>
+    `;
+    return;
+  }
+
+  const width = 920;
+  const height = 250;
+  const padL = 36;
+  const padR = 16;
+  const padT = 16;
+  const padB = 34;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+  const yBottom = padT + plotH;
+
+  const rawMax = Math.max(4, ...series.map(p => Math.max(p.dayDesk, p.offLeave, p.night)));
+  const yMax = Math.ceil(rawMax / 2) * 2;
+  const yTicks = 4;
+
+  const xOf = (idx) => series.length <= 1
+    ? padL + plotW / 2
+    : padL + (idx / (series.length - 1)) * plotW;
+  const yOf = (val) => padT + plotH - (Math.max(0, val) / yMax) * plotH;
+
+  const dayCoords = series.map((p, i) => ({ x: xOf(i), y: yOf(p.dayDesk), p }));
+  const offCoords = series.map((p, i) => ({ x: xOf(i), y: yOf(p.offLeave), p }));
+
+  const dayLine = buildSmoothPath(dayCoords, padT, yBottom);
+  const offLine = buildSmoothPath(offCoords, padT, yBottom);
+
+  const dayArea = `${dayLine} L ${dayCoords[dayCoords.length - 1].x.toFixed(1)} ${yBottom.toFixed(1)} L ${dayCoords[0].x.toFixed(1)} ${yBottom.toFixed(1)} Z`;
+  const offArea = `${offLine} L ${offCoords[offCoords.length - 1].x.toFixed(1)} ${yBottom.toFixed(1)} L ${offCoords[0].x.toFixed(1)} ${yBottom.toFixed(1)} Z`;
+
+  const gridLines = Array.from({ length: yTicks + 1 }, (_, i) => {
+    const val = Math.round((yMax / yTicks) * i);
+    const y = yOf(val);
+    return `
+      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${width - padR}" y2="${y.toFixed(1)}" class="rx-trend-grid" />
+      <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="rx-trend-axis-text">${val}</text>
+    `;
+  }).join('');
+
+  const labelStep = series.length > 18 ? 3 : series.length > 10 ? 2 : 1;
+  const xLabels = series.map((p, i) => {
+    if (i !== 0 && i !== series.length - 1 && i % labelStep !== 0) return '';
+    return `<text x="${xOf(i).toFixed(1)}" y="${height - 10}" text-anchor="middle" class="rx-trend-axis-text">${escapeHtml(p.label)}</text>`;
+  }).join('');
+
+  const tableRows = series.map(p => (
+    `<tr><td>${escapeHtml(p.label)}</td><td>${p.dayDesk}</td><td>${p.offLeave}</td><td>${p.night}</td></tr>`
+  )).join('');
+
+  const maxDay = Math.max(...series.map(p => p.dayDesk));
+  const minDay = Math.min(...series.map(p => p.dayDesk));
+  const ariaSummary = `Daily coverage trend for ${periodTitle}: Day Desk ranges from ${minDay} to ${maxDay} engineers across ${series.length} days.`;
+
+  container.innerHTML = `
+    <figure class="rx-trend-figure">
+      <figcaption class="rx-sr-only">${escapeHtml(ariaSummary)}</figcaption>
+      <div class="rx-trend-svg-wrap" data-rx-trend-wrap>
+        <svg class="rx-trend-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(ariaSummary)}" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <linearGradient id="rxDayAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--nm-accent)" stop-opacity="0.24" />
+              <stop offset="100%" stop-color="var(--nm-accent)" stop-opacity="0.01" />
+            </linearGradient>
+            <linearGradient id="rxOffAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#10b981" stop-opacity="0.20" />
+              <stop offset="100%" stop-color="#10b981" stop-opacity="0.01" />
+            </linearGradient>
+          </defs>
+          ${gridLines}
+          <path d="${offArea}" fill="url(#rxOffAreaGrad)" />
+          <path d="${dayArea}" fill="url(#rxDayAreaGrad)" />
+          <path d="${offLine}" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="${dayLine}" fill="none" stroke="var(--nm-accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+          <line data-rx-crosshair x1="0" y1="${padT}" x2="0" y2="${yBottom}" stroke="var(--nm-accent)" stroke-opacity="0.35" stroke-dasharray="3 3" visibility="hidden" />
+          <circle data-rx-dot-day r="4.5" fill="var(--nm-accent)" stroke="#ffffff" stroke-width="2" visibility="hidden" />
+          <circle data-rx-dot-off r="4.5" fill="#10b981" stroke="#ffffff" stroke-width="2" visibility="hidden" />
+          ${xLabels}
+        </svg>
+        <div class="rx-trend-tooltip" data-rx-tooltip aria-hidden="true"></div>
+      </div>
+      <div class="rx-trend-legend" aria-hidden="true">
+        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:var(--nm-accent);"></span>Day Desk (FS/FG/G/SG/SS)</span>
+        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:#10b981;"></span>Off / Leave (OFF/L/SW*)</span>
+        <span class="rx-trend-legend-item"><span class="rx-legend-dot" style="background:#6366f1;"></span>Night Shift (NS) in tooltip</span>
+      </div>
+      <table class="rx-sr-only">
+        <caption>Daily Coverage Breakdown — ${escapeHtml(periodTitle)}</caption>
+        <thead><tr><th>Date</th><th>Day Desk</th><th>Off or Leave</th><th>Night Shift</th></tr></thead>
+        <tbody>${tableRows}</tbody>
+      </table>
+    </figure>
+  `;
+
+  // Wire lightweight pointer crosshair & tooltip
+  const wrap = container.querySelector('[data-rx-trend-wrap]');
+  const svg = container.querySelector('svg');
+  const tooltip = container.querySelector('[data-rx-tooltip]');
+  const crosshair = container.querySelector('[data-rx-crosshair]');
+  const dotDay = container.querySelector('[data-rx-dot-day]');
+  const dotOff = container.querySelector('[data-rx-dot-off]');
+  if (!wrap || !svg || !tooltip) return;
+
+  const hideTip = () => {
+    tooltip.classList.remove('is-visible');
+    crosshair?.setAttribute('visibility', 'hidden');
+    dotDay?.setAttribute('visibility', 'hidden');
+    dotOff?.setAttribute('visibility', 'hidden');
+  };
+
+  const showAtIndex = (idx) => {
+    const clamped = Math.max(0, Math.min(series.length - 1, idx));
+    const dPt = dayCoords[clamped];
+    const oPt = offCoords[clamped];
+    if (!dPt || !oPt) return;
+
+    crosshair?.setAttribute('x1', dPt.x.toFixed(1));
+    crosshair?.setAttribute('x2', dPt.x.toFixed(1));
+    crosshair?.setAttribute('visibility', 'visible');
+
+    dotDay?.setAttribute('cx', dPt.x.toFixed(1));
+    dotDay?.setAttribute('cy', dPt.y.toFixed(1));
+    dotDay?.setAttribute('visibility', 'visible');
+
+    dotOff?.setAttribute('cx', oPt.x.toFixed(1));
+    dotOff?.setAttribute('cy', oPt.y.toFixed(1));
+    dotOff?.setAttribute('visibility', 'visible');
+
+    const p = dPt.p;
+    tooltip.innerHTML = `
+      <div style="font-weight:800;margin-bottom:4px;">${escapeHtml(p.label)}</div>
+      <div style="display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;">
+        <span style="color:var(--nm-accent);font-weight:700;">Day Desk</span><strong>${p.dayDesk}</strong>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;">
+        <span style="color:#059669;font-weight:700;">Off / Leave</span><strong>${p.offLeave}</strong>
+      </div>
+      <div style="display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums;">
+        <span style="color:#6366f1;font-weight:700;">Night (NS)</span><strong>${p.night}</strong>
+      </div>
+    `;
+
+    const pctX = dPt.x / width;
+    if (pctX > 0.65) {
+      tooltip.style.left = 'auto';
+      tooltip.style.right = `${Math.max(8, (1 - pctX) * 100 + 3)}%`;
+    } else {
+      tooltip.style.right = 'auto';
+      tooltip.style.left = `${Math.max(2, pctX * 100 + 2)}%`;
+    }
+    tooltip.classList.add('is-visible');
+  };
+
+  svg.addEventListener('pointermove', (e) => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const relX = ((e.clientX - rect.left) / rect.width) * width;
+    const ratio = (relX - padL) / plotW;
+    const idx = Math.round(ratio * (series.length - 1));
+    showAtIndex(idx);
+  });
+
+  svg.addEventListener('pointerleave', hideTip);
+  svg.addEventListener('pointercancel', hideTip);
+}
+
+/**
+ * Render stacked horizontal bars showing monthly workload balance per engineer.
+ */
+export function renderWorkloadMatrix(container, rows, { searchQuery = '', onSelectEngineer = null } = {}) {
+  if (!container) return;
+
+  const q = String(searchQuery || '').trim().toLowerCase();
+  const filtered = q
+    ? (rows || []).filter(r => r.name.toLowerCase().includes(q))
+    : (rows || []);
+
+  if (!Array.isArray(rows) || rows.length === 0 || rows.every(r => r.total === 0)) {
+    container.innerHTML = `
+      <div class="p-6 text-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+        No monthly shift assignments loaded yet.
+      </div>
+    `;
+    return;
+  }
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="rx-search-empty-note">No engineers match “${escapeHtml(searchQuery)}”.</div>`;
+    return;
+  }
+
+  const maxTotal = Math.max(1, ...rows.map(r => r.total));
+  container.innerHTML = '';
+
+  filtered.forEach(row => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'rx-workload-row';
+    btn.title = `${row.name}: ${row.morning} morning, ${row.afternoon} afternoon, ${row.night} night, ${row.off} off, ${row.leave} leave. Click to open Roster Matrix.`;
+
+    const pct = (n) => ((n / maxTotal) * 100).toFixed(2);
+    btn.innerHTML = `
+      <span class="rx-workload-name">${escapeHtml(row.name)}</span>
+      <span class="rx-workload-track" aria-hidden="true">
+        ${row.morning > 0 ? `<span class="rx-bar-seg rx-bar-seg--morning" style="width:${pct(row.morning)}%"></span>` : ''}
+        ${row.afternoon > 0 ? `<span class="rx-bar-seg rx-bar-seg--afternoon" style="width:${pct(row.afternoon)}%"></span>` : ''}
+        ${row.night > 0 ? `<span class="rx-bar-seg rx-bar-seg--night" style="width:${pct(row.night)}%"></span>` : ''}
+        ${row.off > 0 ? `<span class="rx-bar-seg rx-bar-seg--off" style="width:${pct(row.off)}%"></span>` : ''}
+        ${row.leave > 0 ? `<span class="rx-bar-seg rx-bar-seg--leave" style="width:${pct(row.leave)}%"></span>` : ''}
+      </span>
+      <span class="rx-workload-meta">${row.duty}d duty</span>
+    `;
+    btn.addEventListener('click', () => {
+      if (typeof onSelectEngineer === 'function') onSelectEngineer(row);
+    });
+    container.appendChild(btn);
+  });
+}

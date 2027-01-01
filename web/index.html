@@ -31,11 +31,14 @@
     (function() {
       try {
         var theme = localStorage.getItem('rosterx_theme') || 'system';
-        var palette = localStorage.getItem('rosterx_brand_palette') || 'tory_blue';
+        var palette = localStorage.getItem('rosterx_palette') || localStorage.getItem('rosterx_brand_palette') || 'tory_blue';
         var isDark = theme === 'dark' || (theme === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.setAttribute('data-theme', theme);
         document.documentElement.setAttribute('data-palette', palette);
         document.documentElement.classList.toggle('dark', isDark);
+        if (localStorage.getItem('rosterx_sidebar_collapsed') === '1') {
+          document.documentElement.classList.add('rx-sidebar-collapsed');
+        }
         var csMeta = document.querySelector('meta[name="color-scheme"]');
         if (csMeta) csMeta.content = theme === 'system' ? 'light dark' : theme;
         var tcMeta = document.querySelector('meta[name="theme-color"]');
@@ -111,6 +114,7 @@
   <link rel="stylesheet" href="css/neumorphic.css?v=2.13.3">
   <link rel="stylesheet" href="css/skeleton.css?v=2.13.1">
   <link rel="stylesheet" href="css/mobile-shell.css?v=2.15.3">
+  <link rel="stylesheet" href="css/dashboard.css?v=2.20.0">
 
   <script src="js/tailwind-neumorphic.js"></script>
 
@@ -443,336 +447,586 @@
 
 </head>
 
-<body class="bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-sans antialiased min-h-screen flex flex-col">
+<body class="rx-admin-body font-sans antialiased min-h-screen flex flex-col">
 
-  <!-- Top Navigation Bar (Adaptive Mobile Portrait / Ultra-Slim Landscape / Desktop) -->
-  <header class="rx-topbar-safe bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between shadow-xs sticky top-0 z-40 no-print">
+  <!-- Adaptive Desktop Sidebar + Content Shell (Mobile/Landscape uses MobileNavShell) -->
+  <div class="rx-admin-shell">
 
-    <div class="flex items-center gap-2.5 sm:gap-3">
-
-      <div class="w-8 h-8 sm:w-10 sm:h-10 shrink-0">
-
-        <img src="assets/logo.svg" width="32" height="32" alt="RosterX Logo" class="w-full h-full object-contain drop-shadow" />
-
-      </div>
-
-      <div>
-
-        <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-
-          RosterX Operations Console
-
-        </h1>
-
-      </div>
-
-    </div>
-
-
-
-    <!-- Header Actions (Lean & Uncluttered) -->
-    <div class="flex items-center gap-2">
-
-      <!-- 👑 Admin User Pill & Sign Out -->
-      <div class="flex items-center gap-1.5 sm:gap-2">
-        <div id="adminUserPill" class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 cursor-pointer transition" title="View Admin Profile & Change Password">
-
-          <div id="adminAvatarBox" class="w-5 h-5 rounded-full overflow-hidden flex items-center justify-center bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-            <img id="adminAvatarImg" class="w-full h-full object-cover hidden" alt="Avatar" />
-            <span id="adminAvatarIcon"><i class="ph ph-shield-check text-xs"></i></span>
-          </div>
-
-          <span id="adminUserName" class="font-bold hidden sm:inline">Admin</span>
-
-          <i class="ph ph-caret-down text-slate-400 text-xs ml-0.5"></i>
-
+    <!-- Collapsible Desktop Left Sidebar (248px expanded / 72px rail) -->
+    <aside id="rxDesktopSidebar" class="rx-sidebar no-print" aria-label="Operations console sidebar">
+      <div class="rx-sidebar-brand">
+        <div class="rx-sidebar-logo-wrap">
+          <img src="assets/logo.svg" width="28" height="28" alt="RosterX Logo" class="w-7 h-7 object-contain" />
         </div>
-
+        <div class="rx-sidebar-brand-text">
+          <span class="rx-sidebar-brand-name">RosterX</span>
+          <span class="rx-sidebar-brand-sub">NOC Console</span>
+        </div>
+        <button id="btnToggleSidebar" type="button" class="rx-sidebar-collapse-btn" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse / Expand sidebar">
+          <i class="ph ph-sidebar-simple text-base" aria-hidden="true"></i>
+        </button>
       </div>
 
-    </div>
+      <!-- Primary 5 Navigation Tabs (preserves .nav-tab-btn contract) -->
+      <nav class="rx-sidebar-nav" aria-label="Primary sections">
+        <button type="button" class="nav-tab-btn rx-sidebar-item is-active" data-tab="dashboard" title="Operations Dashboard" aria-current="page">
+          <i class="ph ph-gauge" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">Dashboard</span>
+          <span id="sidebarViolationBadge" class="rx-sidebar-item-badge hidden">0</span>
+        </button>
+        <button type="button" class="nav-tab-btn rx-sidebar-item" data-tab="team" title="Register & Team">
+          <i class="ph ph-users-three" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">Register &amp; Team</span>
+        </button>
+        <button type="button" class="nav-tab-btn rx-sidebar-item" data-tab="matrix" title="Roster Matrix">
+          <i class="ph ph-table" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">Roster Matrix</span>
+        </button>
+        <button type="button" class="nav-tab-btn rx-sidebar-item" data-tab="broadcast" title="Broadcast Console">
+          <i class="ph ph-megaphone" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">Broadcast Console</span>
+        </button>
+        <button type="button" class="nav-tab-btn rx-sidebar-item" data-tab="diagnostics" title="More Hub & Diagnostics">
+          <i class="ph ph-dots-three-circle" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">More Hub &amp; Diag</span>
+        </button>
+      </nav>
 
-  </header>
-
-  <!-- Top Horizontal Neumorphic Dock (Desktop Only — Mobile/Landscape uses MobileNavShell) -->
-  <nav class="rx-desktop-only-nav bg-slate-100 dark:bg-slate-900 border-b border-slate-300 dark:border-slate-800 px-2 sm:px-5 py-1 flex items-center justify-between no-print shadow-xs gap-2 overflow-x-auto no-scrollbar">
-    <div class="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5 shrink-0">
-      <button class="nav-tab-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow-sm bg-indigo-600 text-white border border-indigo-700 dark:border-indigo-500 cursor-pointer whitespace-nowrap" data-tab="dashboard">
-        <i class="ph ph-gauge text-base text-white"></i> Operations Dashboard
-      </button>
-      <button class="nav-tab-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 cursor-pointer shadow-xs whitespace-nowrap" data-tab="team">
-        <i class="ph ph-users-three text-base text-blue-600 dark:text-blue-400"></i> Register & Team
-      </button>
-      <button class="nav-tab-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 cursor-pointer shadow-xs whitespace-nowrap" data-tab="matrix">
-        <i class="ph ph-table text-base text-indigo-600 dark:text-indigo-400"></i> Roster Matrix
-      </button>
-      <button class="nav-tab-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 cursor-pointer shadow-xs whitespace-nowrap" data-tab="broadcast">
-        <i class="ph ph-megaphone text-base text-purple-600 dark:text-purple-400"></i> Broadcast Console
-      </button>
-      <button class="nav-tab-btn flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 cursor-pointer shadow-xs whitespace-nowrap" data-tab="diagnostics">
-        <i class="ph ph-dots-three-circle text-base text-emerald-600 dark:text-emerald-400"></i> More Hub & Diagnostics
-      </button>
-    </div>
-    <div class="flex items-center gap-1.5 shrink-0">
-      <span class="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono flex items-center gap-1 bg-white dark:bg-slate-800 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 shadow-2xs whitespace-nowrap">
-        <span class="w-1.5 sm:w-2 h-1.5 sm:h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-        <strong id="telemetryStatusBadge" class="text-emerald-700 dark:text-emerald-400 font-bold">ONLINE</strong>
-      </span>
-      <button id="btnHeaderRefreshTelemetry" class="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer shadow-xs transition whitespace-nowrap" title="Refresh Live Backend Telemetry">
-        <i class="ph ph-arrows-clockwise text-sm text-blue-600 dark:text-blue-400"></i> <span class="hidden sm:inline">Refresh</span>
-      </button>
-    </div>
-  </nav>
-
-  <!-- Active Rules & Policies Bar (Desktop Only — Hidden on Mobile to match Android model) -->
-  <section class="hidden md:flex bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 py-1 items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 no-print gap-2 overflow-x-auto no-scrollbar">
-    <div class="flex items-center gap-1.5 flex-nowrap shrink-0">
-      <span class="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1 whitespace-nowrap">
-        <i class="ph ph-info text-blue-600 dark:text-blue-400"></i> Rules:
-      </span>
-      <span class="bg-white dark:bg-slate-800 px-1.5 py-px rounded border border-slate-200 dark:border-slate-700 font-mono whitespace-nowrap">Night: <strong id="ruleNightText">1/night</strong></span>
-      <span class="bg-white dark:bg-slate-800 px-1.5 py-px rounded border border-slate-200 dark:border-slate-700 font-mono whitespace-nowrap">FS: <strong id="ruleFsText">≥1</strong></span>
-      <span class="bg-white dark:bg-slate-800 px-1.5 py-px rounded border border-slate-200 dark:border-slate-700 font-mono whitespace-nowrap">SS: <strong id="ruleSsText">≥1</strong></span>
-      <span class="bg-white dark:bg-slate-800 px-1.5 py-px rounded border border-slate-200 dark:border-slate-700 font-mono whitespace-nowrap">Rest: <strong id="ruleRestText">48h</strong></span>
-      <span class="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold px-1.5 py-px rounded border border-emerald-300 dark:border-emerald-800 whitespace-nowrap">Swap-First</span>
-      <span class="text-slate-400 dark:text-slate-500 italic hidden md:inline" id="ruleDirectivesSnippet"></span>
-    </div>
-    <div class="flex items-center gap-2 shrink-0">
-      <button id="btnQuickEditRules" class="text-purple-700 dark:text-purple-400 hover:text-purple-900 dark:hover:text-purple-300 font-bold underline text-[11px] whitespace-nowrap">
-        [Edit]
-      </button>
-      <span id="syncBadgeIndicator" class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold px-2 py-px rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer">
-        <span class="w-1.5 h-1.5 rounded-full bg-slate-500 inline-block"></span>
-        <span id="syncBadgeText">Database</span>
-      </span>
-    </div>
-  </section>
-
-  <!-- Main Content Body (Adaptive Mobile Portrait / Landscape Rail / Desktop) -->
-  <main class="rx-main-shell flex-1 px-2 sm:px-3.5 lg:px-4 py-2 sm:py-2.5 max-w-[1720px] w-full mx-auto space-y-2 sm:space-y-3" id="printArea">
-
-    <!-- ========================================================================= -->
-    <!-- TAB 1: OPERATIONS DASHBOARD (Default Landing View)                        -->
-    <!-- ========================================================================= -->
-    <section id="tabContent_dashboard" class="tab-panel space-y-3 sm:space-y-4 lg:space-y-6">
-
-      <!-- Operations Dashboard Header Banner -->
-      <div class="glass-panel bg-gradient-to-r from-white via-indigo-50/40 to-cyan-50/40 dark:from-slate-900 dark:via-indigo-950 dark:to-slate-900 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 lg:p-6 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 shadow-sm relative overflow-hidden">
-        <div class="absolute -right-10 -bottom-10 w-72 h-72 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 relative z-10">
-          <div>
-            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-cyan-100 dark:bg-cyan-950/80 border border-cyan-300 dark:border-cyan-700/60 text-[11px] font-semibold text-cyan-900 dark:text-cyan-300 mb-1.5 shadow-2xs">
-              <span class="w-2 h-2 rounded-full bg-cyan-500 animate-ping"></span>
-              NOC Operations Command Center
-            </div>
-            <h2 class="text-lg sm:text-xl lg:text-2xl font-black tracking-tight text-slate-900 dark:text-white font-outfit">
-              Operations Telemetry & Shift Coverage Radar
-            </h2>
-            <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5 max-w-2xl">
-              Live operational telemetry and shift assignments.
-            </p>
-          </div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <button id="btnDashJumpToMatrix" class="flex items-center gap-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-bold transition shadow-md cursor-pointer">
-              <i class="ph ph-table text-base"></i> Open Shift Grid Matrix
-            </button>
-            <button id="btnDashTriggerAudit" class="flex items-center gap-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-600 transition shadow-xs cursor-pointer">
-              <i class="ph ph-shield-check text-base text-emerald-500"></i> Run Rule Audit
-            </button>
-          </div>
-        </div>
+      <!-- Grouped Operations Quick Actions -->
+      <div class="rx-sidebar-ops" role="group" aria-label="Quick operations">
+        <p class="rx-sidebar-section-label">Operations</p>
+        <button id="btnSidebarAddEngineer" type="button" class="rx-sidebar-item" title="Add New Engineer">
+          <i class="ph ph-plus-circle text-emerald-600 dark:text-emerald-400" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">Add Engineer</span>
+        </button>
+        <button id="btnSidebarRunAudit" type="button" class="rx-sidebar-item" title="Run Rule Compliance Audit">
+          <i class="ph ph-shield-check text-purple-600 dark:text-purple-400" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">Run Rule Audit</span>
+        </button>
+        <button id="btnSidebarEditRules" type="button" class="rx-sidebar-item" title="Edit Operational Rules">
+          <i class="ph ph-sliders-horizontal text-amber-600 dark:text-amber-400" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">Edit Rules</span>
+        </button>
+        <button id="btnSidebarExportRoster" type="button" class="rx-sidebar-item" title="Export Roster Data">
+          <i class="ph ph-file-xls text-sky-600 dark:text-sky-400" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">Export Roster</span>
+        </button>
+        <button id="btnSidebarRefreshData" type="button" class="rx-sidebar-item" title="Refresh Live Data">
+          <i class="ph ph-arrows-clockwise text-blue-600 dark:text-blue-400" aria-hidden="true"></i>
+          <span class="rx-sidebar-label">Refresh Live Data</span>
+        </button>
       </div>
 
-      <!-- ============================================================= -->
-      <!-- PRIORITY 1: TODAY'S SHIFT COVERAGE RADAR                       -->
-      <!-- ============================================================= -->
-      <div class="bg-white dark:bg-slate-900 rounded-xl sm:rounded-2xl border border-slate-300 dark:border-slate-800 shadow-sm p-3.5 sm:p-5 lg:p-6 space-y-3 sm:space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5 sm:pb-3 flex-wrap gap-2">
-          <div class="flex items-center gap-2 sm:gap-2.5">
-            <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-rose-50 dark:bg-rose-950/50 text-[#FF5252] flex items-center justify-center text-base sm:text-lg font-bold">
-              <i class="ph ph-radar"></i>
-            </div>
-            <div>
-              <h3 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">Today's Shift Coverage Radar</h3>
-              <p class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400" id="radarDateLabel">
-                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="display:inline-block;width:190px;vertical-align:middle;" aria-hidden="true"></span>
-              </p>
-            </div>
+      <!-- Pinned Live Backend & Atlas Status Card (Aurora token glow) -->
+      <div class="rx-status-card" aria-live="polite">
+        <div class="rx-status-card-inner">
+          <div class="rx-status-card-head">
+            <span class="rx-status-shield" aria-hidden="true"><i class="ph ph-shield-check"></i></span>
+            <span class="rx-status-pill rx-status-expanded">
+              <span id="sidebarStatusDot" class="rx-status-dot is-live"></span>
+              <strong id="telemetryStatusBadge">ONLINE</strong>
+            </span>
           </div>
-          <span class="text-[10px] sm:text-xs font-mono font-bold px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700">
-            Target: ≥3 Day / 1 Night
-          </span>
-        </div>
-        <p id="radarLoadingStatus" class="rx-sr-only" role="status" aria-live="polite"></p>
-
-        <!-- Radar Shifts Grid (4 Pillars: Morning, Afternoon, Night, No Duty) -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
-          <!-- 1. Morning Shift: FS, FG, G, SG -->
-          <div class="bg-emerald-50/70 dark:bg-emerald-950/30 rounded-lg sm:rounded-xl p-2.5 sm:p-3.5 border border-emerald-200 dark:border-emerald-800/60 space-y-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-black text-emerald-950 dark:text-emerald-100 flex items-center gap-1.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Morning Shift
-              </span>
-              <span class="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 font-bold">FS · FG · G · SG</span>
-            </div>
-            <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">07:30 – 20:00 (Peak Operations)</div>
-            <div id="radarMorningEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
-              <div class="rx-shimmer-pill-row" aria-hidden="true">
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:68%;height:12px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
-              </div>
-              <div class="rx-shimmer-pill-row" aria-hidden="true">
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:54%;height:12px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
-              </div>
-            </div>
-            <!-- Backward compatibility hidden anchors -->
-            <div id="radarFsEngineers" class="hidden"></div>
-            <div id="radarFgEngineers" class="hidden"></div>
+          <div class="rx-status-expanded">
+            <div class="rx-status-title" id="sidebarStatusTitle">Atlas &amp; API Connected</div>
+            <div class="rx-status-meta" id="sidebarStatusPing">Latency: Checking…</div>
+            <div class="rx-status-meta" id="sidebarStatusSync">Sync: Waiting for live pulse</div>
           </div>
-
-          <!-- 2. Afternoon Shift: SS -->
-          <div class="bg-amber-50/70 dark:bg-amber-950/30 rounded-lg sm:rounded-xl p-2.5 sm:p-3.5 border border-amber-200 dark:border-amber-800/60 space-y-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-black text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Afternoon Shift
-              </span>
-              <span class="text-[10px] font-mono text-amber-700 dark:text-amber-300 font-bold">SS</span>
-            </div>
-            <div class="text-[10px] text-amber-600 dark:text-amber-400 font-mono">13:00 – 22:00 (Evening Handoff)</div>
-            <div id="radarAfternoonEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
-              <div class="rx-shimmer-pill-row" aria-hidden="true">
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-amber" style="width:62%;height:12px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-amber" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
-              </div>
-            </div>
-            <!-- Backward compatibility hidden anchor -->
-            <div id="radarSsEngineers" class="hidden"></div>
-          </div>
-
-          <!-- 3. Night Shift: NS -->
-          <div class="bg-indigo-50/70 dark:bg-slate-900 rounded-lg sm:rounded-xl p-2.5 sm:p-3.5 border border-indigo-200 dark:border-slate-800 space-y-1.5 shadow-xs">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-black text-indigo-950 dark:text-slate-100 flex items-center gap-1.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse"></span> Night Shift
-              </span>
-              <span class="text-[10px] font-mono text-indigo-700 dark:text-indigo-300 font-bold">NS (Solo Duty)</span>
-            </div>
-            <div class="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono">21:00 – 07:30 (+1 Overnight)</div>
-            <div id="radarNightEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
-              <div class="rx-shimmer-pill-row" aria-hidden="true">
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-indigo" style="width:58%;height:12px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-indigo" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
-              </div>
-            </div>
-            <!-- Backward compatibility hidden anchor -->
-            <div id="radarNsEngineers" class="hidden"></div>
-          </div>
-
-          <!-- 4. No Duty: OFF, L, SW* -->
-          <div class="bg-slate-50 dark:bg-slate-800/60 rounded-lg sm:rounded-xl p-2.5 sm:p-3.5 border border-slate-200 dark:border-slate-700 space-y-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <span class="w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500"></span> No Duty
-              </span>
-              <span class="text-[10px] font-mono text-slate-600 dark:text-slate-400 font-bold">OFF · L · SW*</span>
-            </div>
-            <div class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Rest Days & Approved Leave</div>
-            <div id="radarNoDutyEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
-              <div class="rx-shimmer-pill-row" aria-hidden="true">
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:60%;height:12px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:32px;height:18px;border-radius:6px;flex-shrink:0;"></span>
-              </div>
-              <div class="rx-shimmer-pill-row" aria-hidden="true">
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:48%;height:12px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:32px;height:18px;border-radius:6px;flex-shrink:0;"></span>
-              </div>
-            </div>
-            <!-- Backward compatibility hidden anchor -->
-            <div id="radarOffEngineers" class="hidden"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- ============================================================= -->
-      <!-- PRIORITY 2: RULE COMPLIANCE & FATIGUE ALERT STREAM             -->
-      <!-- ============================================================= -->
-      <div id="dashRuleAuditCard" class="bg-white dark:bg-slate-900 rounded-xl sm:rounded-2xl border border-slate-300 dark:border-slate-800 shadow-sm p-3.5 sm:p-5 lg:p-6 space-y-2 sm:space-y-3">
-        <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5 sm:pb-3 flex-wrap gap-2">
-          <div class="flex items-center gap-2">
-            <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-400 flex items-center justify-center text-base sm:text-lg font-bold">
-              <i class="ph ph-shield-check"></i>
-            </div>
-            <div>
-              <h3 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">Rule Compliance & Fatigue Guard Stream</h3>
-              <p class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">Night Shift cap (1/night), minimum day desk coverage (≥3), rest intervals (48h)</p>
-            </div>
-          </div>
-          <button id="btnDashOpenAuditDetails" onclick="if(window.rosterApp){ window.rosterApp.openAuditDetailsModal(); }" class="text-xs text-purple-700 dark:text-purple-400 hover:underline font-bold flex items-center gap-1 cursor-pointer">
-            <i class="ph ph-list-checks text-sm"></i> Full Audit Details
+          <button id="btnSidebarVerifyStatus" type="button" class="rx-status-btn rx-status-expanded">
+            Verify Server Status
           </button>
         </div>
-        <div id="dashRuleAuditContainer" aria-busy="true">
-          <div class="rx-shimmer-card" aria-hidden="true" style="padding:14px 16px;">
-            <div style="display:flex;align-items:center;gap:12px;width:100%;">
-              <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
-              <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
-                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:52%;height:12px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:34%;"></span>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
+    </aside>
 
-      <!-- ============================================================= -->
-      <!-- PRIORITY 3: REAL-TIME OPERATIONAL AUDIT STREAM                 -->
-      <!-- ============================================================= -->
-      <div class="bg-white dark:bg-slate-900 rounded-xl sm:rounded-2xl border border-slate-300 dark:border-slate-800 shadow-sm p-3.5 sm:p-5 lg:p-6 space-y-2 sm:space-y-3">
-        <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5 sm:pb-3 flex-wrap gap-2">
-          <div class="flex items-center gap-2">
-            <i class="ph ph-scroll text-blue-600 dark:text-blue-400 text-lg"></i>
-            <h3 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">Real-Time Operational Audit Stream</h3>
-            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono">Live Database Audit Stream</span>
-          </div>
-          <span class="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono" id="auditStreamTimestamp">Last checked: Syncing…</span>
-        </div>
-        <p id="auditStreamLoadingStatus" class="rx-sr-only" role="status" aria-live="polite"></p>
-        <div id="dashboardAuditStreamContainer" class="space-y-2 max-h-[460px] overflow-y-auto pr-1" aria-busy="true">
-          <div class="rx-shimmer-card" aria-hidden="true" style="padding:11px 14px;">
-            <div style="display:flex;align-items:center;gap:10px;flex:1;">
-              <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
-              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:58%;height:11px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:32%;"></span>
-              </div>
-            </div>
-            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
-          </div>
-          <div class="rx-shimmer-card" aria-hidden="true" style="padding:11px 14px;">
-            <div style="display:flex;align-items:center;gap:10px;flex:1;">
-              <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
-              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:46%;height:11px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:28%;"></span>
-              </div>
-            </div>
-            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
-          </div>
-          <div class="rx-shimmer-card" aria-hidden="true" style="padding:11px 14px;">
-            <div style="display:flex;align-items:center;gap:10px;flex:1;">
-              <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
-              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
-                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:64%;height:11px;"></span>
-                <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:36%;"></span>
-              </div>
-            </div>
-            <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
-          </div>
-        </div>
-      </div>
+    <!-- Main Right Shell Column -->
+    <div class="rx-shell-content">
 
-    </section>
+      <!-- Streamlined Top Action Bar (Adaptive Mobile Portrait / Ultra-Slim Landscape / Desktop) -->
+      <header class="rx-topbar-safe rx-dash-topbar no-print">
+        <div class="rx-topbar-inner">
+          <div class="rx-topbar-heading">
+            <div class="w-8 h-8 shrink-0 md:hidden">
+              <img src="assets/logo.svg" width="32" height="32" alt="RosterX Logo" class="w-full h-full object-contain drop-shadow" />
+            </div>
+            <div class="min-w-0">
+              <h1 id="topbarPageTitle" class="rx-topbar-title rx-heading-enter">Dashboard</h1>
+              <p id="topbarPageSubtitle" class="rx-topbar-subtitle hidden sm:block">RosterX NOC Telemetry &amp; Shift Coverage</p>
+            </div>
+          </div>
+
+          <div class="rx-topbar-actions">
+            <!-- Live Search Pill (filters Radar pills, Workload Matrix & Audit Stream) -->
+            <div class="rx-topbar-search" role="search">
+              <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+              <input id="dashSearchInput" type="search" placeholder="Search engineers, shifts, audit…" aria-label="Search dashboard engineers, shifts, and audit logs" autocomplete="off" />
+              <button id="btnDashSearchClear" type="button" class="rx-search-clear hidden" aria-label="Clear search" title="Clear search">
+                <i class="ph ph-x text-xs" aria-hidden="true"></i>
+              </button>
+            </div>
+
+            <button id="btnHeaderRefreshTelemetry" type="button" class="rx-icon-btn" title="Refresh Live Backend Telemetry" aria-label="Refresh live telemetry">
+              <i class="ph ph-arrows-clockwise" aria-hidden="true"></i>
+            </button>
+
+            <button id="btnThemeToggle" type="button" class="rx-icon-btn theme-toggle-btn" title="Switch theme (System / Light / Dark)" aria-label="Toggle color theme">
+              <i class="ph ph-desktop theme-toggle-icon" aria-hidden="true"></i>
+            </button>
+
+            <button id="btnTopAddEngineer" type="button" class="rx-btn-outline-emerald rx-topbar-desktop-only">
+              <i class="ph ph-plus font-bold" aria-hidden="true"></i>
+              <span>Add Engineer</span>
+            </button>
+
+            <button id="btnDashJumpToMatrix" type="button" class="rx-btn-accent-cta rx-topbar-desktop-only">
+              <i class="ph ph-table text-base" aria-hidden="true"></i>
+              <span>Open Matrix</span>
+            </button>
+
+            <!-- Admin User Pill & Sign Out -->
+            <div id="adminUserPill" class="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-full bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 cursor-pointer transition shadow-2xs shrink-0" title="View Admin Profile & Change Password">
+              <div id="adminAvatarBox" class="w-6 h-6 rounded-full overflow-hidden flex items-center justify-center bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0">
+                <img id="adminAvatarImg" class="w-full h-full object-cover hidden" alt="Avatar" />
+                <span id="adminAvatarIcon"><i class="ph ph-shield-check text-sm" aria-hidden="true"></i></span>
+              </div>
+              <span id="adminUserName" class="font-bold hidden sm:inline max-w-[120px] truncate">Admin</span>
+              <i class="ph ph-caret-down text-slate-400 text-xs" aria-hidden="true"></i>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Active Rules & Policies Bar (Desktop Only — All IDs preserved) -->
+      <section class="hidden md:flex rx-rules-strip px-4 lg:px-6 py-1.5 items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 no-print gap-2">
+        <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+          <span class="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1 whitespace-nowrap shrink-0">
+            <i class="ph ph-info text-blue-600 dark:text-blue-400" aria-hidden="true"></i> Rules:
+          </span>
+          <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 font-mono whitespace-nowrap shrink-0">Night: <strong id="ruleNightText">1/night</strong></span>
+          <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 font-mono whitespace-nowrap shrink-0">FS: <strong id="ruleFsText">≥1</strong></span>
+          <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 font-mono whitespace-nowrap shrink-0">SS: <strong id="ruleSsText">≥1</strong></span>
+          <span class="bg-white dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 font-mono whitespace-nowrap shrink-0">Rest: <strong id="ruleRestText">48h</strong></span>
+          <span class="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold px-2 py-0.5 rounded-md border border-emerald-300 dark:border-emerald-800 whitespace-nowrap shrink-0 hidden lg:inline-flex">Swap-First</span>
+          <span class="text-slate-400 dark:text-slate-500 italic hidden xl:inline truncate min-w-0" id="ruleDirectivesSnippet"></span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btnQuickEditRules" type="button" class="text-purple-700 dark:text-purple-400 hover:text-purple-900 dark:hover:text-purple-300 font-bold underline text-[11px] whitespace-nowrap cursor-pointer">
+            [Edit]
+          </button>
+          <span id="syncBadgeIndicator" class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer">
+            <span class="w-1.5 h-1.5 rounded-full bg-slate-500 inline-block"></span>
+            <span id="syncBadgeText">Database</span>
+          </span>
+        </div>
+      </section>
+
+      <!-- Main Content Body (Adaptive Mobile Portrait / Landscape Rail / Desktop) -->
+      <main class="rx-main-shell rx-dash-main-pad flex-1 px-2.5 sm:px-4 lg:px-6 py-3 sm:py-4 max-w-[1720px] w-full mx-auto space-y-3 sm:space-y-4" id="printArea">
+
+        <!-- ========================================================================= -->
+        <!-- TAB 1: OPERATIONS DASHBOARD (Default Landing View — Hybrid Redesign)      -->
+        <!-- ========================================================================= -->
+        <section id="tabContent_dashboard" class="tab-panel space-y-3.5 sm:space-y-4 lg:space-y-5">
+
+          <!-- Mobile Search & Quick Actions Strip (< 1024px) -->
+          <div class="lg:hidden space-y-2">
+            <div class="rx-mobile-search-wrap" role="search">
+              <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
+              <input id="dashSearchInputMobile" type="search" placeholder="Search engineers, shifts, audit…" aria-label="Search dashboard" autocomplete="off" />
+              <button id="btnDashSearchClearMobile" type="button" class="rx-search-clear hidden" aria-label="Clear search">
+                <i class="ph ph-x text-xs" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div class="flex items-center gap-2 sm:hidden">
+              <button id="btnDashMobileMatrix" type="button" class="rx-btn-accent-cta flex-1 justify-center">
+                <i class="ph ph-table text-base" aria-hidden="true"></i> Open Matrix
+              </button>
+              <button id="btnDashTriggerAudit" type="button" class="rx-btn-outline-emerald flex-1 justify-center">
+                <i class="ph ph-shield-check text-base" aria-hidden="true"></i> Run Audit
+              </button>
+            </div>
+          </div>
+
+          <!-- ============================================================= -->
+          <!-- 1. 5-CARD KPI SUMMARY ROW (Real Live Telemetry + Progress Ring)-->
+          <!-- ============================================================= -->
+          <div id="dashKpiRow" class="rx-kpi-grid" aria-label="Key operational metrics">
+            <!-- KPI 1: Active Engineers -->
+            <button type="button" id="kpiCardEngineers" class="rx-dash-card rx-dash-card--interactive rx-kpi-card">
+              <span class="rx-kpi-icon rx-kpi-icon--indigo" aria-hidden="true"><i class="ph-duotone ph-users-three"></i></span>
+              <span class="rx-kpi-body">
+                <span class="rx-kpi-label block">Active Team</span>
+                <span class="rx-kpi-value-row">
+                  <span id="kpiActiveEngineers" class="rx-kpi-value rx-kpi-value--indigo">—</span>
+                  <span id="kpiTotalEngDelta" class="rx-kpi-delta text-slate-500 dark:text-slate-400"></span>
+                </span>
+                <span id="kpiActiveEngineersSub" class="rx-kpi-sub block">Loading roster team…</span>
+              </span>
+              <i class="ph ph-arrow-up-right rx-kpi-arrow" aria-hidden="true"></i>
+            </button>
+
+            <!-- KPI 2: On Duty Today -->
+            <button type="button" id="kpiCardOnDuty" class="rx-dash-card rx-dash-card--interactive rx-kpi-card">
+              <span class="rx-kpi-icon rx-kpi-icon--amber" aria-hidden="true"><i class="ph-duotone ph-pulse"></i></span>
+              <span class="rx-kpi-body">
+                <span class="rx-kpi-label block">On Duty</span>
+                <span class="rx-kpi-value-row">
+                  <span id="kpiOnDutyToday" class="rx-kpi-value rx-kpi-value--amber">—</span>
+                  <span id="kpiOnDutyPct" class="rx-kpi-delta text-amber-700 dark:text-amber-300"></span>
+                </span>
+                <span id="kpiOnDutySub" class="rx-kpi-sub block">Day / Night split</span>
+              </span>
+              <i class="ph ph-arrow-up-right rx-kpi-arrow" aria-hidden="true"></i>
+            </button>
+
+            <!-- KPI 3: Rule Compliance % (circular SVG progress ring in icon slot) -->
+            <button type="button" id="kpiCardCompliance" class="rx-dash-card rx-dash-card--interactive rx-kpi-card">
+              <span class="rx-ring-wrap" aria-hidden="true">
+                <svg class="rx-ring-svg" viewBox="0 0 44 44">
+                  <circle class="rx-ring-track" cx="22" cy="22" r="18"></circle>
+                  <circle id="kpiComplianceRing" class="rx-ring-fill" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1"></circle>
+                </svg>
+                <span id="kpiComplianceRingText" class="rx-ring-label">—</span>
+              </span>
+              <span class="rx-kpi-body">
+                <span class="rx-kpi-label block">Compliance</span>
+                <span class="rx-kpi-value-row">
+                  <span id="kpiCompliancePct" class="rx-kpi-value rx-kpi-value--emerald">—</span>
+                </span>
+                <span id="kpiComplianceSub" class="rx-kpi-sub block">Evaluating schedule…</span>
+              </span>
+              <i class="ph ph-arrow-up-right rx-kpi-arrow" aria-hidden="true"></i>
+            </button>
+
+            <!-- KPI 4: Active Violations / Fatigue Alerts -->
+            <button type="button" id="kpiCardViolations" class="rx-dash-card rx-dash-card--interactive rx-kpi-card">
+              <span class="rx-kpi-icon rx-kpi-icon--rose" aria-hidden="true"><i class="ph-duotone ph-warning-circle"></i></span>
+              <span class="rx-kpi-body">
+                <span class="rx-kpi-label block">Rule Alerts</span>
+                <span class="rx-kpi-value-row">
+                  <span id="kpiViolationsCount" class="rx-kpi-value rx-kpi-value--rose">—</span>
+                  <span id="kpiViolationsDelta" class="rx-kpi-delta text-rose-600 dark:text-rose-400"></span>
+                </span>
+                <span id="kpiViolationsSub" class="rx-kpi-sub block">Inspect audit queue</span>
+              </span>
+              <i class="ph ph-arrow-up-right rx-kpi-arrow" aria-hidden="true"></i>
+            </button>
+
+            <!-- KPI 5: Night Shift Load -->
+            <button type="button" id="kpiCardNightLoad" class="rx-dash-card rx-dash-card--interactive rx-kpi-card rx-kpi-card--wide-mid">
+              <span class="rx-kpi-icon rx-kpi-icon--sky" aria-hidden="true"><i class="ph-duotone ph-moon-stars"></i></span>
+              <span class="rx-kpi-body">
+                <span class="rx-kpi-label block">Night Load</span>
+                <span class="rx-kpi-value-row">
+                  <span id="kpiNightLoadTotal" class="rx-kpi-value rx-kpi-value--sky">—</span>
+                  <span id="kpiNightLoadUnit" class="rx-kpi-delta text-sky-700 dark:text-sky-300"></span>
+                </span>
+                <span id="kpiNightLoadSub" class="rx-kpi-sub block">Monthly NS balance</span>
+              </span>
+              <i class="ph ph-arrow-up-right rx-kpi-arrow" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          <!-- ============================================================= -->
+          <!-- 2. FULL-WIDTH DAILY COVERAGE TREND CHART                      -->
+          <!-- ============================================================= -->
+          <section class="rx-dash-card rx-chart-card" aria-labelledby="dashTrendTitle">
+            <div class="rx-card-header">
+              <div class="rx-card-title-group">
+                <span class="rx-card-icon" aria-hidden="true"><i class="ph ph-trend-up"></i></span>
+                <div>
+                  <h2 id="dashTrendTitle" class="rx-card-title">Daily Coverage &amp; Rest Trend</h2>
+                  <p id="dashTrendSubtitle" class="rx-card-sub">Live IST roster staffing curves · hover chart for daily breakdown</p>
+                </div>
+                <span id="trendPillDayAvg" class="rx-stat-pill rx-stat-pill--accent">Avg Day: —</span>
+                <span id="trendPillOffAvg" class="rx-stat-pill rx-stat-pill--emerald">Avg Off/L: —</span>
+                <span id="trendPillNightTotal" class="rx-stat-pill rx-stat-pill--slate">NS: —</span>
+              </div>
+              <div class="rx-period-seg" role="group" aria-label="Trend time range">
+                <button type="button" data-trend-range="7d">7d</button>
+                <button type="button" data-trend-range="14d">14d</button>
+                <button type="button" data-trend-range="month" class="is-active" aria-pressed="true">Month</button>
+              </div>
+            </div>
+            <div id="dashCoverageTrendChart">
+              <div class="rx-shimmer-card" aria-hidden="true" style="height:220px;width:100%;"></div>
+            </div>
+          </section>
+
+          <!-- ============================================================= -->
+          <!-- 3. ASYMMETRIC SPLIT ROW: Workload Matrix + Quick Export Card  -->
+          <!-- ============================================================= -->
+          <div class="rx-split-grid">
+            <!-- Left: Engineer Workload Matrix -->
+            <section class="rx-dash-card rx-chart-card" aria-labelledby="dashWorkloadTitle">
+              <div class="rx-card-header">
+                <div class="rx-card-title-group">
+                  <span class="rx-card-icon" aria-hidden="true"><i class="ph ph-chart-bar-horizontal"></i></span>
+                  <div>
+                    <h2 id="dashWorkloadTitle" class="rx-card-title">Engineer Workload Matrix</h2>
+                    <p id="dashWorkloadSubtitle" class="rx-card-sub">Shift distribution across active month — click any row to open matrix</p>
+                  </div>
+                </div>
+                <span id="dashWorkloadPeriodBadge" class="rx-stat-pill rx-stat-pill--accent">Active Month</span>
+              </div>
+              <div id="dashWorkloadMatrixContainer" class="rx-matrix-list">
+                <div class="rx-shimmer-card" aria-hidden="true" style="height:180px;width:100%;"></div>
+              </div>
+              <div class="flex flex-wrap items-center gap-3 mt-3 pt-2.5 border-t border-slate-200/70 dark:border-slate-700/70 text-[11px] font-semibold text-slate-500 dark:text-slate-400" aria-hidden="true">
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-emerald-500"></span>Morning</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-amber-500"></span>Afternoon</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-indigo-500"></span>Night (NS)</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-slate-400"></span>Off / Swap</span>
+                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-rose-500"></span>Leave</span>
+              </div>
+            </section>
+
+            <!-- Right: Quick Export & Operational Actions -->
+            <section class="rx-dash-card rx-chart-card flex flex-col gap-3" aria-labelledby="dashQuickExportTitle">
+              <div class="rx-card-header" style="margin-bottom:4px;">
+                <div>
+                  <h2 id="dashQuickExportTitle" class="rx-card-title">Exports &amp; Snapshots</h2>
+                  <p id="dashQuickExportSub" class="rx-card-sub">Monthly deliverables &amp; safety actions</p>
+                </div>
+                <span id="dashQuickPeriodPill" class="rx-stat-pill rx-stat-pill--slate">IST</span>
+              </div>
+
+              <button type="button" id="btnDashExportCard" class="rx-action-tile rx-action-tile--export">
+                <span class="rx-action-tile-icon bg-sky-500/15 text-sky-600 dark:text-sky-400" aria-hidden="true">
+                  <i class="ph ph-file-xls"></i>
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-xs font-extrabold text-slate-900 dark:text-white">Export Roster Data</span>
+                  <span id="dashExportTileSub" class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">Download Excel / CSV / App Sheet</span>
+                </span>
+                <i class="ph ph-download-simple text-sky-600 dark:text-sky-400 text-base shrink-0" aria-hidden="true"></i>
+              </button>
+
+              <button type="button" id="btnDashRecoveryCard" class="rx-action-tile">
+                <span class="rx-action-tile-icon bg-indigo-500/15 text-indigo-600 dark:text-indigo-400" aria-hidden="true">
+                  <i class="ph ph-clock-counter-clockwise"></i>
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-xs font-extrabold text-slate-900 dark:text-white">Recovery Snapshots</span>
+                  <span class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">Browse &amp; restore saved roster versions</span>
+                </span>
+                <i class="ph ph-caret-right text-slate-400 text-sm shrink-0" aria-hidden="true"></i>
+              </button>
+
+              <button type="button" id="btnDashAuditCard" class="rx-action-tile">
+                <span class="rx-action-tile-icon bg-purple-500/15 text-purple-600 dark:text-purple-400" aria-hidden="true">
+                  <i class="ph ph-shield-check"></i>
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-xs font-extrabold text-slate-900 dark:text-white">Run Rule Audit</span>
+                  <span class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">Verify night cap, day desk &amp; 48h rest</span>
+                </span>
+                <i class="ph ph-caret-right text-slate-400 text-sm shrink-0" aria-hidden="true"></i>
+              </button>
+
+              <button type="button" id="btnDashBroadcastCard" class="rx-action-tile mt-auto">
+                <span class="rx-action-tile-icon bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" aria-hidden="true">
+                  <i class="ph ph-megaphone"></i>
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-xs font-extrabold text-slate-900 dark:text-white">Broadcast Announcement</span>
+                  <span class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">Push notice via In-App, FCM &amp; Email</span>
+                </span>
+                <i class="ph ph-caret-right text-slate-400 text-sm shrink-0" aria-hidden="true"></i>
+              </button>
+            </section>
+          </div>
+
+          <!-- ============================================================= -->
+          <!-- 4. TODAY'S SHIFT COVERAGE RADAR (Preserves All IDs & Anchors) -->
+          <!-- ============================================================= -->
+          <div class="rx-dash-card p-3.5 sm:p-5 lg:p-6 space-y-3 sm:space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-700/70 pb-2.5 sm:pb-3 flex-wrap gap-2">
+              <div class="flex items-center gap-2 sm:gap-2.5">
+                <div class="w-8 h-8 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-[#FF5252] flex items-center justify-center text-lg font-bold">
+                  <i class="ph ph-broadcast" aria-hidden="true"></i>
+                </div>
+                <div>
+                  <h3 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">Today's Shift Coverage Radar</h3>
+                  <p class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400" id="radarDateLabel">
+                    <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="display:inline-block;width:190px;vertical-align:middle;" aria-hidden="true"></span>
+                  </p>
+                </div>
+              </div>
+              <span class="text-[10px] sm:text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                Target: ≥3 Day / 1 Night
+              </span>
+            </div>
+            <p id="radarLoadingStatus" class="rx-sr-only" role="status" aria-live="polite"></p>
+
+            <!-- Radar Shifts Grid (4 Pillars: Morning, Afternoon, Night, No Duty) -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+              <!-- 1. Morning Shift: FS, FG, G, SG -->
+              <div class="bg-emerald-50/70 dark:bg-emerald-950/30 rounded-xl p-3 sm:p-3.5 border border-emerald-200/80 dark:border-emerald-800/60 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-black text-emerald-950 dark:text-emerald-100 flex items-center gap-1.5 whitespace-nowrap">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span> Morning
+                  </span>
+                  <span class="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 font-bold whitespace-nowrap">FS·FG·G·SG</span>
+                </div>
+                <div class="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono">07:30 – 20:00 (Peak Operations)</div>
+                <div id="radarMorningEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
+                  <div class="rx-shimmer-pill-row" aria-hidden="true">
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:68%;height:12px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+                  </div>
+                  <div class="rx-shimmer-pill-row" aria-hidden="true">
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:54%;height:12px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-emerald" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+                  </div>
+                </div>
+                <!-- Backward compatibility hidden anchors -->
+                <div id="radarFsEngineers" class="hidden"></div>
+                <div id="radarFgEngineers" class="hidden"></div>
+              </div>
+
+              <!-- 2. Afternoon Shift: SS -->
+              <div class="bg-amber-50/70 dark:bg-amber-950/30 rounded-xl p-3 sm:p-3.5 border border-amber-200/80 dark:border-amber-800/60 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-black text-amber-950 dark:text-amber-100 flex items-center gap-1.5 whitespace-nowrap">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span> Afternoon
+                  </span>
+                  <span class="text-[10px] font-mono text-amber-700 dark:text-amber-300 font-bold whitespace-nowrap">SS</span>
+                </div>
+                <div class="text-[10px] text-amber-700 dark:text-amber-400 font-mono">13:00 – 22:00 (Evening Handoff)</div>
+                <div id="radarAfternoonEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
+                  <div class="rx-shimmer-pill-row" aria-hidden="true">
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-amber" style="width:62%;height:12px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-amber" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+                  </div>
+                </div>
+                <!-- Backward compatibility hidden anchor -->
+                <div id="radarSsEngineers" class="hidden"></div>
+              </div>
+
+              <!-- 3. Night Shift: NS -->
+              <div class="bg-indigo-50/70 dark:bg-slate-900 rounded-xl p-3 sm:p-3.5 border border-indigo-200/80 dark:border-slate-700 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-black text-indigo-950 dark:text-slate-100 flex items-center gap-1.5 whitespace-nowrap">
+                    <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0"></span> Night
+                  </span>
+                  <span class="text-[10px] font-mono text-indigo-700 dark:text-indigo-300 font-bold whitespace-nowrap">NS (Solo Duty)</span>
+                </div>
+                <div class="text-[10px] text-indigo-700 dark:text-indigo-400 font-mono">21:00 – 07:30 (+1 Overnight)</div>
+                <div id="radarNightEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
+                  <div class="rx-shimmer-pill-row" aria-hidden="true">
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-indigo" style="width:58%;height:12px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-indigo" style="width:30px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+                  </div>
+                </div>
+                <!-- Backward compatibility hidden anchor -->
+                <div id="radarNsEngineers" class="hidden"></div>
+              </div>
+
+              <!-- 4. No Duty: OFF, L, SW* -->
+              <div class="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-3 sm:p-3.5 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-black text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500"></span> No Duty
+                  </span>
+                  <span class="text-[10px] font-mono text-slate-600 dark:text-slate-400 font-bold">OFF · L · SW*</span>
+                </div>
+                <div class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Rest Days &amp; Approved Leave</div>
+                <div id="radarNoDutyEngineers" class="space-y-1 sm:space-y-1.5 min-h-[32px] sm:min-h-[48px]" aria-busy="true">
+                  <div class="rx-shimmer-pill-row" aria-hidden="true">
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:60%;height:12px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:32px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+                  </div>
+                  <div class="rx-shimmer-pill-row" aria-hidden="true">
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:48%;height:12px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-fast rx-shimmer-slate" style="width:32px;height:18px;border-radius:6px;flex-shrink:0;"></span>
+                  </div>
+                </div>
+                <!-- Backward compatibility hidden anchor -->
+                <div id="radarOffEngineers" class="hidden"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============================================================= -->
+          <!-- 5. RULE COMPLIANCE & FATIGUE ALERT STREAM                     -->
+          <!-- ============================================================= -->
+          <div id="dashRuleAuditCard" class="rx-dash-card p-3.5 sm:p-5 lg:p-6 space-y-2.5 sm:space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-700/70 pb-2.5 sm:pb-3 flex-wrap gap-2">
+              <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-400 flex items-center justify-center text-lg font-bold">
+                  <i class="ph ph-shield-check" aria-hidden="true"></i>
+                </div>
+                <div>
+                  <h3 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">Rule Compliance &amp; Fatigue Guard Stream</h3>
+                  <p class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400">Night Shift cap (1/night), minimum day desk coverage (≥3), rest intervals (48h)</p>
+                </div>
+              </div>
+              <button id="btnDashOpenAuditDetails" type="button" onclick="if(window.rosterApp){ window.rosterApp.openAuditDetailsModal(); }" class="text-xs text-purple-700 dark:text-purple-400 hover:underline font-bold flex items-center gap-1 cursor-pointer">
+                <i class="ph ph-list-checks text-sm" aria-hidden="true"></i> Full Audit Details
+              </button>
+            </div>
+            <div id="dashRuleAuditContainer" aria-busy="true">
+              <div class="rx-shimmer-card" aria-hidden="true" style="padding:14px 16px;">
+                <div style="display:flex;align-items:center;gap:12px;width:100%;">
+                  <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
+                  <div style="flex:1;display:flex;flex-direction:column;gap:7px;">
+                    <span class="rx-shimmer-bar rx-shimmer-fast" style="width:52%;height:12px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:34%;"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============================================================= -->
+          <!-- 6. REAL-TIME OPERATIONAL AUDIT STREAM                         -->
+          <!-- ============================================================= -->
+          <div class="rx-dash-card p-3.5 sm:p-5 lg:p-6 space-y-2.5 sm:space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-700/70 pb-2.5 sm:pb-3 flex-wrap gap-2">
+              <div class="flex items-center gap-2">
+                <i class="ph ph-scroll text-blue-600 dark:text-blue-400 text-lg" aria-hidden="true"></i>
+                <h3 class="font-extrabold text-slate-900 dark:text-white text-xs sm:text-sm">Real-Time Operational Audit Stream</h3>
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono hidden sm:inline">Live Database Audit Stream</span>
+              </div>
+              <span class="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono" id="auditStreamTimestamp">Last checked: Syncing…</span>
+            </div>
+            <p id="auditStreamLoadingStatus" class="rx-sr-only" role="status" aria-live="polite"></p>
+            <div id="dashboardAuditStreamContainer" class="space-y-2 max-h-[460px] overflow-y-auto pr-1" aria-busy="true">
+              <div class="rx-shimmer-card" aria-hidden="true" style="padding:11px 14px;">
+                <div style="display:flex;align-items:center;gap:10px;flex:1;">
+                  <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
+                  <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                    <span class="rx-shimmer-bar rx-shimmer-fast" style="width:58%;height:11px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:32%;"></span>
+                  </div>
+                </div>
+                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
+              </div>
+              <div class="rx-shimmer-card" aria-hidden="true" style="padding:11px 14px;">
+                <div style="display:flex;align-items:center;gap:10px;flex:1;">
+                  <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
+                  <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                    <span class="rx-shimmer-bar rx-shimmer-fast" style="width:46%;height:11px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:28%;"></span>
+                  </div>
+                </div>
+                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
+              </div>
+              <div class="rx-shimmer-card" aria-hidden="true" style="padding:11px 14px;">
+                <div style="display:flex;align-items:center;gap:10px;flex:1;">
+                  <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
+                  <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                    <span class="rx-shimmer-bar rx-shimmer-fast" style="width:64%;height:11px;"></span>
+                    <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:36%;"></span>
+                  </div>
+                </div>
+                <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
+              </div>
+            </div>
+          </div>
+
+        </section>
 
     <!-- ========================================================================= -->
     <!-- TAB 2: ROSTER MATRIX (Dedicated Shift Grid View)                          -->
@@ -1472,8 +1726,8 @@
                 <span>Server Backend</span>
                 <i class="ph ph-cloud-check text-indigo-500"></i>
               </div>
-              <div id="diagServerVersion" class="font-black text-slate-900 dark:text-white text-sm font-mono">v2.19.3</div>
-              <div id="diagServerBuildCode" class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Build Code: 277</div>
+              <div id="diagServerVersion" class="font-black text-slate-900 dark:text-white text-sm font-mono">v2.20.0</div>
+              <div id="diagServerBuildCode" class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Build Code: 278</div>
             </div>
 
             <!-- Col 2: Android APK Build -->
@@ -1482,7 +1736,7 @@
                 <span>Android APK Release</span>
                 <i class="ph ph-device-mobile text-emerald-500"></i>
               </div>
-              <div id="diagAndroidBuild" class="font-black text-emerald-700 dark:text-emerald-400 text-sm font-mono">v2.19.3 (Build 277)</div>
+              <div id="diagAndroidBuild" class="font-black text-emerald-700 dark:text-emerald-400 text-sm font-mono">v2.20.0 (Build 278)</div>
               <div id="diagAndroidTarget" class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Min SDK 26 • Target SDK 35</div>
             </div>
 
@@ -1918,7 +2172,9 @@
         </div>
       </div>
     </section>
-  </main>
+      </main>
+    </div>
+  </div>
 
 
 
@@ -4011,7 +4267,7 @@
           <div>
             <div class="flex items-center gap-2">
               <h3 class="font-black text-slate-100 text-base">RosterX Server Diagnostics & Live Logs</h3>
-              <span id="logsServerVersionBadge" class="bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-mono font-bold">v2.19.3</span>
+              <span id="logsServerVersionBadge" class="bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-mono font-bold">v2.20.0</span>
               <span id="logsStatusIndicator" class="flex items-center gap-1 text-[11px] text-emerald-400 font-mono">
                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Live
               </span>
@@ -4717,7 +4973,7 @@
   </div>
 
   <!-- Master Application Script (ES Module) -->
-  <script type="module" src="js/app.js?v=2.19.3"></script>
+  <script type="module" src="js/app.js?v=2.20.0"></script>
 
 </body>
 
