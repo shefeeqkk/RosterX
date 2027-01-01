@@ -15,6 +15,8 @@ Read [UI](../rosterx-ui/SKILL.md) and [motion](../rosterx-motion/SKILL.md) first
 
 ## Motion recipes
 
+For free component inspiration and native equivalents, consult [React Bits for RosterX](../react-bits/SKILL.md).
+
 Open [the handover example](welcome.html) locally from the checkout. Try Tab, Enter, hover, press and reduced motion. It uses [the actual tokens](../../../web/css/tokens.css). Choose only patterns that explain a transition or affordance.
 
 1. **Hero entrance** on login, onboarding or a feature introduction. Adapt [headline arrives](assets/moments/headline-arrives/demo.html) and [moments](references/moments.md) to a single 320 ms ease-out, 8 px rise on the heading. Keep the form immediately usable. In Compose use a one-time fade and small vertical offset keyed to screen entry, never recomposition.

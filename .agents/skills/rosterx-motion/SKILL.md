@@ -6,6 +6,7 @@ description: Motion design, Taste Skill anti-slop dials, Motion AI physics-based
 # RosterX Motion, Taste & Skeleton Loading System
 
 For UI work, also use [RosterX design and browser QA](../design-taste-frontend/SKILL.md) for hero animation, hover states, scenes and review. RosterX UI and motion rules take precedence over upstream examples.
+For React Bits effects, use the [React Bits adapter](../react-bits/SKILL.md) to select a native pattern.
 
 This skill defines the motion craft, visual taste guardrails, micro-interaction patterns, and accessible skeleton shimmer loading standard for **Project RosterX** across vanilla HTML/CSS/JS web surfaces and Android Jetpack Compose parity.
 
