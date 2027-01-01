@@ -1,6 +1,6 @@
 # ⚡ RosterX — Enterprise 24/7 Shift Roster & Workforce Management
 
-[RosterX v2.19.1 · Build 275](release/RELEASE_NOTES_v2.19.1.md)
+[RosterX v2.19.2 · Build 276](release/RELEASE_NOTES_v2.19.2.md)
 
 [![Release](https://img.shields.io/github/v/release/shefeeqkk/RosterX?label=Release&color=2563EB)](https://github.com/shefeeqkk/RosterX/releases/latest)
 [![Minimum Supported](https://img.shields.io/badge/Min%20Version-v2.5.31-059669.svg)](https://github.com/shefeeqkk/RosterX/releases/latest)

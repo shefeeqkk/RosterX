@@ -5,9 +5,11 @@ description: Motion design, Taste Skill anti-slop dials, Motion AI physics-based
 
 # RosterX Motion, Taste & Skeleton Loading System
 
+For UI work, also use [RosterX design and browser QA](../design-taste-frontend/SKILL.md) for hero animation, hover states, scenes and review. RosterX UI and motion rules take precedence over upstream examples.
+
 This skill defines the motion craft, visual taste guardrails, micro-interaction patterns, and accessible skeleton shimmer loading standard for **Project RosterX** across vanilla HTML/CSS/JS web surfaces and Android Jetpack Compose parity.
 
-> **Zero-Bloat Mandate:** Do **not** install React, Framer Motion, Tailwind plugins, or npm animation packages into RosterX web assets. Every pattern below runs in pure CSS + lightweight ES modules using existing `--nm-*` design tokens from [`web/css/tokens.css`](../../web/css/tokens.css).
+> **Zero-Bloat Mandate:** Do **not** install React, Framer Motion, Tailwind plugins, or npm animation packages into RosterX web assets. Every pattern below runs in pure CSS + lightweight ES modules using existing `--nm-*` design tokens from [`web/css/tokens.css`](../../../web/css/tokens.css).
 
 ---
 
@@ -32,7 +34,7 @@ Calibrate UI decisions on a `1–10` scale before designing or refactoring any R
 
 ## 2. Motion AI — Physics-Based Easing & Timing Tokens
 
-Prefer compositor-only properties (`transform`, `opacity`, `translate`, `scale`) for 60fps UI motion. Use CSS `linear()` springs with `cubic-bezier()` fallbacks inside [`web/css/tokens.css`](../../web/css/tokens.css):
+Prefer compositor-only properties (`transform`, `opacity`, `translate`, `scale`) for 60fps UI motion. Use CSS `linear()` springs with `cubic-bezier()` fallbacks inside [`web/css/tokens.css`](../../../web/css/tokens.css):
 
 | Token | Value / Fallback | Best Use |
 | :--- | :--- | :--- |
@@ -66,7 +68,7 @@ Prefer compositor-only properties (`transform`, `opacity`, `translate`, `scale`)
 
 ## 4. Accessible Skeleton Shimmer Contract (Mandatory)
 
-Every async data container in RosterX follows this contract (aligned with [`web/css/skeleton.css`](../../web/css/skeleton.css)):
+Every async data container in RosterX follows this contract (aligned with [`web/css/skeleton.css`](../../../web/css/skeleton.css)):
 
 ### CSS Tokens (`color-mix(in oklab, ...)`)
 ```css

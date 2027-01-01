@@ -5,6 +5,8 @@ description: Design system tokens, dynamic date derivation standards, Neumorphic
 
 # RosterX UI Design System, Date Standards & Cross-Platform Parity
 
+For UI work, also use [RosterX design and browser QA](../design-taste-frontend/SKILL.md) for hero animation, hover states, scenes and review. RosterX UI and motion rules take precedence over upstream examples.
+
 This skill documents the UI design tokens, component architecture, time standard rules, and Android Jetpack Compose parity alignment for **Project RosterX**.
 
 ---
@@ -12,7 +14,7 @@ This skill documents the UI design tokens, component architecture, time standard
 ## 1. Unified Timezone & Date Standards
 
 All date, month, and shift operations across RosterX must use the single authoritative date helper:
-[`web/js/dateUtils.js`](web/js/dateUtils.js).
+[`web/js/dateUtils.js`](../../../web/js/dateUtils.js).
 
 ### Core Standards:
 - **Timezone Anchor:** `Asia/Kolkata` (Indian Standard Time, UTC+5:30).
@@ -32,7 +34,7 @@ All date, month, and shift operations across RosterX must use the single authori
 ## 2. Neumorphic Design Tokens
 
 The web presentation mirrors the Android Compose design system defined in:
-[`android/app/src/main/java/com/rosterx/ui/neumorphic/NeumorphicTokens.kt`](android/app/src/main/java/com/rosterx/ui/neumorphic/NeumorphicTokens.kt).
+[`android/app/src/main/java/com/rosterx/ui/neumorphic/NeumorphicTokens.kt`](../../../android/app/src/main/java/com/rosterx/ui/neumorphic/NeumorphicTokens.kt).
 
 ### Token Mappings:
 | Token Property | Light Mode | Dark Mode | Semantic Meaning |
