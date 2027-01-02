@@ -12,7 +12,7 @@
  * 8. Audit-Preserving Soft Retraction
  */
 
-import { renderBroadcastHistorySkeleton, setBusy, triggerReveal } from './skeleton.js?v=2.13.0';
+import { renderBroadcastHistorySkeleton, setBusy, triggerReveal } from './skeleton.js?v=2.22.0';
 
 function escapeHtml(str) {
   if (!str) return '';

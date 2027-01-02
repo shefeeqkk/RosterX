@@ -252,3 +252,89 @@ export function renderAuditLogsSkeleton(count = 4) {
     `).join('')}
   </div>`;
 }
+
+export function renderUsersTableSkeleton(count = 6) {
+  const nameWidths = ['120px', '148px', '110px', '132px', '118px', '140px'];
+  const emailWidths = ['175px', '190px', '160px', '185px', '168px', '180px'];
+  return Array.from({ length: count }, (_, i) => `
+    <tr class="rx-users-skeleton-row" aria-hidden="true">
+      <td><span class="rx-shimmer-bar rx-shimmer-fast" style="width:15px;height:15px;border-radius:4px;"></span></td>
+      <td>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <span class="rx-shimmer-bar" style="width:${nameWidths[i % nameWidths.length]};height:13px;"></span>
+          <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:66px;height:10px;border-radius:9999px;"></span>
+        </div>
+      </td>
+      <td><span class="rx-shimmer-bar rx-shimmer-fast" style="width:${emailWidths[i % emailWidths.length]};height:11px;"></span></td>
+      <td><span class="rx-shimmer-bar rx-shimmer-fast" style="width:104px;height:11px;"></span></td>
+      <td><span class="rx-shimmer-bar rx-shimmer-fast" style="width:64px;height:20px;border-radius:9999px;"></span></td>
+      <td>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <span class="rx-shimmer-bar" style="width:136px;height:12px;"></span>
+          <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:52px;"></span>
+        </div>
+      </td>
+      <td><span class="rx-shimmer-bar rx-shimmer-fast" style="width:86px;height:18px;border-radius:9999px;"></span></td>
+      <td><span class="rx-shimmer-bar rx-shimmer-fast" style="width:78px;height:11px;"></span></td>
+      <td style="text-align:right;"><span class="rx-shimmer-bar rx-shimmer-fast" style="width:28px;height:28px;border-radius:8px;margin-left:auto;"></span></td>
+    </tr>
+  `).join('');
+}
+
+export function renderHistoryTimelineSkeleton(count = 5) {
+  const widths = ['62%', '48%', '70%', '54%', '60%'];
+  return `<div class="rx-shimmer-stack" aria-hidden="true">
+    ${Array.from({ length: count }, (_, i) => `
+      <div class="rx-shimmer-card" style="padding:12px 14px;gap:12px;">
+        <span class="rx-shimmer-circle rx-shimmer-fast" style="width:28px;height:28px;"></span>
+        <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0;">
+          <span class="rx-shimmer-bar" style="width:${widths[i % widths.length]};height:12px;"></span>
+          <span class="rx-shimmer-bar rx-shimmer-bar-sm rx-shimmer-fast" style="width:42%;"></span>
+        </div>
+        <span class="rx-shimmer-bar rx-shimmer-fast" style="width:94px;height:14px;border-radius:6px;flex-shrink:0;"></span>
+      </div>
+    `).join('')}
+  </div>`;
+}
+
+export function renderDashboardFullSkeleton() {
+  return `
+    <div class="rx-dash-full-skeleton" aria-hidden="true">
+      <div class="rx-dash-sk-kpi-grid">
+        ${Array.from({ length: 5 }, () => `
+          <div class="rx-dash-sk-card rx-dash-sk-kpi">
+            <span class="rx-shimmer-circle" style="width:40px;height:40px;border-radius:12px;"></span>
+            <div style="flex:1;display:flex;flex-direction:column;gap:7px;min-width:0;">
+              <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:52%;"></span>
+              <span class="rx-shimmer-bar rx-shimmer-bar-lg" style="width:44%;"></span>
+              <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:68%;"></span>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+      <div class="rx-dash-sk-card rx-dash-sk-chart">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;">
+          <div style="display:flex;flex-direction:column;gap:7px;flex:1;">
+            <span class="rx-shimmer-bar" style="width:220px;height:16px;"></span>
+            <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:290px;max-width:75%;"></span>
+          </div>
+          <span class="rx-shimmer-bar rx-shimmer-fast" style="width:156px;height:32px;border-radius:9999px;flex-shrink:0;"></span>
+        </div>
+        <div class="rx-shimmer-bar" style="height:220px;border-radius:12px;"></div>
+      </div>
+      <div class="rx-dash-sk-split">
+        <div class="rx-dash-sk-card" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
+          <span class="rx-shimmer-bar" style="width:190px;height:15px;"></span>
+          <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:260px;max-width:85%;"></span>
+          <div class="rx-shimmer-bar" style="height:150px;border-radius:12px;margin-top:6px;"></div>
+        </div>
+        <div class="rx-dash-sk-card" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
+          <span class="rx-shimmer-bar" style="width:160px;height:15px;"></span>
+          <span class="rx-shimmer-bar rx-shimmer-bar-sm" style="width:210px;max-width:85%;"></span>
+          <div class="rx-shimmer-bar" style="height:150px;border-radius:12px;margin-top:6px;"></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+

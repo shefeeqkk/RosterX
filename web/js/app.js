@@ -93,8 +93,9 @@ import {
   renderRuleAuditSkeleton,
   renderAuditStreamSkeleton,
   renderTeamDirectorySkeleton,
-  renderRosterMatrixSkeleton
-} from './skeleton.js?v=2.13.0';
+  renderRosterMatrixSkeleton,
+  renderDashboardFullSkeleton
+} from './skeleton.js?v=2.22.0';
 import {
   computeDashboardKpis,
   computeCoverageSeries,
@@ -102,8 +103,8 @@ import {
   animateCountUp,
   renderCoverageTrendChart,
   renderWorkloadMatrix
-} from './dashboardAnalytics.js?v=2.21.1';
-import { UsersPanelController } from './usersPanel.js?v=2.21.0';
+} from './dashboardAnalytics.js?v=2.22.0';
+import { UsersPanelController } from './usersPanel.js?v=2.22.0';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -1073,6 +1074,7 @@ class RosterXApp {
       this.usersPanel = new UsersPanelController({
         container: usersHost,
         onToast: (msg, type) => this.showToast(msg, type),
+        onFetchUserHistory: (username) => this.atlasService.getUserHistory(username),
         onEmailUsers: (users, opts) => {
           this.switchTab('broadcast');
           setTimeout(() => {
@@ -1438,12 +1440,15 @@ class RosterXApp {
       topSubEl.textContent = tabSubtitleMap[tabId] || 'RosterX Operations Console';
     }
 
-    // Toggle panels
+    // Toggle panels with crisp ~200ms fade+lift entrance (reduced-motion safe via CSS)
     document.querySelectorAll('.tab-panel').forEach(p => {
       if (p.id === `tabContent_${tabId}`) {
-        p.classList.remove('hidden');
+        p.classList.remove('hidden', 'rx-tab-enter');
+        void p.offsetWidth;
+        p.classList.add('rx-tab-enter');
       } else {
         p.classList.add('hidden');
+        p.classList.remove('rx-tab-enter');
       }
     });
 
@@ -1498,6 +1503,20 @@ class RosterXApp {
   async refreshDashboardTelemetry() {
     const telGrid = document.getElementById('diagnosticsTelemetryGrid');
     const auditBox = document.getElementById('dashboardAuditStreamContainer');
+    const dashSkHost = document.getElementById('rxDashSkeletonHost');
+    const dashContent = document.getElementById('rxDashContentWrap');
+    const showFullDashSkeleton = !this._hasDashboardLoaded && dashSkHost && dashContent;
+
+    if (showFullDashSkeleton) {
+      dashSkHost.innerHTML = renderDashboardFullSkeleton();
+      dashSkHost.classList.remove('hidden');
+      dashContent.classList.add('hidden');
+      setBusy(dashSkHost, true);
+      announceLoading('rxDashLoadingStatus', 'Loading dashboard telemetry');
+    }
+    if (this.usersPanel && !this._hasTelemetryLoaded) {
+      this.usersPanel.setLoading(true);
+    }
     if (telGrid && !this._hasTelemetryLoaded) setBusy(telGrid, true);
     if (auditBox && !this._hasAuditStreamLoaded) {
       setBusy(auditBox, true);
@@ -1614,12 +1633,36 @@ class RosterXApp {
           triggerReveal(telGrid);
         }
       }
+      if (!userTel && this.usersPanel && !this.usersPanel._hasLoaded) {
+        this.usersPanel.setData({ usersDevices: [], latestVersion: '' });
+      }
+
+      if (showFullDashSkeleton) {
+        this._hasDashboardLoaded = true;
+        dashSkHost.classList.add('hidden');
+        dashSkHost.innerHTML = '';
+        setBusy(dashSkHost, false);
+        dashContent.classList.remove('hidden');
+        triggerReveal(dashContent);
+        announceLoading('rxDashLoadingStatus', 'Dashboard telemetry loaded');
+      }
 
       await this.renderTodayNocCoverageRadar();
       this.refreshDashboardAnalytics();
     } catch (e) {
       console.warn('Failed to refresh dashboard telemetry:', e);
       if (telGrid) setBusy(telGrid, false);
+      if (showFullDashSkeleton) {
+        this._hasDashboardLoaded = true;
+        dashSkHost.classList.add('hidden');
+        dashSkHost.innerHTML = '';
+        setBusy(dashSkHost, false);
+        dashContent.classList.remove('hidden');
+        announceLoading('rxDashLoadingStatus', 'Dashboard telemetry unavailable');
+      }
+      if (this.usersPanel && !this.usersPanel._hasLoaded) {
+        this.usersPanel.setData({ usersDevices: [], latestVersion: '' });
+      }
       const sbBadge = document.getElementById('telemetryStatusBadge');
       const sbTitle = document.getElementById('sidebarStatusTitle');
       const sbPing = document.getElementById('sidebarStatusPing');
@@ -2221,8 +2264,8 @@ class RosterXApp {
 
     // 1. Build & Architecture Specs
     const build = serverTel.build || {};
-    const versionStr = build.server_version || serverTel.version || '2.21.1';
-    const buildCode = build.build_code || 280;
+    const versionStr = build.server_version || serverTel.version || '2.22.0';
+    const buildCode = build.build_code || 281;
     const gitBranch = build.git_branch || 'main';
     const gitCommit = build.git_commit || 'HEAD';
     const deployEnv = build.deployed_environment || (serverTel.environment?.is_render ? 'Render Cloud Production' : 'Local Host');

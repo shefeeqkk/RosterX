@@ -486,22 +486,16 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
               <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="url(#rxDayVertMask)" />
             </mask>
             <linearGradient id="rxOffOrangeGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#f97316" stop-opacity="0.18" />
+              <stop offset="0%" stop-color="#f97316" stop-opacity="0.16" />
               <stop offset="100%" stop-color="#f97316" stop-opacity="0.01" />
             </linearGradient>
-            <filter id="rxTrendGlowSoft" filterUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">
-              <feGaussianBlur stdDeviation="3.6" />
-            </filter>
           </defs>
           ${gridLines}
           <path class="rx-trend-area rx-trend-area--off" d="${offArea}" fill="url(#rxOffOrangeGrad)" />
           <path class="rx-trend-area rx-trend-area--day" d="${dayArea}" fill="url(#rxDayStatusArea)" mask="url(#rxDayFadeMask)" />
-          <!-- Adaptive dual-layer glow halos (userSpaceOnUse prevents flat-segment clipping) -->
-          <path class="rx-trend-glow rx-trend-glow--off rx-trend-draw rx-trend-draw--off" pathLength="1" d="${offLine}" fill="none" stroke="${STATUS_COLORS.off}" stroke-linecap="round" stroke-linejoin="round" filter="url(#rxTrendGlowSoft)" />
-          <path class="rx-trend-glow rx-trend-glow--day rx-trend-draw rx-trend-draw--day" pathLength="1" d="${dayLine}" fill="none" stroke="url(#rxDayStatusStroke)" stroke-linecap="round" stroke-linejoin="round" filter="url(#rxTrendGlowSoft)" />
-          <!-- Crisp thin fluid core lines (zero dots at rest) -->
-          <path class="rx-trend-line rx-trend-line--off rx-trend-draw rx-trend-draw--off" pathLength="1" d="${offLine}" fill="none" stroke="${STATUS_COLORS.off}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-          <path class="rx-trend-line rx-trend-line--day rx-trend-draw rx-trend-draw--day" pathLength="1" d="${dayLine}" fill="none" stroke="url(#rxDayStatusStroke)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+          <!-- Crisp thin fluid core lines (zero glow, zero dots at rest) -->
+          <path class="rx-trend-line rx-trend-line--off rx-trend-draw rx-trend-draw--off" pathLength="1" d="${offLine}" fill="none" stroke="${STATUS_COLORS.off}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+          <path class="rx-trend-line rx-trend-line--day rx-trend-draw rx-trend-draw--day" pathLength="1" d="${dayLine}" fill="none" stroke="url(#rxDayStatusStroke)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
           <!-- Interactive hover crosshair & indicator dots (hidden at rest) -->
           <line data-rx-crosshair x1="0" y1="${padT}" x2="0" y2="${yBottom}" stroke="var(--nm-text-muted)" stroke-opacity="0.45" stroke-dasharray="3 3" visibility="hidden" />
           <circle data-rx-dot-day r="4.5" fill="${STATUS_COLORS.ok}" stroke="#ffffff" stroke-width="1.8" visibility="hidden" />

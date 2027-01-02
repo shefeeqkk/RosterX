@@ -29,7 +29,7 @@
   /* Dynamic Brand Accent (default: Tory Blue — matches Android DefaultPalette) */
   --nm-accent: #174EAC;
   --nm-accent-soft: rgba(23, 78, 172, 0.13);
-  --nm-accent-glow: rgba(23, 78, 172, 0.32);
+  --nm-accent-glow: transparent;
   --nm-accent-gradient: linear-gradient(135deg, color-mix(in srgb, var(--nm-accent) 78%, white), var(--nm-accent));
 
   /* Backwards-compatible accent aliases */
@@ -102,12 +102,12 @@
 }
 
 /* 6 Brand Color Palettes — Light Mode */
-html[data-palette="tory_blue"]     { --nm-accent: #174EAC; --nm-accent-soft: rgba(23, 78, 172, 0.13);  --nm-accent-glow: rgba(23, 78, 172, 0.32); }
-html[data-palette="crimson_coral"] { --nm-accent: #FF5252; --nm-accent-soft: rgba(255, 82, 82, 0.14);  --nm-accent-glow: rgba(255, 82, 82, 0.35); }
-html[data-palette="emerald_green"] { --nm-accent: #059669; --nm-accent-soft: rgba(5, 150, 105, 0.14);  --nm-accent-glow: rgba(5, 150, 105, 0.32); }
-html[data-palette="indigo_violet"] { --nm-accent: #6366F1; --nm-accent-soft: rgba(99, 102, 241, 0.14); --nm-accent-glow: rgba(99, 102, 241, 0.34); }
-html[data-palette="sunset_amber"]  { --nm-accent: #D97706; --nm-accent-soft: rgba(217, 119, 6, 0.14);  --nm-accent-glow: rgba(217, 119, 6, 0.34); }
-html[data-palette="ocean_cyan"]    { --nm-accent: #0284C7; --nm-accent-soft: rgba(2, 132, 199, 0.14);  --nm-accent-glow: rgba(2, 132, 199, 0.32); }
+html[data-palette="tory_blue"]     { --nm-accent: #174EAC; --nm-accent-soft: rgba(23, 78, 172, 0.13);  --nm-accent-glow: transparent; }
+html[data-palette="crimson_coral"] { --nm-accent: #FF5252; --nm-accent-soft: rgba(255, 82, 82, 0.14);  --nm-accent-glow: transparent; }
+html[data-palette="emerald_green"] { --nm-accent: #059669; --nm-accent-soft: rgba(5, 150, 105, 0.14);  --nm-accent-glow: transparent; }
+html[data-palette="indigo_violet"] { --nm-accent: #6366F1; --nm-accent-soft: rgba(99, 102, 241, 0.14); --nm-accent-glow: transparent; }
+html[data-palette="sunset_amber"]  { --nm-accent: #D97706; --nm-accent-soft: rgba(217, 119, 6, 0.14);  --nm-accent-glow: transparent; }
+html[data-palette="ocean_cyan"]    { --nm-accent: #0284C7; --nm-accent-soft: rgba(2, 132, 199, 0.14);  --nm-accent-glow: transparent; }
 
 /* Explicit Dark Mode */
 html[data-theme="dark"],
@@ -134,12 +134,12 @@ html.dark {
 }
 
 /* 6 Brand Color Palettes — Dark Mode (WCAG 4.5:1 lightened equivalents matching Android) */
-html.dark[data-palette="tory_blue"],     html.dark:not([data-palette]) { --nm-accent: #7294CC; --nm-accent-soft: rgba(114, 148, 204, 0.18); --nm-accent-glow: rgba(114, 148, 204, 0.34); }
-html.dark[data-palette="crimson_coral"] { --nm-accent: #FB7185; --nm-accent-soft: rgba(251, 113, 133, 0.18); --nm-accent-glow: rgba(251, 113, 133, 0.34); }
-html.dark[data-palette="emerald_green"] { --nm-accent: #34D399; --nm-accent-soft: rgba(52, 211, 153, 0.18);  --nm-accent-glow: rgba(52, 211, 153, 0.34); }
-html.dark[data-palette="indigo_violet"] { --nm-accent: #818CF8; --nm-accent-soft: rgba(129, 140, 248, 0.18); --nm-accent-glow: rgba(129, 140, 248, 0.34); }
-html.dark[data-palette="sunset_amber"]  { --nm-accent: #FBBF24; --nm-accent-soft: rgba(251, 191, 36, 0.18);  --nm-accent-glow: rgba(251, 191, 36, 0.34); }
-html.dark[data-palette="ocean_cyan"]    { --nm-accent: #38BDF8; --nm-accent-soft: rgba(56, 189, 248, 0.18);  --nm-accent-glow: rgba(56, 189, 248, 0.34); }
+html.dark[data-palette="tory_blue"],     html.dark:not([data-palette]) { --nm-accent: #7294CC; --nm-accent-soft: rgba(114, 148, 204, 0.18); --nm-accent-glow: transparent; }
+html.dark[data-palette="crimson_coral"] { --nm-accent: #FB7185; --nm-accent-soft: rgba(251, 113, 133, 0.18); --nm-accent-glow: transparent; }
+html.dark[data-palette="emerald_green"] { --nm-accent: #34D399; --nm-accent-soft: rgba(52, 211, 153, 0.18);  --nm-accent-glow: transparent; }
+html.dark[data-palette="indigo_violet"] { --nm-accent: #818CF8; --nm-accent-soft: rgba(129, 140, 248, 0.18); --nm-accent-glow: transparent; }
+html.dark[data-palette="sunset_amber"]  { --nm-accent: #FBBF24; --nm-accent-soft: rgba(251, 191, 36, 0.18);  --nm-accent-glow: transparent; }
+html.dark[data-palette="ocean_cyan"]    { --nm-accent: #38BDF8; --nm-accent-soft: rgba(56, 189, 248, 0.18);  --nm-accent-glow: transparent; }
 
 /* Explicit Light Mode */
 html[data-theme="light"] {

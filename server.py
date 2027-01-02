@@ -53,8 +53,8 @@ from pathlib import Path
 
 # Server Version (Follows project semantic versioning rule: small=patch, semi-big=minor, major=major)
 from datetime import datetime, timezone, timedelta
-SERVER_VERSION = "2.21.1"
-SERVER_BUILD_CODE = 280
+SERVER_VERSION = "2.22.0"
+SERVER_BUILD_CODE = 281
 SERVER_START_TIME = time.time()
 
 def get_memory_rss_mb():
@@ -5258,6 +5258,160 @@ class SecureRosterHandler(SimpleHTTPRequestHandler):
                     "users_devices": users_devices,
                     "recent_audit_log": audit_records,
                     "timestamp": time.time()
+                }
+            })
+            return
+
+        # 0.1b GET /api/telemetry/users/<username>/history (Per-user device & latest 50 audit history)
+        _u_hist_match = re.match(r"^/api/telemetry/users/([^/]+)/history/?$", clean_path)
+        if _u_hist_match:
+            raw_uname = urllib.parse.unquote(_u_hist_match.group(1) or "").strip()
+            target_uk = raw_uname.lower()
+            if not target_uk:
+                self.send_json_response({"success": False, "error": "Username is required."}, status=400)
+                return
+
+            user_profile = None
+            devices = []
+            audit_history = []
+            _sensitive_keys = {"password", "password_hash", "token", "fcm_token", "fcm_tokens", "secret", "otp", "otp_hash", "jwt"}
+            _ist_tz = timezone(timedelta(hours=5, minutes=30))
+
+            def _sanitize_details(det):
+                if not isinstance(det, dict):
+                    return {}
+                return {
+                    str(k): v for k, v in det.items()
+                    if str(k).strip().lower() not in _sensitive_keys
+                }
+
+            def _to_ist_str(ts_val):
+                try:
+                    ts_num = float(ts_val or 0)
+                    if ts_num <= 0:
+                        return ""
+                    return datetime.fromtimestamp(ts_num, tz=_ist_tz).strftime("%Y-%m-%d %H:%M:%S IST")
+                except Exception:
+                    return ""
+
+            if ATLAS_DB is not None:
+                try:
+                    uname_rx = re.compile(f"^{re.escape(raw_uname)}$", re.IGNORECASE)
+                    eng = ATLAS_DB["engineers"].find_one(
+                        {"username": uname_rx},
+                        {"_id": 0, "password_hash": 0, "password": 0, "fcm_tokens": 0}
+                    )
+                    if eng:
+                        user_profile = {
+                            "id": eng.get("id") or eng.get("engineer_id") or eng.get("username") or raw_uname,
+                            "username": eng.get("username") or raw_uname,
+                            "name": to_proper_name(eng.get("full_name") or eng.get("name") or eng.get("username") or raw_uname),
+                            "email": str(eng.get("email") or "").strip(),
+                            "phone": str(eng.get("phone") or "").strip(),
+                            "role": str(eng.get("role") or "engineer").strip().lower(),
+                            "status": str(eng.get("status") or "Active").strip(),
+                        }
+
+                    cols = ATLAS_DB.list_collection_names()
+                    if "user_devices" in cols:
+                        dev_cursor = ATLAS_DB["user_devices"].find(
+                            {"$or": [{"username_lower": target_uk}, {"username": uname_rx}]},
+                            {"_id": 0}
+                        ).sort("last_seen", -1).limit(100)
+                        for dd in dev_cursor:
+                            if not user_profile:
+                                user_profile = {
+                                    "id": dd.get("username") or raw_uname,
+                                    "username": dd.get("username") or raw_uname,
+                                    "name": to_proper_name(dd.get("name") or dd.get("username") or raw_uname),
+                                    "email": str(dd.get("email") or "").strip(),
+                                    "phone": str(dd.get("phone") or "").strip(),
+                                    "role": str(dd.get("role") or "engineer").strip().lower(),
+                                    "status": "Active",
+                                }
+                            last_ts = dd.get("last_seen") or 0
+                            devices.append({
+                                "platform": str(dd.get("platform") or "Web").strip(),
+                                "device": str(dd.get("device") or "Unknown Device").strip(),
+                                "app_version": str(dd.get("app_version") or "").strip(),
+                                "last_seen": last_ts,
+                                "last_seen_iso": str(dd.get("last_seen_iso") or "").strip(),
+                                "last_seen_ist": _to_ist_str(last_ts),
+                            })
+
+                    if "audit_logs" in cols:
+                        a_cursor = ATLAS_DB["audit_logs"].find(
+                            {"username": uname_rx},
+                            {"_id": 0}
+                        ).sort("timestamp", -1).limit(50)
+                        for rec in a_cursor:
+                            ts_val = rec.get("timestamp") or 0
+                            det = _sanitize_details(rec.get("details"))
+                            audit_history.append({
+                                "action": str(rec.get("action") or "activity").strip(),
+                                "platform": str(rec.get("platform") or "").strip(),
+                                "device": str(rec.get("device") or det.get("device") or "").strip(),
+                                "details": det,
+                                "timestamp": ts_val,
+                                "datetime": str(rec.get("datetime") or "").strip(),
+                                "ist_time": _to_ist_str(ts_val),
+                            })
+
+                    # Fallback single device row from engineer/audit when user_devices has no entry yet
+                    if not devices and eng:
+                        arec = audit_history[0] if audit_history else {}
+                        raw_plat = str(eng.get("platform") or arec.get("platform") or "").strip().lower()
+                        plat_norm = "Android" if "android" in raw_plat else ("iOS" if "ios" in raw_plat else ("PWA" if "pwa" in raw_plat else "Web"))
+                        last_ts = eng.get("last_active") or arec.get("timestamp") or 0
+                        devices.append({
+                            "platform": plat_norm,
+                            "device": str(arec.get("device") or "—").strip(),
+                            "app_version": "",
+                            "last_seen": last_ts,
+                            "last_seen_iso": str(arec.get("datetime") or "").strip(),
+                            "last_seen_ist": _to_ist_str(last_ts),
+                        })
+                except Exception as e_uh:
+                    print(f"  [USER HISTORY TELEMETRY ERROR] {e_uh}")
+
+            if not audit_history and SERVER_AUDIT_LOGS:
+                for rec in list(SERVER_AUDIT_LOGS):
+                    if str(rec.get("username") or "").strip().lower() != target_uk:
+                        continue
+                    ts_val = rec.get("timestamp") or 0
+                    det = _sanitize_details(rec.get("details"))
+                    audit_history.append({
+                        "action": str(rec.get("action") or "activity").strip(),
+                        "platform": str(rec.get("platform") or "").strip(),
+                        "device": str(rec.get("device") or det.get("device") or "").strip(),
+                        "details": det,
+                        "timestamp": ts_val,
+                        "datetime": str(rec.get("datetime") or "").strip(),
+                        "ist_time": _to_ist_str(ts_val),
+                    })
+                    if len(audit_history) >= 50:
+                        break
+
+            if not user_profile and not devices and not audit_history:
+                self.send_json_response({"success": False, "error": "User not found."}, status=404)
+                return
+
+            self.send_json_response({
+                "success": True,
+                "data": {
+                    "user": user_profile or {
+                        "id": raw_uname,
+                        "username": raw_uname,
+                        "name": to_proper_name(raw_uname),
+                        "email": "",
+                        "phone": "",
+                        "role": "engineer",
+                        "status": "Active",
+                    },
+                    "latest_version": SERVER_VERSION,
+                    "devices": devices,
+                    "audit_history": audit_history,
+                    "timestamp": time.time(),
                 }
             })
             return

@@ -12,7 +12,7 @@
 
 import { escapeHtml, getAuthHeaders, getApiBase } from './pwaHelper.js';
 import { withButtonLoading } from './loadingButton.js';
-import { renderLeaveQueueSkeleton, renderAuditStreamSkeleton, setBusy, triggerReveal } from './skeleton.js?v=2.13.0';
+import { renderLeaveQueueSkeleton, renderAuditStreamSkeleton, setBusy, triggerReveal } from './skeleton.js?v=2.22.0';
 
 function getIstNow() {
   const d = new Date();

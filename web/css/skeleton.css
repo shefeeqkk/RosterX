@@ -177,11 +177,11 @@ html.dark .rx-shimmer-indigo {
     background-size: 240% 100%;
     background-position: 120% 0;
     background-attachment: fixed;
-    animation: rx-shimmer-sweep var(--nm-shimmer-duration, 1.8s) linear infinite;
+    animation: rx-shimmer-sweep 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
 
   .rx-shimmer-fast {
-    animation-duration: 1.25s;
+    animation-duration: 1.2s;
   }
 
   /* Smooth fade + subtle lift reveal when data lands */

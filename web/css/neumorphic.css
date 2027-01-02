@@ -48,7 +48,7 @@
   --nm-accent-start: var(--nm-accent-coral);
   --nm-accent-end: var(--nm-accent-salmon);
   --nm-accent-gradient: linear-gradient(135deg, var(--nm-accent-start) 0%, var(--nm-accent-end) 100%);
-  --nm-accent-glow-shadow: 0 8px 20px var(--nm-accent-glow);
+  --nm-accent-glow-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
   --nm-accent-active: inset 3px 3px 6px rgba(0, 0, 0, 0.3), inset -3px -3px 6px rgba(255, 255, 255, 0.3);
 
   /* Secondary Accents (NOC Status Identifiers) */
@@ -210,7 +210,7 @@ body.nm-theme,
   border-radius: var(--nm-radius-md);
   background: var(--nm-accent-gradient);
   color: #ffffff !important;
-  box-shadow: var(--nm-elevation-raised), var(--nm-accent-glow);
+  box-shadow: var(--nm-elevation-raised);
   border: none;
   cursor: pointer;
   outline: none;
@@ -220,7 +220,7 @@ body.nm-theme,
 
 .nm-btn-primary:hover {
   filter: brightness(1.05);
-  box-shadow: var(--nm-elevation-raised-hover), 0 10px 24px rgba(255, 82, 82, 0.45);
+  box-shadow: var(--nm-elevation-raised-hover);
 }
 
 .nm-btn-primary:active {
@@ -326,7 +326,7 @@ body.nm-theme,
 .nm-chip-accent {
   background: var(--nm-accent-gradient);
   color: #ffffff;
-  box-shadow: var(--nm-accent-glow);
+  box-shadow: none;
 }
 
 /* --- 5. Toggle Switch & Segmented Controls --- */
@@ -401,7 +401,7 @@ body.nm-theme,
 .nm-switch input:checked + .nm-switch-slider:before {
   transform: translateX(24px);
   background: var(--nm-accent-gradient);
-  box-shadow: var(--nm-accent-glow);
+  box-shadow: none;
 }
 
 /* --- 6. Deep Wells & Progress Tracks --- */
@@ -418,7 +418,7 @@ body.nm-theme,
 .nm-progress-bar {
   height: 100%;
   background: var(--nm-accent-gradient);
-  box-shadow: var(--nm-accent-glow);
+  box-shadow: none;
   border-radius: var(--nm-radius-full);
   transition: width 0.3s ease;
 }
@@ -503,7 +503,7 @@ body.nm-theme,
   height: 54px;
   background: var(--nm-surface);
   border-radius: 50%;
-  box-shadow: var(--nm-elevation-raised), var(--nm-accent-glow);
+  box-shadow: var(--nm-elevation-raised);
   display: flex;
   flex-direction: column;
   align-items: center;

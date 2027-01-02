@@ -110,11 +110,11 @@
   <script src="https://cdn.tailwindcss.com"></script>
 
   <!-- RosterX Neumorphic (Soft UI) Universal Design System Tokens & Adaptive Mobile/iOS PWA Shell -->
-  <link rel="stylesheet" href="css/tokens.css?v=2.13.0">
-  <link rel="stylesheet" href="css/neumorphic.css?v=2.13.3">
-  <link rel="stylesheet" href="css/skeleton.css?v=2.13.1">
-  <link rel="stylesheet" href="css/mobile-shell.css?v=2.15.3">
-  <link rel="stylesheet" href="css/dashboard.css?v=2.21.1">
+  <link rel="stylesheet" href="css/tokens.css?v=2.22.0">
+  <link rel="stylesheet" href="css/neumorphic.css?v=2.22.0">
+  <link rel="stylesheet" href="css/skeleton.css?v=2.22.0">
+  <link rel="stylesheet" href="css/mobile-shell.css?v=2.22.0">
+  <link rel="stylesheet" href="css/dashboard.css?v=2.22.0">
 
   <script src="js/tailwind-neumorphic.js"></script>
 
@@ -525,7 +525,7 @@
         </button>
       </div>
 
-      <!-- Pinned Live Backend & Atlas Status Card (Aurora token glow) -->
+      <!-- Pinned Live Backend & Atlas Status Card (flat solid style) -->
       <div class="rx-status-card" aria-live="polite">
         <div class="rx-status-card-inner">
           <div class="rx-status-card-head">
@@ -635,6 +635,9 @@
         <!-- TAB 1: OPERATIONS DASHBOARD (Default Landing View — Hybrid Redesign)      -->
         <!-- ========================================================================= -->
         <section id="tabContent_dashboard" class="tab-panel space-y-3.5 sm:space-y-4 lg:space-y-5">
+          <p id="rxDashLoadingStatus" class="rx-sr-only" role="status" aria-live="polite"></p>
+          <div id="rxDashSkeletonHost" class="hidden" aria-hidden="true"></div>
+          <div id="rxDashContentWrap" class="space-y-3.5 sm:space-y-4 lg:space-y-5">
 
           <!-- Mobile Search & Quick Actions Strip (< 1024px) -->
           <div class="lg:hidden space-y-2">
@@ -1033,6 +1036,7 @@
                 <span class="rx-shimmer-bar rx-shimmer-fast" style="width:56px;height:18px;border-radius:9999px;flex-shrink:0;"></span>
               </div>
             </div>
+          </div>
           </div>
 
         </section>
@@ -1761,8 +1765,8 @@
                 <span>Server Backend</span>
                 <i class="ph ph-cloud-check text-indigo-500"></i>
               </div>
-              <div id="diagServerVersion" class="font-black text-slate-900 dark:text-white text-sm font-mono">v2.21.1</div>
-              <div id="diagServerBuildCode" class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Build Code: 280</div>
+              <div id="diagServerVersion" class="font-black text-slate-900 dark:text-white text-sm font-mono">v2.22.0</div>
+              <div id="diagServerBuildCode" class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Build Code: 281</div>
             </div>
 
             <!-- Col 2: Android APK Build -->
@@ -1771,7 +1775,7 @@
                 <span>Android APK Release</span>
                 <i class="ph ph-device-mobile text-emerald-500"></i>
               </div>
-              <div id="diagAndroidBuild" class="font-black text-emerald-700 dark:text-emerald-400 text-sm font-mono">v2.21.1 (Build 280)</div>
+              <div id="diagAndroidBuild" class="font-black text-emerald-700 dark:text-emerald-400 text-sm font-mono">v2.22.0 (Build 281)</div>
               <div id="diagAndroidTarget" class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Min SDK 26 • Target SDK 35</div>
             </div>
 
@@ -4302,7 +4306,7 @@
           <div>
             <div class="flex items-center gap-2">
               <h3 class="font-black text-slate-100 text-base">RosterX Server Diagnostics & Live Logs</h3>
-              <span id="logsServerVersionBadge" class="bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-mono font-bold">v2.21.1</span>
+              <span id="logsServerVersionBadge" class="bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-mono font-bold">v2.22.0</span>
               <span id="logsStatusIndicator" class="flex items-center gap-1 text-[11px] text-emerald-400 font-mono">
                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Live
               </span>
@@ -5008,7 +5012,7 @@
   </div>
 
   <!-- Master Application Script (ES Module) -->
-  <script type="module" src="js/app.js?v=2.21.1"></script>
+  <script type="module" src="js/app.js?v=2.22.0"></script>
 
 </body>
 

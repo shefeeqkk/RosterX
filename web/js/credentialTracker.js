@@ -11,7 +11,7 @@
 
 import { escapeHtml, getAuthHeaders, openNeumorphicDialog, closeNeumorphicDialog } from './pwaHelper.js';
 import { withButtonLoading } from './loadingButton.js';
-import { renderCredentialCardsSkeleton, renderAuditLogsSkeleton, triggerReveal } from './skeleton.js?v=2.13.0';
+import { renderCredentialCardsSkeleton, renderAuditLogsSkeleton, triggerReveal } from './skeleton.js?v=2.22.0';
 
 function formatCredDate(iso) {
   if (!iso) return '—';

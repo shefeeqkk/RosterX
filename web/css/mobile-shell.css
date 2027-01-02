@@ -76,7 +76,7 @@ body {
   font-weight: 800;
   font-size: 13.5px;
   cursor: pointer;
-  box-shadow: 0 6px 16px var(--nm-accent-glow);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
   transition: var(--nm-transition);
 }
 
@@ -157,7 +157,7 @@ body {
 .rx-chip-btn.is-active {
   background: var(--nm-accent-gradient);
   color: #ffffff;
-  box-shadow: 0 3px 10px var(--nm-accent-glow);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
 }
 
 .rx-field-label {
@@ -544,7 +544,7 @@ html.dark dialog.rx-modal::backdrop {
     background: var(--nm-accent, #174EAC) !important;
     background-image: linear-gradient(135deg, #1E6BE6, var(--nm-accent, #174EAC)) !important;
     color: #ffffff !important;
-    box-shadow: 0 6px 18px var(--nm-accent-glow, rgba(23, 78, 172, 0.45)), 0 2px 6px rgba(15, 23, 42, 0.22) !important;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16) !important;
     font-size: 20px;
     flex-shrink: 0;
     z-index: 2;
@@ -670,7 +670,7 @@ html.dark dialog.rx-modal::backdrop {
     height: 36px;
     background: var(--nm-accent, #174EAC) !important;
     background-image: linear-gradient(135deg, #1E6BE6, var(--nm-accent, #174EAC)) !important;
-    box-shadow: 0 4px 12px var(--nm-accent-glow, rgba(23, 78, 172, 0.45)), 0 2px 5px rgba(15, 23, 42, 0.18) !important;
+    box-shadow: 0 2px 5px rgba(15, 23, 42, 0.14) !important;
     color: #ffffff !important;
   }
 
@@ -923,7 +923,7 @@ html.dark .rx-roster-table .rx-sticky-coverage {
 
 .rx-calendar-cell.is-today {
   outline: 2.5px solid var(--nm-accent);
-  box-shadow: 0 0 14px var(--nm-accent-glow);
+  box-shadow: none;
 }
 
 .rx-calendar-day {
@@ -1078,7 +1078,7 @@ html.dark .rx-roster-table .rx-sticky-coverage {
   font-weight: 800;
   letter-spacing: 0.01em;
   cursor: pointer;
-  box-shadow: 0 8px 24px var(--nm-accent-glow, rgba(23, 78, 172, 0.45)), 0 4px 12px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
   transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.16s ease;
 }
 
@@ -1330,7 +1330,7 @@ html.dark #rxAiChatDialog {
   padding: 9px 13px;
   font-size: 12.5px;
   line-height: 1.45;
-  box-shadow: 0 4px 14px var(--nm-accent-glow);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
   word-break: break-word;
 }
 

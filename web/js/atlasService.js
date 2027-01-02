@@ -39,7 +39,7 @@ export class AtlasService {
       const ua = String(navigator.userAgent || '');
       const isIos = /iPhone|iPad|iPod/i.test(ua);
       headers['X-Client-Platform'] = isStandalone ? 'PWA' : (isIos ? 'iOS' : 'Web');
-      headers['X-App-Version'] = '2.21.1';
+      headers['X-App-Version'] = '2.22.0';
     }
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
@@ -180,6 +180,28 @@ export class AtlasService {
       }
     } catch (err) {
       console.warn('Failed to fetch user telemetry:', err);
+    }
+    return null;
+  }
+
+  /**
+   * Retrieve full device & latest 50 audit history for one user (/api/telemetry/users/{username}/history)
+   */
+  async getUserHistory(username) {
+    const uname = String(username || '').trim();
+    if (!uname) return null;
+    const base = this.getApiBase();
+    try {
+      const res = await this.fetchWithTimeout(`${base}/telemetry/users/${encodeURIComponent(uname)}/history`, {
+        method: 'GET',
+        headers: this.getAuthHeaders()
+      }, 8000);
+      if (res.ok) {
+        const json = await res.json();
+        return json.data || null;
+      }
+    } catch (err) {
+      console.warn('Failed to fetch user history:', err);
     }
     return null;
   }
