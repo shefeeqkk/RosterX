@@ -39,7 +39,7 @@ export class AtlasService {
       const ua = String(navigator.userAgent || '');
       const isIos = /iPhone|iPad|iPod/i.test(ua);
       headers['X-Client-Platform'] = isStandalone ? 'PWA' : (isIos ? 'iOS' : 'Web');
-      headers['X-App-Version'] = '2.21.0';
+      headers['X-App-Version'] = '2.21.1';
     }
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;

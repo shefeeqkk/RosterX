@@ -33,7 +33,7 @@ import {
 } from './pwaHelper.js?v=2.3.1';
 import { initGlobalModalGuard } from './modalGuard.js?v=2.15.3';
 
-const APP_VERSION = '2.21.0';
+const APP_VERSION = '2.21.1';
 const WORKING_SHIFT_CODES = new Set(['FS', 'FG', 'G', 'SG', 'SS', 'NS']);
 const OFF_OR_LEAVE_CODES = new Set(['OFF', 'L', 'CO', 'AL', 'SL', 'ML']);
 

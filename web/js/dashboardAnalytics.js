@@ -323,42 +323,69 @@ export function animateCountUp(el, target, { suffix = '', decimals = 0, duration
 }
 
 /**
- * Smooth Catmull-Rom to Cubic Bezier SVG path clamped within [yMin, yMax].
+ * Monotone cubic Hermite spline (Fritsch-Carlson) for silky, fluid curves
+ * that flow organically without false overshoots above peaks or below 0.
  */
 function buildSmoothPath(coords, yMin, yMax) {
-  if (coords.length === 0) return '';
-  if (coords.length === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  const n = coords.length;
+  if (n === 0) return '';
+  if (n === 1) return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
+  if (n === 2) {
+    const mx = (coords[0].x + coords[1].x) / 2;
+    return `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)} C ${mx.toFixed(1)} ${coords[0].y.toFixed(1)}, ${mx.toFixed(1)} ${coords[1].y.toFixed(1)}, ${coords[1].x.toFixed(1)} ${coords[1].y.toFixed(1)}`;
+  }
+
+  const dx = [];
+  const dy = [];
+  const m = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dxi = Math.max(0.001, coords[i + 1].x - coords[i].x);
+    const dyi = coords[i + 1].y - coords[i].y;
+    dx.push(dxi);
+    dy.push(dyi);
+    m.push(dyi / dxi);
+  }
+
+  const tangents = new Array(n).fill(0);
+  tangents[0] = m[0];
+  tangents[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) {
+      tangents[i] = 0;
+    } else {
+      const w1 = dx[i - 1] + 2 * dx[i];
+      const w2 = 2 * dx[i - 1] + dx[i];
+      tangents[i] = (w1 + w2) / (w1 / m[i - 1] + w2 / m[i]);
+    }
+  }
 
   const clampY = (y) => Math.max(yMin, Math.min(yMax, y));
   let d = `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`;
-  for (let i = 0; i < coords.length - 1; i++) {
-    const p0 = coords[i - 1] || coords[i];
-    const p1 = coords[i];
-    const p2 = coords[i + 1];
-    const p3 = coords[i + 2] || p2;
-
-    const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
-    const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
-
-    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const seg = dx[i] / 3;
+    const cp1x = coords[i].x + seg;
+    const cp1y = clampY(coords[i].y + tangents[i] * seg);
+    const cp2x = coords[i + 1].x - seg;
+    const cp2y = clampY(coords[i + 1].y - tangents[i + 1] * seg);
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${coords[i + 1].x.toFixed(1)} ${coords[i + 1].y.toFixed(1)}`;
   }
   return d;
 }
 
 /**
  * Render the Daily Coverage Trend SVG chart:
- * - Day Coverage line uses horizontal linearGradient colored by day status
- *   (Emerald = OK, Amber = Minor, Red = Issue) + matching dots per day.
- * - Off / Leave / SW* line uses crisp Orange (#f97316) with soft fill.
- * - Tooltip shows exact status badge, reason, and FS / FG·G·SG / SS / NS breakdown.
+ * - Thin fluid curves with zero dots at rest (hover crosshair dots only)
+ * - Adaptive dual-layer glow (subtle in Light mode, richer neon bloom in Dark mode)
+ * - Day Coverage line graded horizontally (Emerald OK, Amber Minor, Red Issue)
+ * - Off / Leave / SW* line in crisp Orange (#f97316)
+ * - Liquid left-to-right draw animation on initial load & range/data changes only
  */
 export function renderCoverageTrendChart(container, series, { periodTitle = 'Active Month' } = {}) {
   if (!container) return;
 
   const hasValues = Array.isArray(series) && series.length > 0 && series.some(p => p.total > 0);
   if (!hasValues) {
+    delete container.dataset.rxSeriesSig;
     container.innerHTML = `
       <div class="p-8 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
         <i class="ph ph-chart-line text-2xl block mb-1.5 opacity-60" aria-hidden="true"></i>
@@ -368,11 +395,18 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
     return;
   }
 
+  // Skip re-rendering identical series so background polling never replays draw animation
+  const seriesSig = `${periodTitle}|${series.map(p => `${p.day}:${p.dayDesk}:${p.offLeave}:${p.night}:${p.verification.status}`).join(',')}`;
+  if (container.dataset.rxSeriesSig === seriesSig && container.querySelector('.rx-trend-svg')) {
+    return;
+  }
+  container.dataset.rxSeriesSig = seriesSig;
+
   const width = 920;
   const height = 256;
   const padL = 36;
-  const padR = 18;
-  const padT = 18;
+  const padR = 32;
+  const padT = 20;
   const padB = 34;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
@@ -404,14 +438,7 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
 
   const areaStops = series.map((p, i) => {
     const pct = series.length <= 1 ? 0 : ((i / (series.length - 1)) * 100);
-    return `<stop offset="${pct.toFixed(2)}%" stop-color="${p.verification.color}" stop-opacity="0.18" />`;
-  }).join('');
-
-  // Status dots on the Day curve so every OK / Minor / Issue day is unmistakably clear
-  const statusDots = dayCoords.map(pt => {
-    const isWarn = pt.p.verification.status !== 'ok';
-    const r = isWarn ? 3.8 : 2.5;
-    return `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${r}" fill="${pt.p.verification.color}" stroke="#ffffff" stroke-width="${isWarn ? 1.5 : 1}" />`;
+    return `<stop offset="${pct.toFixed(2)}%" stop-color="${p.verification.color}" stop-opacity="0.16" />`;
   }).join('');
 
   const gridLines = Array.from({ length: yTicks + 1 }, (_, i) => {
@@ -443,7 +470,7 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
     <figure class="rx-trend-figure">
       <figcaption class="rx-sr-only">${escapeHtml(ariaSummary)}</figcaption>
       <div class="rx-trend-svg-wrap" data-rx-trend-wrap>
-        <svg class="rx-trend-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(ariaSummary)}" preserveAspectRatio="xMidYMid meet">
+        <svg class="rx-trend-svg rx-trend-animate" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(ariaSummary)}" preserveAspectRatio="xMidYMid meet">
           <defs>
             <linearGradient id="rxDayStatusStroke" x1="${padL}" y1="0" x2="${width - padR}" y2="0" gradientUnits="userSpaceOnUse">
               ${strokeStops}
@@ -453,25 +480,32 @@ export function renderCoverageTrendChart(container, series, { periodTitle = 'Act
             </linearGradient>
             <linearGradient id="rxDayVertMask" x1="0" y1="${padT}" x2="0" y2="${yBottom}" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
-              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.04" />
             </linearGradient>
             <mask id="rxDayFadeMask">
               <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="url(#rxDayVertMask)" />
             </mask>
             <linearGradient id="rxOffOrangeGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#f97316" stop-opacity="0.22" />
+              <stop offset="0%" stop-color="#f97316" stop-opacity="0.18" />
               <stop offset="100%" stop-color="#f97316" stop-opacity="0.01" />
             </linearGradient>
+            <filter id="rxTrendGlowSoft" filterUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}">
+              <feGaussianBlur stdDeviation="3.6" />
+            </filter>
           </defs>
           ${gridLines}
-          <path d="${offArea}" fill="url(#rxOffOrangeGrad)" />
-          <path d="${dayArea}" fill="url(#rxDayStatusArea)" mask="url(#rxDayFadeMask)" />
-          <path d="${offLine}" fill="none" stroke="${STATUS_COLORS.off}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="${dayLine}" fill="none" stroke="url(#rxDayStatusStroke)" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round" />
-          ${statusDots}
+          <path class="rx-trend-area rx-trend-area--off" d="${offArea}" fill="url(#rxOffOrangeGrad)" />
+          <path class="rx-trend-area rx-trend-area--day" d="${dayArea}" fill="url(#rxDayStatusArea)" mask="url(#rxDayFadeMask)" />
+          <!-- Adaptive dual-layer glow halos (userSpaceOnUse prevents flat-segment clipping) -->
+          <path class="rx-trend-glow rx-trend-glow--off rx-trend-draw rx-trend-draw--off" pathLength="1" d="${offLine}" fill="none" stroke="${STATUS_COLORS.off}" stroke-linecap="round" stroke-linejoin="round" filter="url(#rxTrendGlowSoft)" />
+          <path class="rx-trend-glow rx-trend-glow--day rx-trend-draw rx-trend-draw--day" pathLength="1" d="${dayLine}" fill="none" stroke="url(#rxDayStatusStroke)" stroke-linecap="round" stroke-linejoin="round" filter="url(#rxTrendGlowSoft)" />
+          <!-- Crisp thin fluid core lines (zero dots at rest) -->
+          <path class="rx-trend-line rx-trend-line--off rx-trend-draw rx-trend-draw--off" pathLength="1" d="${offLine}" fill="none" stroke="${STATUS_COLORS.off}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          <path class="rx-trend-line rx-trend-line--day rx-trend-draw rx-trend-draw--day" pathLength="1" d="${dayLine}" fill="none" stroke="url(#rxDayStatusStroke)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+          <!-- Interactive hover crosshair & indicator dots (hidden at rest) -->
           <line data-rx-crosshair x1="0" y1="${padT}" x2="0" y2="${yBottom}" stroke="var(--nm-text-muted)" stroke-opacity="0.45" stroke-dasharray="3 3" visibility="hidden" />
-          <circle data-rx-dot-day r="5.5" fill="${STATUS_COLORS.ok}" stroke="#ffffff" stroke-width="2" visibility="hidden" />
-          <circle data-rx-dot-off r="4.5" fill="${STATUS_COLORS.off}" stroke="#ffffff" stroke-width="2" visibility="hidden" />
+          <circle data-rx-dot-day r="4.5" fill="${STATUS_COLORS.ok}" stroke="#ffffff" stroke-width="1.8" visibility="hidden" />
+          <circle data-rx-dot-off r="4" fill="${STATUS_COLORS.off}" stroke="#ffffff" stroke-width="1.8" visibility="hidden" />
           ${xLabels}
         </svg>
         <div class="rx-trend-tooltip" data-rx-tooltip aria-hidden="true"></div>

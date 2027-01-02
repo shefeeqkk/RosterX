@@ -1,6 +1,6 @@
 # ⚡ RosterX — Enterprise 24/7 Shift Roster & Workforce Management
 
-[RosterX v2.21.0 · Build 279](release/RELEASE_NOTES_v2.21.0.md)
+[RosterX v2.21.1 · Build 280](release/RELEASE_NOTES_v2.21.1.md)
 [Android UI development with Stitch and Mobile MCP](docs/android-mcp.md)
 
 [![Release](https://img.shields.io/github/v/release/shefeeqkk/RosterX?label=Release&color=2563EB)](https://github.com/shefeeqkk/RosterX/releases/latest)

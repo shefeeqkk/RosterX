@@ -102,7 +102,7 @@ import {
   animateCountUp,
   renderCoverageTrendChart,
   renderWorkloadMatrix
-} from './dashboardAnalytics.js?v=2.21.0';
+} from './dashboardAnalytics.js?v=2.21.1';
 import { UsersPanelController } from './usersPanel.js?v=2.21.0';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
@@ -2221,8 +2221,8 @@ class RosterXApp {
 
     // 1. Build & Architecture Specs
     const build = serverTel.build || {};
-    const versionStr = build.server_version || serverTel.version || '2.21.0';
-    const buildCode = build.build_code || 279;
+    const versionStr = build.server_version || serverTel.version || '2.21.1';
+    const buildCode = build.build_code || 280;
     const gitBranch = build.git_branch || 'main';
     const gitCommit = build.git_commit || 'HEAD';
     const deployEnv = build.deployed_environment || (serverTel.environment?.is_render ? 'Render Cloud Production' : 'Local Host');
