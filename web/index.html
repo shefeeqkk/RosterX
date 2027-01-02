@@ -30,6 +30,9 @@
   <script>
     (function() {
       try {
+        if (window.location.pathname === '/index.html' && window.history && typeof window.history.replaceState === 'function') {
+          window.history.replaceState(null, '', '/' + (window.location.search || '') + (window.location.hash || ''));
+        }
         var theme = localStorage.getItem('rosterx_theme') || 'system';
         var palette = localStorage.getItem('rosterx_palette') || localStorage.getItem('rosterx_brand_palette') || 'tory_blue';
         var isDark = theme === 'dark' || (theme === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -1766,8 +1769,8 @@
                 <span>Server Backend</span>
                 <i class="ph ph-cloud-check text-indigo-500"></i>
               </div>
-              <div id="diagServerVersion" class="font-black text-slate-900 dark:text-white text-sm font-mono">v2.23.0</div>
-              <div id="diagServerBuildCode" class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Build Code: 282</div>
+              <div id="diagServerVersion" class="font-black text-slate-900 dark:text-white text-sm font-mono">v2.23.1</div>
+              <div id="diagServerBuildCode" class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Build Code: 283</div>
             </div>
 
             <!-- Col 2: Android APK Build -->
@@ -1776,7 +1779,7 @@
                 <span>Android APK Release</span>
                 <i class="ph ph-device-mobile text-emerald-500"></i>
               </div>
-              <div id="diagAndroidBuild" class="font-black text-emerald-700 dark:text-emerald-400 text-sm font-mono">v2.23.0 (Build 282)</div>
+              <div id="diagAndroidBuild" class="font-black text-emerald-700 dark:text-emerald-400 text-sm font-mono">v2.23.1 (Build 283)</div>
               <div id="diagAndroidTarget" class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Min SDK 26 • Target SDK 35</div>
             </div>
 
@@ -4307,7 +4310,7 @@
           <div>
             <div class="flex items-center gap-2">
               <h3 class="font-black text-slate-100 text-base">RosterX Server Diagnostics & Live Logs</h3>
-              <span id="logsServerVersionBadge" class="bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-mono font-bold">v2.23.0</span>
+              <span id="logsServerVersionBadge" class="bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-mono font-bold">v2.23.1</span>
               <span id="logsStatusIndicator" class="flex items-center gap-1 text-[11px] text-emerald-400 font-mono">
                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Live
               </span>
@@ -5013,7 +5016,7 @@
   </div>
 
   <!-- Master Application Script (ES Module) -->
-  <script type="module" src="js/app.js?v=2.23.0"></script>
+  <script type="module" src="js/app.js?v=2.23.1"></script>
 
 </body>
 

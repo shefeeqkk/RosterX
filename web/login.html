@@ -79,7 +79,7 @@
         if (user && user.role && token) {
           var hash = window.location.hash || '';
           if (user.role === 'admin') {
-            window.location.replace('index.html' + hash);
+            window.location.replace('/' + hash);
           } else {
             window.location.replace('user-portal.html' + hash);
           }
@@ -102,7 +102,7 @@
         if (token && raw) {
           var u = JSON.parse(raw);
           var hash = window.location.hash || '';
-          if (u && u.role === 'admin') window.location.replace('index.html' + hash);
+          if (u && u.role === 'admin') window.location.replace('/' + hash);
           else window.location.replace('user-portal.html' + hash);
         }
       } catch (_) {}
@@ -858,7 +858,7 @@
 
             const hash = window.location.hash || '';
             if (user.role === 'admin') {
-              window.location.replace('index.html' + hash);
+              window.location.replace('/' + hash);
             } else {
               window.location.replace('user-portal.html' + hash);
             }

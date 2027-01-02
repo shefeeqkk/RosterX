@@ -2444,8 +2444,8 @@ class RosterXApp {
 
     // 1. Build & Architecture Specs
     const build = serverTel.build || {};
-    const versionStr = build.server_version || serverTel.version || '2.23.0';
-    const buildCode = build.build_code || 282;
+    const versionStr = build.server_version || serverTel.version || '2.23.1';
+    const buildCode = build.build_code || 283;
     const gitBranch = build.git_branch || 'main';
     const gitCommit = build.git_commit || 'HEAD';
     const deployEnv = build.deployed_environment || (serverTel.environment?.is_render ? 'Render Cloud Production' : 'Local Host');

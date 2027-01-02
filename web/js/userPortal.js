@@ -33,7 +33,7 @@ import {
 } from './pwaHelper.js?v=2.3.1';
 import { initGlobalModalGuard } from './modalGuard.js?v=2.15.3';
 
-const APP_VERSION = '2.23.0';
+const APP_VERSION = '2.23.1';
 const WORKING_SHIFT_CODES = new Set(['FS', 'FG', 'G', 'SG', 'SS', 'NS']);
 const OFF_OR_LEAVE_CODES = new Set(['OFF', 'L', 'CO', 'AL', 'SL', 'ML']);
 
@@ -252,7 +252,7 @@ class RosterXUserPortal {
     this.user = authService.enforceAuth('any');
     if (!this.user) return;
     if (this.user.role === 'admin') {
-      window.location.replace(`index.html${window.location.hash || ''}`);
+      window.location.replace(`/${window.location.hash || ''}`);
       return;
     }
 
@@ -2425,8 +2425,8 @@ class RosterXUserPortal {
     leaveAppBtn?.addEventListener('keydown', (e) => handleKeyNav(e, () => this.openSubView('leave_approvals')));
 
     const serverMgmtBtn = panel.querySelector('#btnHubServerManagement');
-    serverMgmtBtn?.addEventListener('click', () => { window.location.href = 'index.html#diagnostics'; });
-    serverMgmtBtn?.addEventListener('keydown', (e) => handleKeyNav(e, () => { window.location.href = 'index.html#diagnostics'; }));
+    serverMgmtBtn?.addEventListener('click', () => { window.location.href = '/#diagnostics'; });
+    serverMgmtBtn?.addEventListener('keydown', (e) => handleKeyNav(e, () => { window.location.href = '/#diagnostics'; }));
 
     const settingsBtn = panel.querySelector('#btnHubAccountSettings');
     settingsBtn?.addEventListener('click', () => this.openSubView('profile'));
