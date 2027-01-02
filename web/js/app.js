@@ -105,6 +105,7 @@ import {
   renderWorkloadMatrix
 } from './dashboardAnalytics.js?v=2.22.0';
 import { UsersPanelController } from './usersPanel.js?v=2.22.0';
+import { CommandSearchController } from './commandSearch.js?v=2.23.0';
 
 if (typeof window !== 'undefined') window.ExcelService = ExcelService;
 
@@ -1348,31 +1349,210 @@ class RosterXApp {
       });
     });
 
-    // Live Dashboard Search Filtering (desktop + mobile inputs synced)
+    // Global Options Command Search (replaces old engineer filter on topbar & mobile search bars)
     this._dashSearchQuery = '';
+    const desktopSearchWrap = document.getElementById('dashSearchWrap');
+    const mobileSearchWrap = document.getElementById('dashSearchWrapMobile');
     const desktopSearch = document.getElementById('dashSearchInput');
     const mobileSearch = document.getElementById('dashSearchInputMobile');
     const desktopClear = document.getElementById('btnDashSearchClear');
     const mobileClear = document.getElementById('btnDashSearchClearMobile');
+    const desktopKbd = document.getElementById('dashSearchKbd');
 
-    const applyDashSearch = (value) => {
-      const next = String(value || '');
-      this._dashSearchQuery = next;
-      if (desktopSearch && desktopSearch.value !== next) desktopSearch.value = next;
-      if (mobileSearch && mobileSearch.value !== next) mobileSearch.value = next;
-      desktopClear?.classList.toggle('hidden', !next);
-      mobileClear?.classList.toggle('hidden', !next);
-      this.renderWorkloadMatrixView();
-      if (Array.isArray(this._lastAuditRecords)) {
-        this.renderAuditStream(this._lastAuditRecords);
-      }
-      this.applyRadarSearchFilter();
-    };
-
-    desktopSearch?.addEventListener('input', (e) => applyDashSearch(e.target.value));
-    mobileSearch?.addEventListener('input', (e) => applyDashSearch(e.target.value));
-    desktopClear?.addEventListener('click', () => { applyDashSearch(''); desktopSearch?.focus(); });
-    mobileClear?.addEventListener('click', () => { applyDashSearch(''); mobileSearch?.focus(); });
+    this.commandSearch = new CommandSearchController({
+      bindings: [
+        { wrap: desktopSearchWrap, input: desktopSearch, clearBtn: desktopClear, kbdHint: desktopKbd },
+        { wrap: mobileSearchWrap, input: mobileSearch, clearBtn: mobileClear }
+      ],
+      commands: [
+        // Pages
+        {
+          id: 'page-dashboard',
+          category: 'Pages',
+          label: 'Dashboard',
+          description: 'Live NOC telemetry, KPIs & coverage trend chart',
+          icon: 'ph-gauge',
+          keywords: ['home', 'overview', 'kpi', 'telemetry', 'coverage', 'radar', 'audit'],
+          run: () => this.switchTab('dashboard')
+        },
+        {
+          id: 'page-users',
+          category: 'Pages',
+          label: 'Users',
+          description: 'Grouped accounts, devices, app versions & history',
+          icon: 'ph-identification-card',
+          keywords: ['devices', 'versions', 'history', 'login', 'platform', 'android', 'ios', 'pwa'],
+          run: () => this.switchTab('users')
+        },
+        {
+          id: 'page-team',
+          category: 'Pages',
+          label: 'Register & Team',
+          description: 'Engineer directory, roles, status & weekly offs',
+          icon: 'ph-users-three',
+          keywords: ['engineers', 'directory', 'staff', 'members', 'weekly off', 'roles'],
+          run: () => this.switchTab('team')
+        },
+        {
+          id: 'page-matrix',
+          category: 'Pages',
+          label: 'Roster Matrix',
+          description: 'Interactive monthly shift scheduling grid',
+          icon: 'ph-table',
+          keywords: ['schedule', 'shifts', 'grid', 'calendar', 'month', 'ns', 'fs', 'ss'],
+          run: () => this.switchTab('matrix')
+        },
+        {
+          id: 'page-broadcast',
+          category: 'Pages',
+          label: 'Broadcast Console',
+          description: 'Send In-App, FCM Push & Email notifications',
+          icon: 'ph-megaphone',
+          keywords: ['notifications', 'email', 'push', 'fcm', 'announcement', 'message'],
+          run: () => this.switchTab('broadcast')
+        },
+        {
+          id: 'page-more',
+          category: 'Pages',
+          label: 'More Hub & Diagnostics',
+          description: 'Hub overview, leave approvals, credentials & logs',
+          icon: 'ph-dots-three-circle',
+          keywords: ['hub', 'diagnostics', 'settings', 'more', 'system'],
+          run: () => {
+            this.switchTab('diagnostics');
+            this.switchAdminHub('overview');
+          }
+        },
+        // Operations
+        {
+          id: 'op-add-engineer',
+          category: 'Operations',
+          label: 'Add Engineer',
+          description: 'Register a new team member into RosterX',
+          icon: 'ph-user-plus',
+          keywords: ['new', 'create', 'member', 'register', 'onboard'],
+          run: () => this.openEngineerForm(null)
+        },
+        {
+          id: 'op-export-roster',
+          category: 'Operations',
+          label: 'Export Roster',
+          description: 'Download Excel (.xlsx) or roster report',
+          icon: 'ph-file-xls',
+          keywords: ['download', 'excel', 'xlsx', 'csv', 'report'],
+          run: () => this.openExportModal()
+        },
+        {
+          id: 'op-refresh-live',
+          category: 'Operations',
+          label: 'Refresh Live Data',
+          description: 'Reload backend telemetry & coverage radar',
+          icon: 'ph-arrows-clockwise',
+          keywords: ['sync', 'reload', 'update', 'atlas', 'pulse'],
+          run: () => {
+            this.refreshDashboardTelemetry();
+            this.showToast('Refreshing live telemetry…', 'info');
+          }
+        },
+        {
+          id: 'op-run-audit',
+          category: 'Operations',
+          label: 'Run Audit',
+          description: 'Inspect roster rule compliance & fatigue checks',
+          icon: 'ph-shield-check',
+          keywords: ['rules', 'violations', 'compliance', 'check', 'fatigue', 'verify'],
+          run: () => document.getElementById('btnDashTriggerAudit')?.click()
+        },
+        {
+          id: 'op-verify-server',
+          category: 'Operations',
+          label: 'Verify Server Status',
+          description: 'Check Render API connectivity & Atlas ping',
+          icon: 'ph-cloud-check',
+          keywords: ['health', 'ping', 'online', 'status', 'atlas', 'connection'],
+          run: () => document.getElementById('btnSidebarVerifyStatus')?.click()
+        },
+        {
+          id: 'op-toggle-theme',
+          category: 'Operations',
+          label: 'Toggle Theme',
+          description: 'Cycle System / Light / Dark appearance mode',
+          icon: 'ph-moon-stars',
+          keywords: ['dark', 'light', 'system', 'mode', 'color'],
+          run: () => document.getElementById('btnThemeToggle')?.click()
+        },
+        // Tools & Settings
+        {
+          id: 'tool-server-mgmt',
+          category: 'Tools & Settings',
+          label: 'Server Management',
+          description: 'Runtime telemetry, memory & live server logs',
+          icon: 'ph-terminal-window',
+          keywords: ['logs', 'terminal', 'backend', 'diagnostics', 'uptime', 'memory'],
+          run: () => {
+            this.switchTab('diagnostics');
+            this.switchAdminHub('diagnostics');
+          }
+        },
+        {
+          id: 'tool-leave-approvals',
+          category: 'Tools & Settings',
+          label: 'Leave Approvals',
+          description: 'Review pending leave requests & annual quota',
+          icon: 'ph-check-square-offset',
+          keywords: ['leave', 'requests', 'approve', 'holiday', 'quota', 'queue'],
+          run: () => {
+            this.switchTab('diagnostics');
+            this.switchAdminHub('leave_approvals');
+          }
+        },
+        {
+          id: 'tool-credentials',
+          category: 'Tools & Settings',
+          label: 'Credential Tracker',
+          description: 'Track server credentials & rotation logs',
+          icon: 'ph-key',
+          keywords: ['password', 'keys', 'rotation', 'vault', 'access', 'secrets'],
+          run: () => {
+            this.switchTab('diagnostics');
+            this.switchAdminHub('credentials');
+          }
+        },
+        {
+          id: 'tool-roster-rules',
+          category: 'Tools & Settings',
+          label: 'Roster Rules',
+          description: 'Edit night caps, shift minimums & rest hours',
+          icon: 'ph-sliders-horizontal',
+          keywords: ['constraints', 'night', 'rest', 'fs', 'ss', 'swap-first', 'settings'],
+          run: () => this.openConstraintsModal()
+        },
+        {
+          id: 'tool-ai-studio',
+          category: 'Tools & Settings',
+          label: 'AI Studio',
+          description: 'Open AI roster assistant & smart scheduling',
+          icon: 'ph-sparkle',
+          keywords: ['gemini', 'assistant', 'generate', 'auto', 'smart'],
+          run: () => this.openAiModal()
+        },
+        {
+          id: 'tool-appearance',
+          category: 'Tools & Settings',
+          label: 'Appearance & Palettes',
+          description: 'Choose accent color palette & theme mode',
+          icon: 'ph-palette',
+          keywords: ['palette', 'accent', 'color', 'theme', 'dark', 'light'],
+          run: () => {
+            this.switchTab('diagnostics');
+            this.switchAdminHub('overview');
+            setTimeout(() => {
+              document.getElementById('adminAppearanceHost')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 120);
+          }
+        }
+      ]
+    });
 
     document.getElementById('btnOpenTeamModalFromTab')?.addEventListener('click', () => {
       this.openEngineerForm(null);
@@ -2264,8 +2444,8 @@ class RosterXApp {
 
     // 1. Build & Architecture Specs
     const build = serverTel.build || {};
-    const versionStr = build.server_version || serverTel.version || '2.22.0';
-    const buildCode = build.build_code || 281;
+    const versionStr = build.server_version || serverTel.version || '2.23.0';
+    const buildCode = build.build_code || 282;
     const gitBranch = build.git_branch || 'main';
     const gitCommit = build.git_commit || 'HEAD';
     const deployEnv = build.deployed_environment || (serverTel.environment?.is_render ? 'Render Cloud Production' : 'Local Host');
